@@ -38,6 +38,6 @@ tasks.register<JavaExec>("dbTeste") {
     group = "pda"
     description = "Testa a ligação à base de dados PostgreSQL, extensões, permissões e fn_ping()."
     classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("ocorrencias.grupo2.pda.estga.db.DbTesteMainKt")
+    mainClass.set("ocorrencias.grupo2.pda.estga.bd.DbTesteMainKt")
     workingDir = rootProject.projectDir
 }

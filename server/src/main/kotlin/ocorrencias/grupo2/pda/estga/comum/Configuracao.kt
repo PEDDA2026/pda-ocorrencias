@@ -1,6 +1,6 @@
 package ocorrencias.grupo2.pda.estga.comum
 
-import ocorrencias.grupo2.pda.estga.db.DbConfig
+import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import java.io.File
 
 data class Configuracao(

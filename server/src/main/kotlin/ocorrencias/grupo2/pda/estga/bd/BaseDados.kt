@@ -5,7 +5,6 @@ import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
-import ocorrencias.grupo2.pda.estga.db.DbConfig
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet

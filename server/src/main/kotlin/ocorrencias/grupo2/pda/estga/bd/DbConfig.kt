@@ -1,4 +1,4 @@
-package ocorrencias.grupo2.pda.estga.db
+package ocorrencias.grupo2.pda.estga.bd
 
 import java.io.File
 import java.sql.Connection

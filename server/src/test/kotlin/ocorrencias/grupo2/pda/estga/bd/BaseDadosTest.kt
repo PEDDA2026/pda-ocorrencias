@@ -9,7 +9,6 @@ import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.comum.ErroApi
-import ocorrencias.grupo2.pda.estga.db.DbConfig
 import ocorrencias.grupo2.pda.estga.module
 import org.junit.Assume.assumeTrue
 import org.postgresql.util.PSQLException
