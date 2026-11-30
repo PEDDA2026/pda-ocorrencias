@@ -1,6 +1,5 @@
 package ocorrencias.grupo2.pda.estga.places
 
-import pt.ocorrencias.model.Freguesia
 
 class Concelho(
     val id: Int,

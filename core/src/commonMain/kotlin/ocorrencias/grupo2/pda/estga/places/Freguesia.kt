@@ -1,8 +1,8 @@
 package ocorrencias.grupo2.pda.estga.places
 
-import pt.ocorrencias.model.AreaOperation
-import pt.ocorrencias.model.Incident
-import pt.ocorrencias.model.NotificationPlace
+import ocorrencias.grupo2.pda.estga.associativeClasses.AreaOperation
+import ocorrencias.grupo2.pda.estga.associativeClasses.NotificationPlace
+import ocorrencias.grupo2.pda.estga.incidents.Incident
 
 class Freguesia(
     val id: Int,

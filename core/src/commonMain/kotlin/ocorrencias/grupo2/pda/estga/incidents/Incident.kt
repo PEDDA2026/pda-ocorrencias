@@ -1,13 +1,11 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import ocorrencias.grupo2.pda.estga.associativeClasses.AssignedTechnician
+import ocorrencias.grupo2.pda.estga.associativeClasses.IncidentCategory
+import ocorrencias.grupo2.pda.estga.associativeClasses.Interaction
+import ocorrencias.grupo2.pda.estga.associativeClasses.Invalid
+import ocorrencias.grupo2.pda.estga.associativeClasses.Valid
 import ocorrencias.grupo2.pda.estga.places.Freguesia
-import pt.ocorrencias.model.AssignedTechnician
-import pt.ocorrencias.model.IncidentCategory
-import pt.ocorrencias.model.IncidentFoto
-import pt.ocorrencias.model.Interaction
-import pt.ocorrencias.model.Invalid
-import pt.ocorrencias.model.Response
-import pt.ocorrencias.model.Valid
 import java.util.Date
 
 class Incident(
@@ -20,7 +18,7 @@ class Incident(
     var isHidden: Boolean = false,
     var state: State,
     var freguesia: Freguesia? = null,
-    val fotos: MutableList<IncidentFoto> = mutableListOf(), // 0..6
+    val fotos: MutableList<IncidentPhoto> = mutableListOf(), // 0..6
     val responses: MutableList<Response> = mutableListOf(),
     // Ligações N:M representadas pelas respetivas classes associativas
     val incidentCategories: MutableList<IncidentCategory> = mutableListOf(),
@@ -29,11 +27,11 @@ class Incident(
     val invalidations: MutableList<Invalid> = mutableListOf(),
     val assignedTechnicians: MutableList<AssignedTechnician> = mutableListOf()
 ) {
-    fun removeIncident(incident: pt.ocorrencias.model.Incident) {
-        incident.isHidden = true
+    fun hidde(boo: Boolean) {
+        this.isHidden = boo
     }
 
-    fun changeState(incident: pt.ocorrencias.model.Incident) {
-        // Lógica para alteração do estado da ocorrência
+    fun changeState(state: State) {
+        this.state = state
     }
 }

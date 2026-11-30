@@ -1,7 +1,7 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
-import pt.ocorrencias.model.AreaExpertise
-import pt.ocorrencias.model.IncidentCategory
+import ocorrencias.grupo2.pda.estga.associativeClasses.AreaExpertise
+import ocorrencias.grupo2.pda.estga.associativeClasses.IncidentCategory
 
 class Category(
     val id: Int,

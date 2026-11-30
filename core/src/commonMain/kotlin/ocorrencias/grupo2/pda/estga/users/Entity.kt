@@ -1,8 +1,7 @@
 package ocorrencias.grupo2.pda.estga.users
 
-import pt.ocorrencias.model.AreaExpertise
-import pt.ocorrencias.model.AreaOperation
-import pt.ocorrencias.model.User
+import ocorrencias.grupo2.pda.estga.associativeClasses.AreaExpertise
+import ocorrencias.grupo2.pda.estga.associativeClasses.AreaOperation
 
 class Entity(
     val id: Int,
