@@ -23,7 +23,7 @@ import pdaocorrencias.app.shared.generated.resources.compose_multiplatform
 @Composable
 @Preview
 fun App() {
-    //Alterado para o nosso esquema de cores, ver Color.kt e Theme.kt
+    //Alterado para o nosso esquema de cores, Color.kt e Theme.kt
     AppTheme {
         var showContent by remember { mutableStateOf(false) }
         Column(
