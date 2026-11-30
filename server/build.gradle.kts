@@ -14,6 +14,15 @@ dependencies {
     implementation(libs.logback)
     implementation(libs.ktor.serverCore)
     implementation(libs.ktor.serverNetty)
+    implementation(libs.postgresql)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
+}
+
+tasks.register<JavaExec>("dbTeste") {
+    group = "pda"
+    description = "Testa a ligação à base de dados PostgreSQL, extensões, permissões e fn_ping()."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("ocorrencias.grupo2.pda.estga.db.DbTesteMainKt")
+    workingDir = rootProject.projectDir
 }

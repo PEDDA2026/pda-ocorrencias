@@ -1,0 +1,8 @@
+# Garantir que scripts Unix mantêm LF mesmo quando clonados em Windows
+pda text eol=lf
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Scripts Windows
+*.bat text eol=crlf
+*.ps1 text eol=crlf
