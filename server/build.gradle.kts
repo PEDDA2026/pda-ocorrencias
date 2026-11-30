@@ -26,6 +26,14 @@ dependencies {
     testImplementation(libs.kotlin.testJunit)
 }
 
+tasks.named<JavaExec>("run") {
+    workingDir = rootProject.projectDir
+}
+
+tasks.withType<Test>().configureEach {
+    workingDir = rootProject.projectDir
+}
+
 tasks.register<JavaExec>("dbTeste") {
     group = "pda"
     description = "Testa a ligação à base de dados PostgreSQL, extensões, permissões e fn_ping()."
