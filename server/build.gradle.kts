@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlinJvm)
+    alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.ktor)
 }
 
@@ -12,17 +13,31 @@ application {
 dependencies {
     api(project(":core"))
     implementation(libs.logback)
+    implementation(libs.kotlinx.coroutinesCore)
     implementation(libs.ktor.serverCore)
     implementation(libs.ktor.serverNetty)
+    implementation(libs.ktor.serverCallLogging)
+    implementation(libs.ktor.serverContentNegotiation)
+    implementation(libs.ktor.serverStatusPages)
+    implementation(libs.ktor.serializationKotlinxJson)
+    implementation(libs.hikaricp)
     implementation(libs.postgresql)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
+}
+
+tasks.named<JavaExec>("run") {
+    workingDir = rootProject.projectDir
+}
+
+tasks.withType<Test>().configureEach {
+    workingDir = rootProject.projectDir
 }
 
 tasks.register<JavaExec>("dbTeste") {
     group = "pda"
     description = "Testa a ligação à base de dados PostgreSQL, extensões, permissões e fn_ping()."
     classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("ocorrencias.grupo2.pda.estga.db.DbTesteMainKt")
+    mainClass.set("ocorrencias.grupo2.pda.estga.bd.DbTesteMainKt")
     workingDir = rootProject.projectDir
 }
