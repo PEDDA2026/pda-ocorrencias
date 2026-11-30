@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import org.jetbrains.compose.resources.painterResource
 
 import pdaocorrencias.app.shared.generated.resources.Res
@@ -22,7 +23,8 @@ import pdaocorrencias.app.shared.generated.resources.compose_multiplatform
 @Composable
 @Preview
 fun App() {
-    MaterialTheme {
+    //Alterado para o nosso esquema de cores, Color.kt e Theme.kt
+    AppTheme {
         var showContent by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier
