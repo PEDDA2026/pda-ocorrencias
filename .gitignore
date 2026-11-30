@@ -35,3 +35,8 @@ replay_pid*
 *.zip
 *.tar.gz
 *.rar
+
+# Environment variables / local secrets
+.env
+.env.*
+!.env.exemplo
