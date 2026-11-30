@@ -53,12 +53,13 @@ fun main() {
         // 3. Diagnóstico de permissões e schemas (útil para a decisão PEDDA-73)
         val dbName = querySingleString(connection, "SELECT current_database()")
         val currentUser = querySingleString(connection, "SELECT current_user")
+        val activeSearchPath = querySingleString(connection, "SHOW search_path")
         val canCreateSchema = canCreateSchemaOnDatabase(connection)
         val existingSchemas = queryUserSchemas(connection)
         val targetSchemaExists = existingSchemas.contains(config.schema)
-        val geoSchemaExists = existingSchemas.contains("geo")
 
         println("Base de dados: $dbName (ligado como '$currentUser')")
+        println("search_path ativo (via currentSchema): $activeSearchPath")
         println("Permissão CREATE na BD (criar schemas dev/teste/demo): ${simNao(canCreateSchema)}")
         println("Schemas existentes: ${if (existingSchemas.isEmpty()) "(nenhum)" else existingSchemas.joinToString(", ")}")
 
@@ -66,17 +67,6 @@ fun main() {
             val canUseSchema = querySchemaPrivilege(connection, config.schema, "USAGE")
             val canCreateInSchema = querySchemaPrivilege(connection, config.schema, "CREATE")
             println("Schema '${config.schema}': existe | USAGE: ${simNao(canUseSchema)} | CREATE: ${simNao(canCreateInSchema)}")
-
-            val searchPathSchemas = buildList {
-                add(config.schema)
-                if (geoSchemaExists && (config.schema != "geo")) add("geo")
-                if (config.schema != "public") add("public")
-            }
-            val searchPathSql = searchPathSchemas.joinToString(", ") { "\"$it\"" }
-            connection.createStatement().use { stmt ->
-                stmt.execute("SET search_path TO $searchPathSql")
-            }
-            println("search_path ativo: ${searchPathSchemas.joinToString(", ")}")
         } else {
             println("Schema '${config.schema}': NÃO existe ainda na base de dados.")
             if (existingSchemas.contains("public")) {
@@ -86,8 +76,14 @@ fun main() {
         }
         println()
 
-        // 4. Testar SELECT fn_ping() (tenta instalar a partir de sql/000_ping.sql se ainda não existir)
-        allOk = testFnPing(connection, targetSchemaExists, config.schema)
+        // 4. Testar SELECT fn_ping() no schema configurado (sem cair para public)
+        allOk = if (!targetSchemaExists) {
+            System.err.println("[ERRO] O schema '${config.schema}' ainda não existe na base de dados — não foi possível testar fn_ping().")
+            System.err.println("Dica: crie o schema '${config.schema}' na BD (ex.: CREATE SCHEMA ${config.schema};) ou altere PDA_DB_SCHEMA no .env para um schema existente.")
+            false
+        } else {
+            testFnPing(connection, config.schema)
+        }
     }
 
     println()
@@ -99,7 +95,7 @@ fun main() {
     }
 }
 
-private fun testFnPing(connection: Connection, targetSchemaExists: Boolean, configuredSchema: String): Boolean {
+private fun testFnPing(connection: Connection, configuredSchema: String): Boolean {
     try {
         val pingResult = querySingleString(connection, "SELECT fn_ping()")
         println("fn_ping(): $pingResult (OK)")
@@ -114,7 +110,7 @@ private fun testFnPing(connection: Connection, targetSchemaExists: Boolean, conf
     // 42883 = undefined_function -> tentar aplicar sql/000_ping.sql automaticamente
     val pingSqlFile = File("sql/000_ping.sql")
     if (!pingSqlFile.isFile) {
-        System.err.println("[ERRO] fn_ping() não existe na BD e o ficheiro ${pingSqlFile.path} não foi encontrado.")
+        System.err.println("[ERRO] fn_ping() não existe no schema '$configuredSchema' e o ficheiro ${pingSqlFile.path} não foi encontrado.")
         return false
     }
 
@@ -124,8 +120,7 @@ private fun testFnPing(connection: Connection, targetSchemaExists: Boolean, conf
             stmt.execute(sql)
         }
         val pingResult = querySingleString(connection, "SELECT fn_ping()")
-        val schemaNote = if (targetSchemaExists) "schema '$configuredSchema'" else "schema ativo por omissão"
-        println("fn_ping(): $pingResult (OK - criada automaticamente via sql/000_ping.sql em $schemaNote)")
+        println("fn_ping(): $pingResult (OK - criada automaticamente via sql/000_ping.sql no schema '$configuredSchema')")
         true
     } catch (e: SQLException) {
         System.err.println("[ERRO] fn_ping() não existe e não foi possível criá-la a partir de sql/000_ping.sql: ${e.message}")

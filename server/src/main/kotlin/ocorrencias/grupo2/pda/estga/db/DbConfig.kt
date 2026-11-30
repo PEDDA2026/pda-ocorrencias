@@ -15,11 +15,12 @@ data class DbConfig(
     val password: String,
     val schema: String,
 ) {
-    /** Abre uma ligação JDBC ao PostgreSQL com timeouts curtos para detetar falhas de rede/VPN. */
+    /** Abre uma ligação JDBC ao PostgreSQL apontada ao [schema] configurado em `PDA_DB_SCHEMA` no env. */
     fun openConnection(): Connection {
         val props = Properties().apply {
             setProperty("user", user)
             setProperty("password", password)
+            setProperty("currentSchema", schema)
             setProperty("connectTimeout", "10")
             setProperty("socketTimeout", "15")
         }
