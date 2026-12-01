@@ -15,21 +15,21 @@ import java.sql.ResultSet
  */
 interface SessaoBd {
     /** Executa um SELECT parametrizado (?) e mapeia cada linha devolvida. */
-    suspend fun <T> consultar(sql: String, vararg params: Any?, mapear: (ResultSet) -> T): List<T>
+    suspend fun <T> executarSelect(sql: String, vararg params: Any?, mapear: (ResultSet) -> T): List<T>
 
     /** Chama uma PROCEDURE (CALL nome(?, ...)) sem valor de retorno. */
-    suspend fun chamar(procedure: String, vararg params: Any?)
+    suspend fun chamarProcedure(procedure: String, vararg params: Any?)
 
     /** Chama uma FUNCTION que devolve valor/linhas (SELECT * FROM nome(?, ...)). */
     suspend fun <T> chamarFuncao(funcao: String, vararg params: Any?, mapear: (ResultSet) -> T): List<T>
 }
 
 class BaseDados private constructor(
-    private val dataSource: HikariDataSource,
+    internal val dataSource: HikariDataSource,
     val schema: String,
 ) : SessaoBd, AutoCloseable {
 
-    override suspend fun <T> consultar(
+    override suspend fun <T> executarSelect(
         sql: String,
         vararg params: Any?,
         mapear: (ResultSet) -> T,
@@ -39,7 +39,7 @@ class BaseDados private constructor(
         }
     }
 
-    override suspend fun chamar(procedure: String, vararg params: Any?) = withContext(Dispatchers.IO) {
+    override suspend fun chamarProcedure(procedure: String, vararg params: Any?) = withContext(Dispatchers.IO) {
         val sql = montarCall(procedure, params.size)
         dataSource.connection.use { conn ->
             executarCall(conn, sql, params)
@@ -84,13 +84,13 @@ class BaseDados private constructor(
     }
 
     private class SessaoTransacao(private val conn: Connection) : SessaoBd {
-        override suspend fun <T> consultar(
+        override suspend fun <T> executarSelect(
             sql: String,
             vararg params: Any?,
             mapear: (ResultSet) -> T,
         ): List<T> = executarConsulta(conn, sql, params, mapear)
 
-        override suspend fun chamar(procedure: String, vararg params: Any?) {
+        override suspend fun chamarProcedure(procedure: String, vararg params: Any?) {
             executarCall(conn, montarCall(procedure, params.size), params)
         }
 
