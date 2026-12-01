@@ -3,6 +3,7 @@
 .kotlin/
 **/build/
 !src/**/build/
+gradlew.bat
 
 # IDE & OS files
 .idea/
