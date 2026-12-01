@@ -1,6 +1,5 @@
 package ocorrencias.grupo2.pda.estga.bd
 
-import java.io.File
 import java.sql.Connection
 import java.sql.SQLException
 import kotlin.system.exitProcess
@@ -107,23 +106,25 @@ private fun testFnPing(connection: Connection, configuredSchema: String): Boolea
         }
     }
 
-    // 42883 = undefined_function -> tentar aplicar sql/000_ping.sql automaticamente
-    val pingSqlFile = File("sql/000_ping.sql")
-    if (!pingSqlFile.isFile) {
-        System.err.println("[ERRO] fn_ping() não existe no schema '$configuredSchema' e o ficheiro ${pingSqlFile.path} não foi encontrado.")
+    // 42883 = undefined_function -> tentar aplicar bd/migration/R__fn_ping.sql automaticamente
+    val recursoPing = "/bd/migration/R__fn_ping.sql"
+    val sql = DbConfig::class.java.getResourceAsStream(recursoPing)
+        ?.bufferedReader(Charsets.UTF_8)
+        ?.use { it.readText() }
+    if (sql == null) {
+        System.err.println("[ERRO] fn_ping() não existe no schema '$configuredSchema' e o recurso $recursoPing não foi encontrado.")
         return false
     }
 
-    val sql = pingSqlFile.readText(Charsets.UTF_8)
     return try {
         connection.createStatement().use { stmt ->
             stmt.execute(sql)
         }
         val pingResult = querySingleString(connection, "SELECT fn_ping()")
-        println("fn_ping(): $pingResult (OK - criada automaticamente via sql/000_ping.sql no schema '$configuredSchema')")
+        println("fn_ping(): $pingResult (OK - criada automaticamente via $recursoPing no schema '$configuredSchema')")
         true
     } catch (e: SQLException) {
-        System.err.println("[ERRO] fn_ping() não existe e não foi possível criá-la a partir de sql/000_ping.sql: ${e.message}")
+        System.err.println("[ERRO] fn_ping() não existe e não foi possível criá-la a partir de $recursoPing: ${e.message}")
         System.err.println("Dica: confirme com o gestor do servidor se tem permissão CREATE FUNCTION no schema '$configuredSchema'.")
         false
     }

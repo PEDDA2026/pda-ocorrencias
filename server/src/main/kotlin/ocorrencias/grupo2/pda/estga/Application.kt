@@ -33,8 +33,9 @@ fun main() {
 
     val versaoEsquema = try {
         runBlocking {
+            val versao = Migracoes.migrar(bd)
             bd.ping()
-            Migracoes.verificar(bd)
+            versao
         }
     } catch (erro: Throwable) {
         bd.close()
@@ -48,7 +49,7 @@ fun main() {
 }
 
 fun Application.module(
-    versaoEsquema: Int = Migracoes.versaoEsperadaDaPastaSql(),
+    versaoEsquema: Int = 0,
     bd: BaseDados? = null,
 ) {
     install(CallLogging)
