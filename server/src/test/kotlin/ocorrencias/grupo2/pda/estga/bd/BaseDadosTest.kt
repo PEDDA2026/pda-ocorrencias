@@ -24,13 +24,13 @@ class BaseDadosTest {
     @Test
     fun migracoesFlywayAplicaEsquemaInicialEVerificaNoSchemaTeste() = comBdTeste { bd, _ ->
         val versao = Migracoes.migrar(bd)
-        assertTrue(versao >= 1, "Esperava versão >= 1 após aplicar migrações Flyway, obtido: $versao")
+        assertTrue(versao >= 3, "Esperava versão >= 3 após aplicar migrações Flyway (V1..V3), obtido: $versao")
 
         // Segunda execução é idempotente e a validação passa
         assertEquals(versao, Migracoes.migrar(bd))
         assertEquals(versao, Migracoes.verificar(bd))
 
-        // Confirmar que fn_ping() (R__fn_ping.sql) e as 20 tabelas do V1 existem no schema teste
+        // Confirmar que fn_ping() (R__fn_ping.sql) e as 20 tabelas do esquema existem no schema teste
         assertEquals("pong", bd.ping())
 
         val tabelasExistentes = bd.executarSelect(
@@ -71,6 +71,37 @@ class BaseDadosTest {
         val totalEstados = bd.executarSelect("SELECT COUNT(*) FROM state") { rs -> rs.getInt(1) }.single()
         assertEquals(4, totalRoles)
         assertEquals(4, totalEstados)
+
+        // Confirmar V2 (códigos DICOFRE em texto + colunas pai geradas)
+        val tiposDicofre = bd.executarSelect(
+            """
+            SELECT table_name || '.' || column_name AS col, data_type, is_generated
+            FROM information_schema.columns
+            WHERE table_schema = current_schema()
+              AND (
+                  (table_name IN ('distrito', 'concelho', 'freguesia') AND column_name IN ('id', 'distrito_id', 'concelho_id'))
+                  OR (table_name IN ('incident', 'area_operation') AND column_name = 'freguesia_id')
+                  OR (table_name = 'notification_place' AND column_name = 'freguesia')
+              )
+            """.trimIndent(),
+        ) { rs -> rs.getString("col") to (rs.getString("data_type") to rs.getString("is_generated")) }.toMap()
+
+        assertEquals("character" to "NEVER", tiposDicofre["distrito.id"])
+        assertEquals("character" to "NEVER", tiposDicofre["concelho.id"])
+        assertEquals("character" to "ALWAYS", tiposDicofre["concelho.distrito_id"])
+        assertEquals("character varying" to "NEVER", tiposDicofre["freguesia.id"])
+        assertEquals("character" to "ALWAYS", tiposDicofre["freguesia.concelho_id"])
+        assertEquals("character varying" to "NEVER", tiposDicofre["incident.freguesia_id"])
+        assertEquals("character varying" to "NEVER", tiposDicofre["area_operation.freguesia_id"])
+        assertEquals("character varying" to "NEVER", tiposDicofre["notification_place.freguesia"])
+
+        // Confirmar V3 (dados OSM de Portugal)
+        val totalDistritos = bd.executarSelect("SELECT COUNT(*) FROM distrito") { rs -> rs.getInt(1) }.single()
+        val totalConcelhos = bd.executarSelect("SELECT COUNT(*) FROM concelho") { rs -> rs.getInt(1) }.single()
+        val totalFreguesias = bd.executarSelect("SELECT COUNT(*) FROM freguesia") { rs -> rs.getInt(1) }.single()
+        assertTrue(totalDistritos >= 29, "Esperava >= 29 distritos/ilhas, obtido: $totalDistritos")
+        assertTrue(totalConcelhos >= 308, "Esperava >= 308 concelhos, obtido: $totalConcelhos")
+        assertTrue(totalFreguesias >= 3258, "Esperava >= 3258 freguesias, obtido: $totalFreguesias")
     }
 
     @Test

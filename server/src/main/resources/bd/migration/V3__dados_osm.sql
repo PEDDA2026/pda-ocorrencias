@@ -1,52 +1,16 @@
 -- =====================================================================
--- v2/02_dados_osm.sql — dados de distrito, concelho e freguesia (OSM)
+-- V3__dados_osm.sql — dados de distrito, concelho e freguesia (OSM)
 -- =====================================================================
+-- Adaptado de sql/schema/v2/02_dados_osm.sql para Flyway (sem schema fixo).
 -- Dados do OpenStreetMap (Overpass, tag ref:ine), extraídos a 30/11/2026.
+-- © OpenStreetMap contributors, licença ODbL.
 --
--- O que faz: enche as tabelas distrito, concelho e freguesia do schema
--- dev com os limites administrativos de Portugal. Só DADOS: a estrutura
--- vem da v1 (06_distrito_concelho_freguesia.sql), passada a texto pelo
--- v2/01_migrar_para_dicofre.sql.
---
--- Chave = código DICOFRE em texto; o pai (distrito_id / concelho_id) é
--- calculado pela BD a partir do código, por isso só se insere (id, name).
---
--- Fonte: OpenStreetMap (Overpass), tag ref:ine das relações
--- boundary=administrative, admin_level 6/7/8. © OpenStreetMap
--- contributors, licença ODbL — a app tem de mostrar a atribuição.
---
--- Casos especiais:
---   * Açores e Madeira não têm distritos: as ilhas (31-32, 41-49) entram
---     na tabela distrito, que é o que os 2 primeiros dígitos dos
---     concelhos de lá representam.
---   * Freguesias recriadas em 2025 (Barcelos, Guimarães) têm códigos
---     oficiais com letras (ex.: '0302FA').
---   * Curvos (Esposende) não tem código no OSM: recebeu '0306FA',
---     código PROVISÓRIO nosso, no mesmo padrão.
---   * Corvo é o único concelho sem freguesias (é assim por lei).
---
--- Pode correr-se várias vezes: ON CONFLICT … DO UPDATE atualiza os nomes
--- e não duplica. Não apaga freguesias que deixem de existir no OSM (podem
--- ter ocorrências ligadas).
---
--- Depende de: v2/01 (tabelas já em texto). Não tem validações V1..Vn: as regras são
--- testadas pelo 06; aqui só se confirma que os dados entraram todos.
---
--- Resultado esperado: a última consulta mostra 29 / 308 /
--- 3258 e "v2/02_dados_osm: tudo OK".
+-- Chave = código DICOFRE em texto; distrito_id e concelho_id são colunas
+-- geradas pela BD (V2__migrar_para_dicofre.sql).
+-- Totais: 29 distritos/ilhas, 308 concelhos, 3258 freguesias.
 -- =====================================================================
 
-
--- ---------------------------------------------------------------------
--- 0. Schema
--- ---------------------------------------------------------------------
-SET search_path TO dev;
-
-
--- ---------------------------------------------------------------------
--- 2. Valores fixos: dados do OSM (30/11/2026)
--- ---------------------------------------------------------------------
--- 2.1 Distritos (29 = 18 distritos + 11 ilhas)
+-- 1. Distritos (29 = 18 distritos + 11 ilhas)
 INSERT INTO distrito (id, name) VALUES
     ('01', 'Aveiro'),
     ('02', 'Beja'),
@@ -3652,26 +3616,3 @@ INSERT INTO freguesia (id, name) VALUES
     ('480203', 'Ponta Delgada'),
     ('480204', 'Santa Cruz das Flores')
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name;
-
-
--- ---------------------------------------------------------------------
--- 5. Confirmação final
--- ---------------------------------------------------------------------
--- Esperado: 29 / 308 / 3258; concelhos sem freguesias = 4901.
-SELECT
-    (SELECT count(*) FROM distrito)  AS distritos,
-    (SELECT count(*) FROM concelho)  AS concelhos,
-    (SELECT count(*) FROM freguesia) AS freguesias,
-    (SELECT string_agg(c.id || ' ' || c.name, ', ')
-       FROM concelho c
-      WHERE NOT EXISTS (SELECT 1 FROM freguesia f WHERE f.concelho_id = c.id))
-                                     AS concelhos_sem_freguesias,
-    CASE WHEN (SELECT count(*) FROM distrito)  >= 29
-          AND (SELECT count(*) FROM concelho)  >= 308
-          AND (SELECT count(*) FROM freguesia) >= 3258
-          AND (SELECT count(*) FROM concelho c
-                WHERE NOT EXISTS (SELECT 1 FROM freguesia f WHERE f.concelho_id = c.id))
-              = 1
-         THEN 'v2/02_dados_osm: tudo OK'
-         ELSE 'v2/02_dados_osm: CONTAGENS DIFERENTES DO ESPERADO'
-    END                              AS resultado;
