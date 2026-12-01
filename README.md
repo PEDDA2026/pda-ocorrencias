@@ -15,6 +15,17 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM), Server.
 
 * [/server](./server/src/main/kotlin) is for the Ktor server application.
 
+### Connecting to the server
+
+1. Connect to the UA VPN if you are outside the university network.
+2. Copy `.env.exemplo` to `.env` in the project root (`.env` is already in `.gitignore`).
+3. Edit `.env` and replace the placeholder values (`<...>`) with your database credentials.
+4. Run the connection test from the project root:
+   - **Linux / macOS:** `./pda db-teste`
+   - **Windows (PowerShell):** Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   - **Windows (PowerShell):** `.\pda.ps1 db-teste`
+    
+
 ### Running the apps
 
 Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
