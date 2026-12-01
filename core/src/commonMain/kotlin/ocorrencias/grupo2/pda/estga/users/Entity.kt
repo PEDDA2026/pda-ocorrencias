@@ -1,8 +1,9 @@
 package ocorrencias.grupo2.pda.estga.users
 
+import kotlinx.serialization.Serializable
 import ocorrencias.grupo2.pda.estga.associativeClasses.AreaExpertise
 import ocorrencias.grupo2.pda.estga.associativeClasses.AreaOperation
-
+@Serializable
 class Entity(
     val id: Int,
     var name: String,

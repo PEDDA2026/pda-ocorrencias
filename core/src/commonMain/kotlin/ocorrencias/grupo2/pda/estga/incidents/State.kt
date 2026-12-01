@@ -1,5 +1,8 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 class State(
     val id: Int,
     val state: String,
