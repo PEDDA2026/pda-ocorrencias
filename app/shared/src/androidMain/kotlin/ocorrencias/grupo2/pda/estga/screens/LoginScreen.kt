@@ -22,7 +22,7 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 // ----------------------------------------
 
 @Composable
-fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
+fun LoginScreen(viewModel: LoginViewModel = viewModel()){
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
 
