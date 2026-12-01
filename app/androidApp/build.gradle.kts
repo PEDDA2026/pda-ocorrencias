@@ -14,8 +14,10 @@ dependencies {
     implementation(project(":app:shared"))
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.material3)
 
     implementation(libs.compose.uiToolingPreview)
+    implementation(libs.navigation.compose)
     debugImplementation(libs.compose.uiTooling)
 }
 
