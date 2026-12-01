@@ -1,8 +1,9 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import kotlinx.serialization.Serializable
 import ocorrencias.grupo2.pda.estga.associativeClasses.AreaExpertise
 import ocorrencias.grupo2.pda.estga.associativeClasses.IncidentCategory
-
+@Serializable
 class Category(
     val id: Int,
     val category: String,

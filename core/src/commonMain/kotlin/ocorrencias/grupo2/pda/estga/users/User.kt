@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.users
 
+import kotlinx.serialization.Serializable
 import ocorrencias.grupo2.pda.estga.associativeClasses.AssignedTechnician
 import ocorrencias.grupo2.pda.estga.associativeClasses.Interaction
 import ocorrencias.grupo2.pda.estga.associativeClasses.Invalid
@@ -7,7 +8,7 @@ import ocorrencias.grupo2.pda.estga.associativeClasses.NotificationPlace
 import ocorrencias.grupo2.pda.estga.associativeClasses.Valid
 import ocorrencias.grupo2.pda.estga.incidents.Response
 
-
+@Serializable
 class User(
     var id: Int,
     var name: String,
