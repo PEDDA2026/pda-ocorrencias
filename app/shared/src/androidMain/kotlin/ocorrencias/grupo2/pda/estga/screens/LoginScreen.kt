@@ -22,7 +22,8 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 // ----------------------------------------
 
 @Composable
-fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
+fun LoginScreen(
+    viewModel: LoginViewModel = viewModel { LoginViewModel() }, onNavigateToCreateAccount: () -> Unit = {}){
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
 
@@ -70,7 +71,7 @@ fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Ainda não tem conta? ", fontSize = 14.sp)
-                    TextButton(onClick = { /* falta criar logica no LoginView Model :) */ }, contentPadding = PaddingValues(0.dp)) {
+                    TextButton(onClick = onNavigateToCreateAccount , contentPadding = PaddingValues(0.dp)) {
                         Text("Criar conta", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
