@@ -6,4 +6,7 @@ class JVMPlatform: Platform {
 
 actual fun getPlatform(): Platform = JVMPlatform()
 
-actual val defaultServerBaseUrl: String = "http://localhost:8080"
+// Variável de ambiente PDA_SERVIDOR_URL_DESKTOP (se definida ao correr) ou o valor do .env na compilação
+// (omissão: http://localhost:8080).
+actual val defaultServerBaseUrl: String =
+    System.getenv("PDA_SERVIDOR_URL_DESKTOP")?.takeIf { it.isNotBlank() } ?: ServerConfig.DESKTOP_URL
