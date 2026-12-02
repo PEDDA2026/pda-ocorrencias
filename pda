@@ -1,33 +1,161 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+load_env_file() {
+  local env_file="$SCRIPT_DIR/.env"
+  [[ -f "$env_file" ]] || return 0
+
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    local line
+    line="${raw_line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" == export\ * ]]; then
+      line="${line#export }"
+      line="${line#"${line%%[![:space:]]*}"}"
+    fi
+    [[ "$line" != *=* ]] && continue
+
+    local key="${line%%=*}"
+    local val="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+
+    if [[ -z "${!key+x}" ]]; then
+      export "${key}=${val}"
+    fi
+  done < "$env_file"
+}
+
+load_env_file
+
+PDA_TEST_SCHEMA="${PDA_TEST_SCHEMA:-dev}"
+PDA_DEMO_SCHEMA="${PDA_DEMO_SCHEMA:-pda_demo}"
+
 usage() {
   cat <<'EOF'
-Uso: ./pda <comando>
+Usage: ./pda <command>
 
-Comandos disponíveis:
-  db-teste    Testa a ligação à BD PostgreSQL (versão, extensões, permissões e fn_ping)
+Commands:
+  db-teste            Testa a ligação à BD PostgreSQL (versão, extensões, permissões e fn_ping)
+  hash-password <pw>  Generate password hash using the server CLI
+  reset               Wipe and reseed PDA_TEST_SCHEMA (default: dev)
+  reset-demo          Wipe and reseed PDA_DEMO_SCHEMA (default: pda_demo; asks confirmation)
 EOF
 }
 
-if [ $# -lt 1 ]; then
-  usage
-  exit 1
-fi
+require_db_env() {
+  : "${PDA_DB_URL:?Set PDA_DB_URL in environment or .env}"
+  if ! command -v psql >/dev/null 2>&1; then
+    echo "Error: 'psql' command not found. Install PostgreSQL client tools." >&2
+    exit 1
+  fi
+}
 
-case "$1" in
+validate_schema_name() {
+  local schema="$1"
+  if [[ ! "$schema" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
+    echo "Error: invalid schema name '${schema}'. Use letters, digits, and '_' only." >&2
+    exit 1
+  fi
+}
+
+run_psql() {
+  local psql_url="${PDA_DB_URL#jdbc:}"
+  local -a args=(-v ON_ERROR_STOP=1)
+  if [[ -n "${PDA_DB_UTILIZADOR:-}" ]]; then
+    args+=(-U "$PDA_DB_UTILIZADOR")
+  fi
+  if [[ -n "${PDA_DB_PASSWORD:-}" ]]; then
+    PGPASSWORD="$PDA_DB_PASSWORD" psql "$psql_url" "${args[@]}" "$@"
+  else
+    psql "$psql_url" "${args[@]}" "$@"
+  fi
+}
+
+reset_schema() {
+  local target_schema="$1"
+  local seed_demo="$2"
+
+  validate_schema_name "$target_schema"
+  echo "-> Resetting schema '${target_schema}'..."
+
+  run_psql -c "DROP SCHEMA IF EXISTS \"${target_schema}\" CASCADE; CREATE SCHEMA \"${target_schema}\";"
+
+  echo "-> Running migrations on '${target_schema}'..."
+  PDA_DB_SCHEMA="$target_schema" "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="migrate" --quiet
+
+  echo "-> Loading demo seed procedure..."
+  run_psql \
+    -c "SET search_path TO \"${target_schema}\", geo, public;" \
+    -f "$SCRIPT_DIR/sql/test/090_seeds.sql"
+
+  if [[ "$seed_demo" == "true" ]]; then
+    echo "-> Running pr_seed_demo()..."
+    run_psql \
+      -c "SET search_path TO \"${target_schema}\", geo, public; CALL pr_seed_demo();"
+  fi
+
+  echo "Done."
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
   db-teste)
-    shift
     exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:dbTeste --console=plain -q "$@"
     ;;
+
+  hash-password)
+    password="${1:-}"
+    if [[ -z "$password" ]]; then
+      echo "Usage: ./pda hash-password <password>" >&2
+      exit 1
+    fi
+    "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="hash-password ${password}" --quiet --console=plain
+    ;;
+
+  reset)
+    if [[ "$PDA_TEST_SCHEMA" == "$PDA_DEMO_SCHEMA" || "${PDA_TEST_SCHEMA,,}" == *"demo"* ]]; then
+      echo "ABORTED: ./pda reset is forbidden on demo schema ('${PDA_TEST_SCHEMA}')." >&2
+      exit 1
+    fi
+    require_db_env
+    reset_schema "$PDA_TEST_SCHEMA" "true"
+    ;;
+
+  reset-demo)
+    echo "WARNING: This will wipe and reseed the DEMO schema ('${PDA_DEMO_SCHEMA}')."
+    read -r -p "Type 'demo' to confirm: " confirm
+    if [[ "$confirm" != "demo" ]]; then
+      echo "Cancelled."
+      exit 1
+    fi
+    require_db_env
+    reset_schema "$PDA_DEMO_SCHEMA" "true"
+    ;;
+
   -h|--help|help)
     usage
     exit 0
     ;;
+
   *)
-    echo "Comando desconhecido: $1" >&2
+    if [[ -n "$cmd" ]]; then
+      echo "Unknown command: $cmd" >&2
+    fi
     usage >&2
     exit 1
     ;;

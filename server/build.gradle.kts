@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.flyway.core)
     implementation(libs.flyway.databasePostgresql)
     implementation(libs.postgresql)
+    implementation(libs.bcrypt)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
 }
