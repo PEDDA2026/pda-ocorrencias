@@ -1,5 +1,5 @@
 -- =====================================================================
--- V4__dados_referencia.sql — dados de referência (roles, state com cores,
+-- V6__dados_referencia.sql — dados de referência (roles, state com cores,
 -- e categorias do Anexo A)
 -- =====================================================================
 -- Sem SET search_path fixo: o Flyway aplica este script no schema ativo
@@ -14,15 +14,15 @@ INSERT INTO roles (role) VALUES
     ('GESTOR_PLATAFORMA')
 ON CONFLICT (role) DO NOTHING;
 
--- 2. state (com cores text_color e bg_color)
+-- 2. state (garante existência e preserva cores do Design System definidas na V5)
 INSERT INTO state (state, text_color, bg_color) VALUES
-    ('TECNICO_ATRIBUIDO', '#6B3FD4', '#E8E0FA'),
-    ('EM_ANALISE',        '#1976C9', '#DCEBF7'),
-    ('REPORTADA',         '#E08A00', '#FBEBD3'),
-    ('FECHADA',           '#6B6B6B', '#E8E8EA')
+    ('TECNICO_ATRIBUIDO', '#6B3FD4', '#EDE9FE'),
+    ('EM_ANALISE',        '#1976C9', '#DBEAFE'),
+    ('REPORTADA',         '#E08A00', '#FEF3C7'),
+    ('FECHADA',           '#6B6B6B', '#E5E7EB')
 ON CONFLICT (state) DO UPDATE
-SET text_color = EXCLUDED.text_color,
-    bg_color   = EXCLUDED.bg_color;
+SET text_color = COALESCE(state.text_color, EXCLUDED.text_color),
+    bg_color   = COALESCE(state.bg_color,   EXCLUDED.bg_color);
 
 -- 3. category (raios em metros: CHECK radius BETWEEN 100 AND 100000)
 DO $$

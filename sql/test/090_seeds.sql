@@ -1,7 +1,7 @@
 -- sql/test/090_seeds.sql
 -- Dados de demonstração idempotentes (pr_seed_demo).
 -- Os dados de referência (roles, state com cores, category) são aplicados
--- pela migração Flyway V4__dados_referencia.sql.
+-- pelas migrações Flyway V5__seed_state_colors.sql e V6__dados_referencia.sql.
 
 -- =====================================================================
 -- IDEMPOTENT DEMO SEED PROCEDURE
@@ -30,7 +30,7 @@ DECLARE
     v_incident_id    INT;
 BEGIN
     -- Idempotency guard: do nothing if demo users/incidents already exist
-    IF EXISTS (SELECT 1 FROM users WHERE email = 'gestor@pda.pt') THEN
+    IF EXISTS (SELECT 1 FROM users WHERE lower(email) = 'gestor@pda.pt') THEN
         RETURN;
     END IF;
 
