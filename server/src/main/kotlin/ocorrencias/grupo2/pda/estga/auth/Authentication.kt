@@ -3,16 +3,21 @@ package ocorrencias.grupo2.pda.estga.auth
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.auth.jwt.*
+import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 
-fun Application.configurarAutenticacao(
-    jwtService: JwtService
+class AccountBlockedException : RuntimeException(
+    "The account is blocked, deleted, or belongs to a blocked entity."
+)
+
+fun Application.configureAuthentication(
+    jwtService: JwtService,
+    accountsRepository: AccountsRepository
 ) {
-
     install(Authentication) {
 
         jwt("jwt") {
 
-            realm = "ocorrencias-api"
+            realm = "incidents-api"
 
             verifier(jwtService.verifier)
 
@@ -21,17 +26,21 @@ fun Application.configurarAutenticacao(
                 val userId = credential.payload
                     .subject
                     ?.toIntOrNull()
+                    ?: return@validate null
 
-                if (userId != null) {
+                val account = accountsRepository
+                    .findAuthData(userId)
+                    ?: throw AccountBlockedException()
 
-                    ServerSession(
-                        userId = userId,
-                        roleId = emptySet()
-                    )
-
-                } else {
-                    null
+                if (!account.isActive) {
+                    throw AccountBlockedException()
                 }
+
+                ServerSession(
+                    userId = account.accountId,
+                    role = account.role,
+                    entityId = account.entityId
+                )
             }
         }
     }
