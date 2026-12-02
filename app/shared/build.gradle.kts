@@ -7,7 +7,46 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+// URL do servidor lido do .env da raiz (PDA_SERVIDOR_URL_ANDROID / PDA_SERVIDOR_URL_DESKTOP)
+// e gerado como constante em ServerConfig.kt. Sem .env usam-se os valores por omissão.
+val serverConfigEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orElse("")
+val generateServerConfig = tasks.register("generateServerConfig") {
+    val envText = serverConfigEnv
+    val outDir = layout.buildDirectory.dir("generated/serverConfig/kotlin")
+    inputs.property("env", envText)
+    outputs.dir(outDir)
+    doLast {
+        val vars = envText.get().lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
+        fun url(key: String, default: String) =
+            (vars[key]?.takeIf { it.isNotEmpty() } ?: default).replace("\\", "\\\\").replace("\"", "\\\"")
+        val file = outDir.get().file("ocorrencias/grupo2/pda/estga/ServerConfig.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            |// Gerado por generateServerConfig a partir do .env — não editar.
+            |package ocorrencias.grupo2.pda.estga
+            |
+            |internal object ServerConfig {
+            |    const val ANDROID_URL = "${url("PDA_SERVIDOR_URL_ANDROID", "http://127.0.0.1:8080")}"
+            |    const val DESKTOP_URL = "${url("PDA_SERVIDOR_URL_DESKTOP", "http://localhost:8080")}"
+            |}
+            |""".trimMargin()
+        )
+    }
+}
+
+// O Android Studio corre esta tarefa ao sincronizar: assim o ServerConfig existe no IDE.
+tasks.matching { it.name == "prepareKotlinIdeaImport" }.configureEach {
+    dependsOn(generateServerConfig)
+}
+
 kotlin {
+    sourceSets.commonMain {
+        kotlin.srcDir(generateServerConfig)
+    }
     jvm()
     android {
        namespace = "ocorrencias.grupo2.pda.estga.app.shared"
