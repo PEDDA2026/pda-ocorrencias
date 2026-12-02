@@ -34,7 +34,7 @@ private val RoleAuthorization = createRouteScopedPlugin(
     on(AuthenticationChecked) { call ->
         val session = call.user()
 
-        if (session.roleId.none { it in allowedRoles }) {
+        if (session.role !in allowedRoles) {
             throw InsufficientRoleException()
         }
     }

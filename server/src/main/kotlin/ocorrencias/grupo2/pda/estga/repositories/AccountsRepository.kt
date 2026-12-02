@@ -6,30 +6,33 @@ data class AccountAuthData(
     val accountId: Int,
     val role: String,
     val entityId: Int?,
-    val isBlocked: Boolean,
-    val isDeleted: Boolean
+    val isActive: Boolean
 )
 
 class AccountsRepository(
     private val database: SessaoBd
 ) {
 
-    suspend fun findAuthData(accountId: Int): AccountAuthData? {
+    suspend fun findAuthData(
+        accountId: Int
+    ): AccountAuthData? {
 
         val sql = """
             SELECT
                 u.id,
                 r.role AS role_name,
                 u.entity_id,
-                u.is_blocked,
-                u.is_deleted
+                fn_conta_ativa(u.id) AS is_active
             FROM users u
             INNER JOIN roles r
                 ON r.id = u.role_id
             WHERE u.id = ?
         """.trimIndent()
 
-        return database.executarSelect(sql, accountId) { result ->
+        return database.executarSelect(
+            sql,
+            accountId
+        ) { result ->
 
             AccountAuthData(
                 accountId = result.getInt("id"),
@@ -38,8 +41,7 @@ class AccountsRepository(
                     "entity_id",
                     Int::class.javaObjectType
                 ),
-                isBlocked = result.getBoolean("is_blocked"),
-                isDeleted = result.getBoolean("is_deleted")
+                isActive = result.getBoolean("is_active")
             )
 
         }.singleOrNull()
