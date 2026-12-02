@@ -17,6 +17,12 @@ val cor_em_analise = Color(0xFF1976C9)
 val cor_reportada = Color(0xFFE08A00)
 val cor_fechada = Color(0xFF6B6B6B)
 
+//cores de suporte para o Feed de Ocorrências
+val cor_fundo_feed = Color(0xFFF3F4F6)
+val cor_texto_secundario = Color(0xFF6B7280)
+val cor_borda_input = Color(0xFF757575)
+val cor_fechada_bg = Color(0xFFE5E7EB)
+
 
 
 

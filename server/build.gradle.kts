@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.postgresql)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
+
+    implementation(libs.jbcrypt)
 }
 
 tasks.named<JavaExec>("run") {

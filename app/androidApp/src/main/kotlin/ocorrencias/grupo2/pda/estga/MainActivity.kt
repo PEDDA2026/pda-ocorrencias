@@ -14,7 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
-
+import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
@@ -30,14 +30,31 @@ class MainActivity : ComponentActivity() {
                     NavHost(navController = navController, startDestination = "login") {
                         composable("login") {
                             LoginScreen(
-                                onNavigateToCreateAccount = { navController.navigate("createAccount") }
+                                onNavigateToCreateAccount = { navController.navigate("createAccount") },
+                                onNavigateToFeed = {
+                                    navController.navigate("incidentsFeed") {
+                                        popUpTo("login") { inclusive = true }
+                                    }
+                                },
                             )
                         }
                         composable("createAccount") {
                             CreateAccountScreen(
                                 onNavigateToLogin = {
-                                    navController.navigate("login")
-                                }
+                                    navController.popBackStack()
+                                },
+                                onAccountCreated = {
+                                    navController.navigate("login") {
+                                        popUpTo("login") { inclusive = true }
+                                    }
+                                },
+                            )
+                        }
+                        composable("incidentsFeed") {
+                            IncidentsFeedScreen(
+                                onMapClick = { /* navegar para o Mapa */ },
+                                onIncidentClick = { /* navegar para o Detalhe da Ocorrência */ },
+                                onReportClick = { /* navegar para Reportar Ocorrência */ },
                             )
                         }
                     }
@@ -50,5 +67,5 @@ class MainActivity : ComponentActivity() {
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    App()
+    IncidentsFeedScreen()
 }

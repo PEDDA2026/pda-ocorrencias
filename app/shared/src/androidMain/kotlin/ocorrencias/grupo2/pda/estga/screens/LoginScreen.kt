@@ -23,7 +23,10 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 
 @Composable
 fun LoginScreen(
-    viewModel: LoginViewModel = viewModel { LoginViewModel() }, onNavigateToCreateAccount: () -> Unit = {}){
+    viewModel: LoginViewModel = viewModel { LoginViewModel() },
+    onNavigateToCreateAccount: () -> Unit = {},
+    onNavigateToFeed: () -> Unit = {},
+) {
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
 
@@ -63,7 +66,13 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                Button(onClick = { viewModel.onLoginClicked() }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Button(
+                    onClick = {
+                        viewModel.onLoginClicked()
+                        onNavigateToFeed()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) {
                     Text("Entrar", fontSize = 16.sp)
                 }
 
@@ -76,7 +85,7 @@ fun LoginScreen(
                     }
                 }
 
-                TextButton(onClick = { /* falta criar logica no LoginView Model :) */ }) {
+                TextButton(onClick = onNavigateToFeed) {
                     Text("Continuar como visitante", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                 }
 

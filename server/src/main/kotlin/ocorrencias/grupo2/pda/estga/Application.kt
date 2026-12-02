@@ -21,6 +21,9 @@ import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
 
+import ocorrencias.grupo2.pda.estga.routes.authRoutes
+import ocorrencias.grupo2.pda.estga.routes.statesRoutes
+
 @Serializable
 data class SaudeResposta(
     val estado: String,
@@ -59,6 +62,11 @@ fun Application.module(
     instalarErros()
 
     routing {
+        if (bd != null) {
+            authRoutes(bd)
+            statesRoutes(bd)
+        }
+
         get("/") {
             call.respondText(sayHello("Ktor"))
         }
