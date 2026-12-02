@@ -7,3 +7,7 @@ class AndroidPlatform : Platform {
 }
 
 actual fun getPlatform(): Platform = AndroidPlatform()
+
+// Usar com `adb reverse tcp:8080 tcp:8080` (funciona mesmo com a VPN da UA ligada e em telemóveis USB).
+// Mudar para o URL HTTPS público em produção.
+actual val defaultServerBaseUrl: String = "http://127.0.0.1:8080"

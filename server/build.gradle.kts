@@ -27,6 +27,8 @@ dependencies {
     implementation(libs.bcrypt)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
+
+    implementation(libs.jbcrypt)
 }
 
 tasks.named<JavaExec>("run") {

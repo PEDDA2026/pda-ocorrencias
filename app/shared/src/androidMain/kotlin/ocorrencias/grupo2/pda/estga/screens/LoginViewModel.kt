@@ -25,6 +25,13 @@ class LoginViewModel : ViewModel(){
         //Aqui vai ter de fazer ligação ao server que vai verificar na base de dados
     }
 
+    fun onCriarContaClicked(){
+
+
+    }
+
+
+
     //falta criar os metodos para as outros botoes :)
 
 

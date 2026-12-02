@@ -22,7 +22,11 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 // ----------------------------------------
 
 @Composable
-fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
+fun LoginScreen(
+    viewModel: LoginViewModel = viewModel { LoginViewModel() },
+    onNavigateToCreateAccount: () -> Unit = {},
+    onNavigateToFeed: () -> Unit = {},
+) {
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
 
@@ -62,7 +66,13 @@ fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                Button(onClick = { viewModel.onLoginClicked() }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Button(
+                    onClick = {
+                        viewModel.onLoginClicked()
+                        onNavigateToFeed()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                ) {
                     Text("Entrar", fontSize = 16.sp)
                 }
 
@@ -70,12 +80,12 @@ fun LoginScreen(viewModel: LoginViewModel = viewModel{LoginViewModel()}){
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Ainda não tem conta? ", fontSize = 14.sp)
-                    TextButton(onClick = { /* falta criar logica no LoginView Model :) */ }, contentPadding = PaddingValues(0.dp)) {
+                    TextButton(onClick = onNavigateToCreateAccount , contentPadding = PaddingValues(0.dp)) {
                         Text("Criar conta", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
 
-                TextButton(onClick = { /* falta criar logica no LoginView Model :) */ }) {
+                TextButton(onClick = onNavigateToFeed) {
                     Text("Continuar como visitante", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                 }
 
