@@ -9,11 +9,14 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.comum.ErroApi
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
+import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import org.postgresql.util.PSQLException
 import org.postgresql.util.PSQLState
 import org.postgresql.util.ServerErrorMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ApplicationTest {
 
@@ -112,5 +115,13 @@ class ApplicationTest {
             ErroApi(codigo = 500, mensagem = "Erro interno do servidor."),
             Json.decodeFromString<ErroApi>(sqlTecnico.bodyAsText()),
         )
+    }
+
+    @Test
+    fun passwordHasherGeraHashBcryptVerificavel() {
+        val hash = PasswordHasher.hash("pda12345")
+        assertTrue(hash.startsWith("\$2a\$12\$"))
+        assertTrue(PasswordHasher.verify("pda12345", hash))
+        assertFalse(PasswordHasher.verify("outra_password", hash))
     }
 }

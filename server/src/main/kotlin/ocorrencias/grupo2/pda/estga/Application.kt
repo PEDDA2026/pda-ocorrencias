@@ -16,10 +16,13 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
+import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
 import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
+import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
+import kotlin.system.exitProcess
 
 import ocorrencias.grupo2.pda.estga.routes.authRoutes
 import ocorrencias.grupo2.pda.estga.routes.statesRoutes
@@ -30,7 +33,37 @@ data class SaudeResposta(
     val versaoEsquema: Int,
 )
 
-fun main() {
+fun main(args: Array<String>) {
+    when (val comando = args.firstOrNull()) {
+        "hash-password" -> {
+            val password = args.getOrNull(1)
+            if (password.isNullOrEmpty()) {
+                System.err.println("Uso: hash-password <password>")
+                exitProcess(1)
+            }
+            println(PasswordHasher.hash(password))
+            return
+        }
+
+        "migrate" -> {
+            val configBd = DbConfig.load()
+            BaseDados.ligar(configBd, maximoLigacoes = 2).use { bd ->
+                val versao = runBlocking { Migracoes.migrar(bd) }
+                println("Migrações Flyway aplicadas com sucesso (schema='${configBd.schema}', versão=$versao).")
+            }
+            return
+        }
+
+        null -> iniciarServidor()
+
+        else -> {
+            System.err.println("Comando desconhecido: '$comando'. Comandos suportados: hash-password, migrate")
+            exitProcess(1)
+        }
+    }
+}
+
+private fun iniciarServidor() {
     val config = Configuracao.lerDoAmbiente()
     val bd = BaseDados.ligar(config)
 
