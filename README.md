@@ -25,6 +25,8 @@ This is a Kotlin Multiplatform project targeting Android, Desktop (JVM), Server.
    - **Windows (PowerShell):** Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
    - **Windows (PowerShell):** `.\pda.ps1 db-teste`
     
+5. When connected to the UA VPN run the following command so the app can talk with the server:
+  - adb reverse tcp:8080 tcp:8080
 
 ### Running the apps
 

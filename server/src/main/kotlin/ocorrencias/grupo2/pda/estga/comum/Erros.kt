@@ -8,6 +8,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.response.respond
 import kotlinx.serialization.Serializable
 import org.postgresql.util.PSQLException
+import io.ktor.server.plugins.BadRequestException
 
 @Serializable
 data class ErroApi(
@@ -26,6 +27,16 @@ private val SQLSTATE_NEGOCIO = Regex("^PD([45][0-9]{2})$")
 
 fun Application.instalarErros() {
     install(StatusPages) {
+        exception<BadRequestException> { call, _ ->
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ErroApi(
+                    codigo = HttpStatusCode.BadRequest.value,
+                    mensagem = "Corpo do pedido inválido.",
+                ),
+            )
+        }
+
         exception<ErroNegocio> { call, erro ->
             call.respond(
                 erro.codigoHttp,
