@@ -1,0 +1,29 @@
+# Serviços de apoio ao desenvolvimento (Docker ou Podman):
+#   docker compose up -d mapa      (ou: podman compose up -d mapa)
+#   docker compose stop mapa
+#
+# A base de dados NÃO está aqui: é a PostgreSQL do servidor da UA (ver .env).
+name: pda
+
+services:
+  # Servidor de tiles do mapa (PEDDA-57).
+  # Desenha os PNG (256 px e @2x 512 px) a partir de mapa/dados/portugal.mbtiles, com o estilo
+  # basic-preview que vem na imagem (sem fontes nem sprites próprios). Faz overzoom até ao z18.
+  # Usar a imagem completa, NÃO a "-light" (essa não desenha PNG).
+  #
+  # A porta fica SÓ em 127.0.0.1: as apps não falam com este contentor, pedem os tiles à API
+  # (GET /tiles/{z}/{x}/{y}.png) e é o servidor Ktor que os vem buscar aqui, através de
+  # PDA_TILES_INTERNO_URL=http://127.0.0.1:8081/styles/basic-preview no .env.
+  #
+  # O .mbtiles (~400 MB) está fora do git (mapa/dados/ no .gitignore).
+  mapa:
+    # Versão fixa (a testada na PEDDA-57) para todos terem a mesma; atualizar de propósito, não por acaso.
+    image: docker.io/maptiler/tileserver-gl:v5.7.0
+    container_name: pda-tiles
+    command: ["--file", "/data/portugal.mbtiles"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./mapa/dados:/data:ro
+    # Volta a arrancar sozinho (ex.: depois de reiniciar o PC), a não ser que tenha sido parado à mão.
+    restart: unless-stopped

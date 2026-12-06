@@ -25,6 +25,9 @@ dependencies {
     implementation(libs.flyway.databasePostgresql)
     implementation(libs.postgresql)
     implementation(libs.bcrypt)
+    // Cliente HTTP usado pela rota /tiles para ir buscar os PNG ao contentor de tiles (PEDDA-57)
+    implementation(libs.ktor.clientCore)
+    implementation(libs.ktor.clientOkhttp)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
 

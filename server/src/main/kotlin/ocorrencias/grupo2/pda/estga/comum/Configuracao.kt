@@ -8,6 +8,12 @@ data class Configuracao(
     val bd: DbConfig,
     val jwtSegredo: String,
     val fotosDir: String?,
+    /**
+     * Endereço interno do servidor de tiles (contentor tileserver-gl, PEDDA-57), sem a parte
+     * `/{z}/{x}/{y}.png` — ex.: `http://127.0.0.1:8081/styles/basic-preview`.
+     * Opcional: sem ele o servidor arranca na mesma e `GET /tiles/...` responde 503.
+     */
+    val tilesInternoUrl: String? = null,
 ) {
     companion object {
         private const val PORTA_OMISSAO = 8080
@@ -39,11 +45,22 @@ data class Configuracao(
 
             val fotosDir = ler("PDA_FOTOS_DIR")
 
+            val tilesInternoUrl = ler("PDA_TILES_INTERNO_URL")?.trimEnd('/')
+            if (tilesInternoUrl != null &&
+                !(tilesInternoUrl.startsWith("http://") || tilesInternoUrl.startsWith("https://"))
+            ) {
+                throw IllegalArgumentException(
+                    "PDA_TILES_INTERNO_URL inválida ('$tilesInternoUrl'). Use um URL http(s)://, " +
+                        "ex.: http://127.0.0.1:8081/styles/basic-preview",
+                )
+            }
+
             return Configuracao(
                 porta = porta,
                 bd = bd,
                 jwtSegredo = jwtSegredo,
                 fotosDir = fotosDir,
+                tilesInternoUrl = tilesInternoUrl,
             )
         }
     }

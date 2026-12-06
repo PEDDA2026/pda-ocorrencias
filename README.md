@@ -82,8 +82,24 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 | `PDA_DEMO_SCHEMA` | Não | `pda_demo` | Schema reposto por `reset-demo` |
 | `PDA_PORTA` | Não | `8080` | Porta HTTP do servidor (`server`, `android`, `ip`) |
 | `PDA_FOTOS_DIR` | Não | `./fotos` | Pasta local de fotos |
+| `PDA_TILES_INTERNO_URL` | Não | — (sem ela `/tiles` dá 503) | Endereço interno do contentor de tiles, ex.: `http://127.0.0.1:8081/styles/basic-preview` (ver [Mapa](#mapa-tiles)) |
 | `PDA_SERVIDOR_URL_ANDROID` | Não | `http://127.0.0.1:8080` | URL do servidor na app Android |
 | `PDA_SERVIDOR_URL_DESKTOP` | Não | `http://localhost:8080` | URL do servidor na app Desktop |
+
+---
+
+## Mapa (tiles)
+
+O mapa é servido **pela API** (`PEDDA-57`): as apps pedem `GET /tiles/{z}/{x}/{y}.png` (ou `@2x.png`, 512 px) ao mesmo endereço das outras rotas, com `Apis.tiles.getTile(z, x, y, highDensity)`. O servidor vai buscar o PNG a um contentor `tileserver-gl` que só escuta em `127.0.0.1:8081` — não se abre na firewall.
+
+1. Pôr o mapa em `mapa/dados/portugal.mbtiles` (~400 MB, fora do git).
+2. Arrancar o contentor: `docker compose up -d mapa` (ou `podman compose up -d mapa`).
+3. No `.env`: `PDA_TILES_INTERNO_URL=http://127.0.0.1:8081/styles/basic-preview` e `./pda server`.
+4. Testar: <http://localhost:8080/tiles/10/487/385.png> (Aveiro).
+
+Sem a variável ou com o contentor parado, `/tiles` responde **503** e o resto da API funciona normalmente.
+
+Atribuição obrigatória quando se mostra o mapa: © OpenMapTiles © OpenStreetMap contributors.
 
 ---
 
@@ -99,7 +115,7 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 
 ## O que falta atualizar futuramente
 
-- **Mapa / tiles (`PEDDA-57`):** adicionar `compose.yaml` (Docker/Podman só para o mapa), os subcomandos `tiles` e `mapa`, e a descarga do mapa no `setup`.
+- **Mapa / tiles (`PEDDA-57`):** a rota `/tiles`, a `TilesApi` e o `compose.yaml` já existem; faltam os subcomandos `tiles` (gerar o `.mbtiles`) e `mapa` (arrancar o contentor) e a descarga do mapa no `setup`.
 - **Testes de API (`PEDDA-26`):** adicionar o subcomando `api-testes` para a coleção de regressão.
 - **Validação em Windows (`PEDDA-56`):** testar `.\pda.ps1` numa máquina Windows limpa (com e sem VPN da UA).
 - **Nota sobre `db-geo` (`PEDDA-14`):** já integrado na migração Flyway [`V3__dados_osm.sql`](./server/src/main/resources/bd/migration/V3__dados_osm.sql), aplicada automaticamente em `db-migrar` e `reset`.

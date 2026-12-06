@@ -40,3 +40,6 @@ replay_pid*
 .env
 .env.*
 !.env.exemplo
+
+# Mapa (PEDDA-57): tiles gerados/descarregados à parte (~400 MB), nunca no git
+mapa/dados/

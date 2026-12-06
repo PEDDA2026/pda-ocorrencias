@@ -5,6 +5,7 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
+import io.ktor.server.application.log
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.calllogging.CallLogging
@@ -26,6 +27,8 @@ import kotlin.system.exitProcess
 
 import ocorrencias.grupo2.pda.estga.routes.authRoutes
 import ocorrencias.grupo2.pda.estga.routes.statesRoutes
+import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
+import ocorrencias.grupo2.pda.estga.routes.tilesRoutes
 
 @Serializable
 data class SaudeResposta(
@@ -78,15 +81,30 @@ private fun iniciarServidor() {
         throw erro
     }
 
+    // Mapa (PEDDA-57): só há origem de tiles se PDA_TILES_INTERNO_URL estiver definida.
+    // O cliente HTTP é criado uma vez aqui e fechado quando o servidor pára.
+    val tiles = config.tilesInternoUrl?.let { OrigemTiles(it) }
+
     embeddedServer(Netty, port = config.porta, host = "0.0.0.0") {
-        monitor.subscribe(ApplicationStopped) { bd.close() }
-        module(versaoEsquema = versaoEsquema, bd = bd)
+        monitor.subscribe(ApplicationStopped) {
+            bd.close()
+            tiles?.http?.close()
+        }
+        module(versaoEsquema = versaoEsquema, bd = bd, tiles = tiles)
     }.start(wait = true)
 }
 
+/**
+ * Configura plugins e rotas.
+ *
+ * Os parâmetros são opcionais para os testes poderem montar só o que precisam:
+ * - [bd] `null` → sem as rotas que usam a BD (auth, states, ...);
+ * - [tiles] `null` → `GET /tiles/...` existe na mesma mas responde 503 (mapa não configurado).
+ */
 fun Application.module(
     versaoEsquema: Int = 0,
     bd: BaseDados? = null,
+    tiles: OrigemTiles? = null,
 ) {
     install(CallLogging)
     install(ContentNegotiation) {
@@ -94,7 +112,14 @@ fun Application.module(
     }
     instalarErros()
 
+    if (tiles == null) {
+        log.info("PDA_TILES_INTERNO_URL não definida: GET /tiles/... vai responder 503 (mapa indisponível).")
+    }
+
     routing {
+        // Não depende da BD: o mapa funciona (ou dá 503) com ou sem base de dados.
+        tilesRoutes(tiles)
+
         if (bd != null) {
             authRoutes(bd)
             statesRoutes(bd)
