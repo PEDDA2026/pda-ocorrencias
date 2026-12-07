@@ -1,51 +1,105 @@
-This is a Kotlin Multiplatform project targeting Android, Desktop (JVM), Server.
+# PDA Ocorrências
 
-* [/app/shared](./app/shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./app/shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./app/shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./app/shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+Projeto Kotlin Multiplatform direcionado a **Android**, **Desktop (JVM)** e **Servidor (Ktor)**.
 
-* [/core](./core/src) is for the code that will be shared between all targets in the project.
-  The most important subfolder is [commonMain](./core/src/commonMain/kotlin). If preferred, you
-  can add code to the platform-specific folders here too.
+## Estrutura do projeto
 
-* [/server](./server/src/main/kotlin) is for the Ktor server application.
-
-### Connecting to the server
-
-1. Connect to the UA VPN if you are outside the university network.
-2. Copy `.env.exemplo` to `.env` in the project root (`.env` is already in `.gitignore`).
-3. Edit `.env` and replace the placeholder values (`<...>`) with your database credentials.
-4. Run the connection test from the project root:
-   - **Linux / macOS:** `./pda db-teste`
-   - **Windows (PowerShell):** Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-   - **Windows (PowerShell):** `.\pda.ps1 db-teste`
-    
-5. When connected to the UA VPN run the following command so the app can talk with the server:
-  - adb reverse tcp:8080 tcp:8080
-
-### Running the apps
-
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
-
-- Android app: `./gradlew :app:androidApp:assembleDebug`
-- Desktop app:
-  - Hot reload: `./gradlew :app:desktopApp:hotRun --auto`
-  - Standard run: `./gradlew :app:desktopApp:run`
-- Server: `./gradlew :server:run`
-
-### Running tests
-
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
-
-- Android tests: `./gradlew :app:shared:testAndroidHostTest`
-- Desktop tests: `./gradlew :app:shared:jvmTest`
-- Server tests: `./gradlew :server:test`
+* [`/app/shared`](./app/shared/src) — código e UI partilhados (Compose Multiplatform) entre Android e Desktop (`commonMain`, `androidMain`, `jvmMain`).
+* [`/app/androidApp`](./app/androidApp) — aplicação Android.
+* [`/app/desktopApp`](./app/desktopApp) — aplicação Desktop (JVM).
+* [`/core`](./core/src) — modelos e código partilhado entre apps e servidor.
+* [`/server`](./server/src/main/kotlin) — servidor Ktor, acesso à BD PostgreSQL e migrações Flyway.
+* [`pda`](./pda) e [`pda.ps1`](./pda.ps1) — scripts CLI para **Linux/macOS** e **Windows (PowerShell)**.
 
 ---
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+## Arranque rápido
+
+1. Liga a **VPN da UA** (se estiveres fora da rede da universidade).
+2. Corre o setup na raiz do projeto:
+
+**Linux / macOS:**
+```bash
+./pda setup
+```
+
+**Windows (PowerShell):**
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\pda.ps1 setup
+```
+
+Se ainda não existir `.env`, o `setup` cria-o a partir de [`.env.exemplo`](./.env.exemplo). Preenche as credenciais da BD e volta a correr `setup`.
+
+3. Arranca o servidor e a app:
+```bash
+./pda server     # servidor Ktor (porta 8080)
+./pda desktop    # app Desktop
+./pda android    # instala, ativa adb reverse e abre a app Android
+```
+
+---
+
+## Comandos (`./pda` / `.\pda.ps1`)
+
+| Comando | O que faz |
+|---|---|
+| `./pda ajuda` | Lista todos os comandos (aliases: `help`, `-h`, `--help`). |
+| `./pda setup` | Verifica JDK 17+, Android SDK e ADB, cria `.env` se faltar e testa a BD. |
+| `./pda db-teste` | Testa a ligação à BD da UA (versão, extensões, permissões e `fn_ping`). |
+| `./pda db-migrar` | Aplica as migrações Flyway pendentes (esquema, limites OSM, referência e procedures). |
+| `./pda hash-password <pw>` | Gera o hash BCrypt de uma password para usar nas sementes. |
+| `./pda reset` | Repõe o schema de testes (`PDA_TEST_SCHEMA`, omissão `dev`): migrações + sementes. |
+| `./pda reset-demo` | Repõe o schema de demonstração (`PDA_DEMO_SCHEMA`, omissão `pda_demo`; pede confirmação). |
+| `./pda server` | Arranca o servidor Ktor com o `.env` carregado. |
+| `./pda desktop` | Arranca a app Desktop com o `.env` carregado. |
+| `./pda apk` | Compila o APK de debug e mostra o caminho do ficheiro gerado. |
+| `./pda emulador [avd]` | Arranca o AVD indicado ou o primeiro emulador disponível. |
+| `./pda android` | Instala o APK, configura `adb reverse` e abre a app no emulador/telemóvel. |
+| `./pda gps <lat> <lon>` | Simula GPS no emulador (ex.: `./pda gps 40.574 -8.444`). |
+| `./pda ip` | Mostra o IP local do PC para ligar telemóveis físicos. |
+| `./pda testes` | Corre todas as verificações e testes do projeto (`./gradlew check`). |
+
+Notas:
+- Em **Windows**, substitui `./pda` por `.\pda.ps1` (os nomes dos comandos são idênticos).
+- `reset` e `reset-demo` requerem o cliente `psql` no `PATH`; `reset` bloqueia automaticamente se o schema contiver `demo`.
+- Em `gps <lat> <lon>`, o script envia automaticamente `<lon> <lat>` ao `adb emu geo fix`.
+
+---
+
+## Variáveis de ambiente (`.env`)
+
+Modelo em [`.env.exemplo`](./.env.exemplo):
+
+| Variável | Obrigatória | Omissão | Uso |
+|---|---|---|---|
+| `PDA_DB_URL` | Sim | — | URL JDBC do PostgreSQL da UA |
+| `PDA_DB_UTILIZADOR` | Sim | — | Utilizador da BD |
+| `PDA_DB_PASSWORD` | Sim | — | Password da BD |
+| `PDA_JWT_SEGREDO` | Sim | — | Segredo para tokens JWT |
+| `PDA_DB_SCHEMA` | Não | `dev` | Schema usado pelo servidor e migrações |
+| `PDA_TEST_SCHEMA` | Não | `dev` | Schema reposto por `reset` |
+| `PDA_DEMO_SCHEMA` | Não | `pda_demo` | Schema reposto por `reset-demo` |
+| `PDA_PORTA` | Não | `8080` | Porta HTTP do servidor (`server`, `android`, `ip`) |
+| `PDA_FOTOS_DIR` | Não | `./fotos` | Pasta local de fotos |
+| `PDA_SERVIDOR_URL_ANDROID` | Não | `http://127.0.0.1:8080` | URL do servidor na app Android |
+| `PDA_SERVIDOR_URL_DESKTOP` | Não | `http://localhost:8080` | URL do servidor na app Desktop |
+
+---
+
+## Comandos Gradle úteis
+
+- **Desktop (hot reload):** `./gradlew :app:desktopApp:hotRun --auto`
+- **Testes por módulo:**
+  - Android: `./gradlew :app:shared:testAndroidHostTest`
+  - Desktop: `./gradlew :app:shared:jvmTest`
+  - Server: `./gradlew :server:test`
+
+---
+
+## O que falta atualizar futuramente
+
+- **Mapa / tiles (`PEDDA-57`):** adicionar `compose.yaml` (Docker/Podman só para o mapa), os subcomandos `tiles` e `mapa`, e a descarga do mapa no `setup`.
+- **Testes de API (`PEDDA-26`):** adicionar o subcomando `api-testes` para a coleção de regressão.
+- **Validação em Windows (`PEDDA-56`):** testar `.\pda.ps1` numa máquina Windows limpa (com e sem VPN da UA).
+- **Nota sobre `db-geo` (`PEDDA-14`):** já integrado na migração Flyway [`V3__dados_osm.sql`](./server/src/main/resources/bd/migration/V3__dados_osm.sql), aplicada automaticamente em `db-migrar` e `reset`.

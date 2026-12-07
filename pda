@@ -2,6 +2,24 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_ID="ocorrencias.grupo2.pda.estga"
+MAIN_ACTIVITY="${APP_ID}/.MainActivity"
+
+# ---------------------------------------------------------------------
+# Utilitários internos
+# ---------------------------------------------------------------------
+
+erro() {
+  echo "[ERRO] $*" >&2
+}
+
+aviso() {
+  echo "[AVISO] $*" >&2
+}
+
+info() {
+  echo "-> $*"
+}
 
 load_env_file() {
   local env_file="$SCRIPT_DIR/.env"
@@ -38,27 +56,136 @@ load_env_file() {
   done < "$env_file"
 }
 
-load_env_file
-
-PDA_TEST_SCHEMA="${PDA_TEST_SCHEMA:-dev}"
-PDA_DEMO_SCHEMA="${PDA_DEMO_SCHEMA:-pda_demo}"
-
-usage() {
-  cat <<'EOF'
-Usage: ./pda <command>
-
-Commands:
-  db-teste            Testa a ligação à BD PostgreSQL (versão, extensões, permissões e fn_ping)
-  hash-password <pw>  Generate password hash using the server CLI
-  reset               Wipe and reseed PDA_TEST_SCHEMA (default: dev)
-  reset-demo          Wipe and reseed PDA_DEMO_SCHEMA (default: pda_demo; asks confirmation)
-EOF
+to_lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
-require_db_env() {
-  : "${PDA_DB_URL:?Set PDA_DB_URL in environment or .env}"
+has_placeholder_env() {
+  local v
+  for v in "${PDA_DB_URL:-}" "${PDA_DB_UTILIZADOR:-}" "${PDA_DB_PASSWORD:-}" "${PDA_JWT_SEGREDO:-}"; do
+    if [[ -z "$v" || "$v" == *"<"*">"* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+require_env_configured() {
+  if [[ ! -f "$SCRIPT_DIR/.env" ]] && [[ -z "${PDA_DB_URL:-}" ]]; then
+    erro "Ficheiro '.env' não encontrado na raiz do projeto."
+    echo "Dica: corre './pda setup' para copiar '.env.exemplo' para '.env' e preenche as credenciais da BD da UA." >&2
+    exit 1
+  fi
+  if has_placeholder_env; then
+    erro "O ficheiro '.env' ainda tem valores por preencher (<host>, <utilizador>, <password> ou <segredo-jwt>)."
+    echo "Dica: edita '$SCRIPT_DIR/.env' com as credenciais reais da BD da UA e volta a tentar." >&2
+    exit 1
+  fi
+}
+
+require_jdk17() {
+  if ! command -v java >/dev/null 2>&1; then
+    erro "JDK não encontrado no PATH (é necessário JDK 17 ou superior)."
+    echo "Dica: instala o JDK 17+ (ex.: Temurin/Adoptium) e configura JAVA_HOME." >&2
+    exit 1
+  fi
+
+  local version_line major
+  version_line="$(java -version 2>&1 | head -n 1)"
+  major="$(printf '%s' "$version_line" | sed -E 's/.*"([0-9]+)(\.[0-9]+)?.*/\1/')"
+  if [[ "$major" == "1" ]]; then
+    major="$(printf '%s' "$version_line" | sed -E 's/.*"1\.([0-9]+).*/\1/')"
+  fi
+
+  if ! [[ "$major" =~ ^[0-9]+$ ]] || (( major < 17 )); then
+    erro "JDK inválido ($version_line). É necessário JDK 17 ou superior."
+    exit 1
+  fi
+  echo "JDK: $version_line (OK)"
+}
+
+detect_android_sdk() {
+  if [[ -n "${ANDROID_HOME:-}" && -d "$ANDROID_HOME" ]]; then
+    printf '%s' "$ANDROID_HOME"
+    return 0
+  fi
+  if [[ -n "${ANDROID_SDK_ROOT:-}" && -d "$ANDROID_SDK_ROOT" ]]; then
+    printf '%s' "$ANDROID_SDK_ROOT"
+    return 0
+  fi
+  if [[ -f "$SCRIPT_DIR/local.properties" ]]; then
+    local sdk_prop
+    sdk_prop="$(grep -E '^sdk\.dir=' "$SCRIPT_DIR/local.properties" | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/\\:/:/g; s/\\\\/\\/g')"
+    if [[ -n "$sdk_prop" && -d "$sdk_prop" ]]; then
+      printf '%s' "$sdk_prop"
+      return 0
+    fi
+  fi
+  local candidate
+  for candidate in "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+    if [[ -d "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+resolve_adb() {
+  if command -v adb >/dev/null 2>&1; then
+    command -v adb
+    return 0
+  fi
+  local sdk
+  if sdk="$(detect_android_sdk)"; then
+    if [[ -x "$sdk/platform-tools/adb" ]]; then
+      printf '%s' "$sdk/platform-tools/adb"
+      return 0
+    fi
+    if [[ -x "$sdk/platform-tools/adb.exe" ]]; then
+      printf '%s' "$sdk/platform-tools/adb.exe"
+      return 0
+    fi
+  fi
+  erro "'adb' não encontrado. Instala os Android SDK Platform-Tools ou configura ANDROID_HOME."
+  exit 1
+}
+
+resolve_emulator() {
+  if command -v emulator >/dev/null 2>&1; then
+    command -v emulator
+    return 0
+  fi
+  local sdk
+  if sdk="$(detect_android_sdk)"; then
+    if [[ -x "$sdk/emulator/emulator" ]]; then
+      printf '%s' "$sdk/emulator/emulator"
+      return 0
+    fi
+    if [[ -x "$sdk/emulator/emulator.exe" ]]; then
+      printf '%s' "$sdk/emulator/emulator.exe"
+      return 0
+    fi
+  fi
+  erro "'emulator' não encontrado. Instala o Android Emulator no SDK Manager do Android Studio."
+  exit 1
+}
+
+require_adb_device() {
+  local adb_bin="$1"
+  local devices
+  devices="$("$adb_bin" devices | awk 'NR>1 && $2=="device" {print $1}')"
+  if [[ -z "$devices" ]]; then
+    erro "Nenhum emulador ou telemóvel Android detetado."
+    echo "Dica: arranca um emulador com './pda emulador' ou liga um telemóvel por USB com depuração ativa." >&2
+    exit 1
+  fi
+}
+
+require_psql() {
+  require_env_configured
   if ! command -v psql >/dev/null 2>&1; then
-    echo "Error: 'psql' command not found. Install PostgreSQL client tools." >&2
+    erro "'psql' não encontrado. Instala o cliente PostgreSQL (postgresql-client) para usar 'reset'."
     exit 1
   fi
 }
@@ -66,7 +193,7 @@ require_db_env() {
 validate_schema_name() {
   local schema="$1"
   if [[ ! "$schema" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
-    echo "Error: invalid schema name '${schema}'. Use letters, digits, and '_' only." >&2
+    erro "Nome de schema inválido '${schema}'. Usa apenas letras, dígitos e '_'."
     exit 1
   fi
 }
@@ -77,10 +204,16 @@ run_psql() {
   if [[ -n "${PDA_DB_UTILIZADOR:-}" ]]; then
     args+=(-U "$PDA_DB_UTILIZADOR")
   fi
+  local status=0
   if [[ -n "${PDA_DB_PASSWORD:-}" ]]; then
-    PGPASSWORD="$PDA_DB_PASSWORD" psql "$psql_url" "${args[@]}" "$@"
+    PGPASSWORD="$PDA_DB_PASSWORD" psql "$psql_url" "${args[@]}" "$@" || status=$?
   else
-    psql "$psql_url" "${args[@]}" "$@"
+    psql "$psql_url" "${args[@]}" "$@" || status=$?
+  fi
+  if (( status != 0 )); then
+    erro "Falha ao executar comando na BD PostgreSQL."
+    echo "Dica: confirma se estás na rede da UA ou com a VPN da UA ligada e se o '.env' está correto." >&2
+    exit "$status"
   fi
 }
 
@@ -89,74 +222,318 @@ reset_schema() {
   local seed_demo="$2"
 
   validate_schema_name "$target_schema"
-  echo "-> Resetting schema '${target_schema}'..."
+  info "A repor o schema '${target_schema}'..."
 
   run_psql -c "DROP SCHEMA IF EXISTS \"${target_schema}\" CASCADE; CREATE SCHEMA \"${target_schema}\";"
 
-  echo "-> Running migrations on '${target_schema}'..."
-  PDA_DB_SCHEMA="$target_schema" "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="migrate" --quiet
+  info "A aplicar migrações Flyway (inclui limites administrativos OSM) em '${target_schema}'..."
+  PDA_DB_SCHEMA="$target_schema" "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="migrate" --quiet --console=plain
 
-  echo "-> Loading demo seed procedure..."
+  info "A carregar procedure de sementes de demonstração..."
   run_psql \
-    -c "SET search_path TO \"${target_schema}\", geo, public;" \
+    -c "SET search_path TO \"${target_schema}\", public;" \
     -f "$SCRIPT_DIR/sql/test/090_seeds.sql"
 
   if [[ "$seed_demo" == "true" ]]; then
-    echo "-> Running pr_seed_demo()..."
+    info "A executar pr_seed_demo()..."
     run_psql \
-      -c "SET search_path TO \"${target_schema}\", geo, public; CALL pr_seed_demo();"
+      -c "SET search_path TO \"${target_schema}\", public; CALL pr_seed_demo();"
   fi
 
-  echo "Done."
+  echo "Concluído: schema '${target_schema}' reposto com sucesso."
 }
+
+# ---------------------------------------------------------------------
+# Subcomandos (uma função cmd_<nome> por subcomando)
+# ---------------------------------------------------------------------
+
+cmd_ajuda() {
+  cat <<'EOF'
+Uso: ./pda <comando> [argumentos]
+
+Comandos disponíveis:
+  ajuda                Mostra esta lista de comandos
+  setup                Verifica JDK 17+, Android SDK, cria .env a partir de .env.exemplo e testa ligação à BD
+  db-teste             Testa a ligação à BD PostgreSQL da UA (versão, extensões, permissões e fn_ping)
+  db-migrar            Aplica as migrações Flyway pendentes (esquema, dados OSM, referência e procedures)
+  hash-password <pw>   Gera o hash BCrypt de uma password com o mesmo código do servidor
+  reset                Repõe o schema de testes (PDA_TEST_SCHEMA, omissão: dev): migrações + sementes
+  reset-demo           Repõe o schema de demonstração (PDA_DEMO_SCHEMA, omissão: pda_demo; pede confirmação)
+  server               Arranca o servidor Ktor (:server:run) com o .env carregado
+  desktop              Arranca a aplicação Desktop (:app:desktopApp:run) com o .env carregado
+  apk                  Compila o APK de debug da aplicação Android (:app:androidApp:assembleDebug)
+  emulador [avd]       Arranca um emulador Android (o indicado ou o primeiro AVD disponível)
+  android              Instala o APK, ativa 'adb reverse' e abre a app no emulador/telemóvel
+  gps <lat> <lon>      Simula a posição GPS no emulador (ex.: ./pda gps 40.574 -8.444)
+  ip                   Mostra o IP local deste PC na rede (para ligar telemóveis físicos)
+  testes               Corre todas as verificações e testes do projeto (./gradlew check)
+EOF
+}
+
+cmd_setup() {
+  info "A verificar pré-requisitos do ambiente..."
+  require_jdk17
+
+  local sdk
+  if sdk="$(detect_android_sdk)"; then
+    export ANDROID_HOME="$sdk"
+    echo "Android SDK: $sdk (OK)"
+  else
+    erro "Android SDK não encontrado (ANDROID_HOME/ANDROID_SDK_ROOT não definido)."
+    echo "Dica: instala o Android SDK pelo Android Studio e define ANDROID_HOME (ex.: ~/Library/Android/sdk ou ~/Android/Sdk)." >&2
+    exit 1
+  fi
+
+  local adb_bin
+  adb_bin="$(resolve_adb)"
+  echo "ADB: $adb_bin (OK)"
+
+  if [[ ! -f "$SCRIPT_DIR/.env" ]]; then
+    if [[ ! -f "$SCRIPT_DIR/.env.exemplo" ]]; then
+      erro "Ficheiro '.env.exemplo' não encontrado."
+      exit 1
+    fi
+    cp "$SCRIPT_DIR/.env.exemplo" "$SCRIPT_DIR/.env"
+    echo
+    aviso "Ficheiro '.env' criado a partir de '.env.exemplo'."
+    echo "Preenche PDA_DB_URL, PDA_DB_UTILIZADOR, PDA_DB_PASSWORD e PDA_JWT_SEGREDO em '$SCRIPT_DIR/.env' e volta a correr './pda setup'."
+    exit 1
+  fi
+
+  if has_placeholder_env; then
+    erro "O ficheiro '.env' ainda contém placeholders (<host>, <utilizador>, <password> ou <segredo-jwt>)."
+    echo "Edita '$SCRIPT_DIR/.env' com os dados reais da BD da UA e volta a correr './pda setup'." >&2
+    exit 1
+  fi
+
+  echo ".env: configurado (OK)"
+  echo
+  info "A testar ligação à base de dados da UA..."
+  cmd_db_teste
+  echo
+  echo "Setup concluído! Podes arrancar o servidor com './pda server' e a app desktop com './pda desktop'."
+}
+
+cmd_db_teste() {
+  require_env_configured
+  "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:dbTeste --console=plain -q "$@"
+}
+
+cmd_db_migrar() {
+  require_env_configured
+  info "A aplicar migrações Flyway no schema '${PDA_DB_SCHEMA:-dev}'..."
+  if ! "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="migrate" --console=plain -q "$@"; then
+    erro "Falha ao aplicar migrações na BD."
+    echo "Dica: confirma se estás na rede da UA ou com a VPN da UA ligada e se as credenciais em '.env' estão corretas." >&2
+    exit 1
+  fi
+}
+
+cmd_hash_password() {
+  local password="${1:-}"
+  if [[ -z "$password" ]]; then
+    erro "Password em falta."
+    echo "Uso: ./pda hash-password <password>" >&2
+    exit 1
+  fi
+  "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="hash-password ${password}" --quiet --console=plain
+}
+
+cmd_reset() {
+  local lower_schema
+  lower_schema="$(to_lower "$PDA_TEST_SCHEMA")"
+  if [[ "$PDA_TEST_SCHEMA" == "$PDA_DEMO_SCHEMA" || "$lower_schema" == *"demo"* ]]; then
+    erro "ABORTADO: './pda reset' é proibido no schema de demonstração ('${PDA_TEST_SCHEMA}'). Usa './pda reset-demo'."
+    exit 1
+  fi
+  require_psql
+  reset_schema "$PDA_TEST_SCHEMA" "true"
+}
+
+cmd_reset_demo() {
+  aviso "Isto vai apagar e recriar o schema de DEMONSTRAÇÃO ('${PDA_DEMO_SCHEMA}')."
+  local confirm
+  read -r -p "Escreve 'demo' para confirmar: " confirm
+  if [[ "$confirm" != "demo" ]]; then
+    echo "Cancelado."
+    exit 1
+  fi
+  require_psql
+  reset_schema "$PDA_DEMO_SCHEMA" "true"
+}
+
+cmd_server() {
+  require_env_configured
+  info "A arrancar o servidor Ktor (porta ${PDA_PORTA:-8080}, schema '${PDA_DB_SCHEMA:-dev}')..."
+  exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --console=plain "$@"
+}
+
+cmd_desktop() {
+  info "A arrancar a aplicação Desktop..."
+  exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :app:desktopApp:run --console=plain "$@"
+}
+
+cmd_apk() {
+  info "A compilar o APK de debug..."
+  "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :app:androidApp:assembleDebug --console=plain "$@"
+  local apk_dir="$SCRIPT_DIR/app/androidApp/build/outputs/apk/debug"
+  local apk_file
+  apk_file="$(find "$apk_dir" -maxdepth 1 -name '*.apk' 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$apk_file" ]]; then
+    echo "APK gerado em: $apk_file"
+  fi
+}
+
+cmd_emulador() {
+  local emu_bin avd_name
+  emu_bin="$(resolve_emulator)"
+  avd_name="${1:-}"
+
+  if [[ -z "$avd_name" ]]; then
+    avd_name="$("$emu_bin" -list-avds | head -n 1 | tr -d '\r')"
+    if [[ -z "$avd_name" ]]; then
+      erro "Nenhum AVD encontrado."
+      echo "Dica: cria um dispositivo virtual no Android Studio (Device Manager) e volta a correr './pda emulador'." >&2
+      exit 1
+    fi
+  fi
+
+  info "A arrancar emulador '${avd_name}'..."
+  nohup "$emu_bin" -avd "$avd_name" >/dev/null 2>&1 &
+  echo "Emulador '${avd_name}' iniciado em segundo plano. Aguarda que termine o arranque e depois corre './pda android'."
+}
+
+cmd_android() {
+  local adb_bin port
+  adb_bin="$(resolve_adb)"
+  require_adb_device "$adb_bin"
+
+  info "A compilar e instalar a app Android..."
+  "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :app:androidApp:installDebug --console=plain "$@"
+
+  port="${PDA_PORTA:-8080}"
+  info "A configurar 'adb reverse tcp:${port} tcp:${port}'..."
+  "$adb_bin" reverse "tcp:${port}" "tcp:${port}" >/dev/null
+
+  info "A abrir a aplicação (${MAIN_ACTIVITY})..."
+  "$adb_bin" shell am start -n "$MAIN_ACTIVITY"
+}
+
+cmd_gps() {
+  local lat="${1:-}"
+  local lon="${2:-}"
+  if [[ -z "$lat" || -z "$lon" ]]; then
+    erro "Latitude e longitude são obrigatórias."
+    echo "Uso: ./pda gps <lat> <lon>  (ex.: ./pda gps 40.574 -8.444)" >&2
+    exit 1
+  fi
+  if ! [[ "$lat" =~ ^-?[0-9]+([.][0-9]+)?$ && "$lon" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; then
+    erro "Coordenadas inválidas: lat='${lat}', lon='${lon}'. Usa números decimais (ex.: 40.574 -8.444)."
+    exit 1
+  fi
+
+  local adb_bin
+  adb_bin="$(resolve_adb)"
+  require_adb_device "$adb_bin"
+
+  # No comando 'adb emu geo fix', a longitude vem primeiro (<lon> <lat>)
+  info "A definir GPS no emulador: lat=${lat}, lon=${lon} (adb emu geo fix ${lon} ${lat})..."
+  "$adb_bin" emu geo fix "$lon" "$lat"
+}
+
+cmd_ip() {
+  local ip=""
+  if command -v ipconfig >/dev/null 2>&1; then
+    ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+  fi
+  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
+    ip="$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}' || true)"
+  fi
+  if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  if [[ -z "$ip" ]] && command -v ifconfig >/dev/null 2>&1; then
+    ip="$(ifconfig 2>/dev/null | awk '/inet / && $2 != "127.0.0.1" {print $2; exit}' || true)"
+  fi
+
+  if [[ -z "$ip" ]]; then
+    erro "Não foi possível determinar o IP local na rede."
+    exit 1
+  fi
+
+  local port="${PDA_PORTA:-8080}"
+  echo "IP local: $ip"
+  echo "URL do servidor na rede local: http://${ip}:${port}"
+}
+
+cmd_testes() {
+  info "A correr todas as verificações e testes (./gradlew check)..."
+  exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" check --console=plain "$@"
+}
+
+# ---------------------------------------------------------------------
+# Ponto de entrada
+# ---------------------------------------------------------------------
+
+load_env_file
+
+PDA_TEST_SCHEMA="${PDA_TEST_SCHEMA:-dev}"
+PDA_DEMO_SCHEMA="${PDA_DEMO_SCHEMA:-pda_demo}"
 
 cmd="${1:-}"
 shift || true
 
 case "$cmd" in
+  ajuda|help|-h|--help)
+    cmd_ajuda
+    ;;
+  setup)
+    cmd_setup "$@"
+    ;;
   db-teste)
-    exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:dbTeste --console=plain -q "$@"
+    cmd_db_teste "$@"
     ;;
-
+  db-migrar)
+    cmd_db_migrar "$@"
+    ;;
   hash-password)
-    password="${1:-}"
-    if [[ -z "$password" ]]; then
-      echo "Usage: ./pda hash-password <password>" >&2
-      exit 1
-    fi
-    "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --args="hash-password ${password}" --quiet --console=plain
+    cmd_hash_password "$@"
     ;;
-
   reset)
-    if [[ "$PDA_TEST_SCHEMA" == "$PDA_DEMO_SCHEMA" || "${PDA_TEST_SCHEMA,,}" == *"demo"* ]]; then
-      echo "ABORTED: ./pda reset is forbidden on demo schema ('${PDA_TEST_SCHEMA}')." >&2
-      exit 1
-    fi
-    require_db_env
-    reset_schema "$PDA_TEST_SCHEMA" "true"
+    cmd_reset "$@"
     ;;
-
   reset-demo)
-    echo "WARNING: This will wipe and reseed the DEMO schema ('${PDA_DEMO_SCHEMA}')."
-    read -r -p "Type 'demo' to confirm: " confirm
-    if [[ "$confirm" != "demo" ]]; then
-      echo "Cancelled."
-      exit 1
-    fi
-    require_db_env
-    reset_schema "$PDA_DEMO_SCHEMA" "true"
+    cmd_reset_demo "$@"
     ;;
-
-  -h|--help|help)
-    usage
-    exit 0
+  server)
+    cmd_server "$@"
     ;;
-
+  desktop)
+    cmd_desktop "$@"
+    ;;
+  apk)
+    cmd_apk "$@"
+    ;;
+  emulador)
+    cmd_emulador "$@"
+    ;;
+  android)
+    cmd_android "$@"
+    ;;
+  gps)
+    cmd_gps "$@"
+    ;;
+  ip)
+    cmd_ip "$@"
+    ;;
+  testes)
+    cmd_testes "$@"
+    ;;
   *)
     if [[ -n "$cmd" ]]; then
-      echo "Unknown command: $cmd" >&2
+      erro "Comando desconhecido: '$cmd'"
     fi
-    usage >&2
+    cmd_ajuda >&2
     exit 1
     ;;
 esac
