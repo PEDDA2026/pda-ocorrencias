@@ -25,7 +25,9 @@ import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
 import kotlin.system.exitProcess
 
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.routes.authRoutes
+import ocorrencias.grupo2.pda.estga.routes.photosRoutes
 import ocorrencias.grupo2.pda.estga.routes.statesRoutes
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
 import ocorrencias.grupo2.pda.estga.routes.tilesRoutes
@@ -68,6 +70,7 @@ fun main(args: Array<String>) {
 
 private fun iniciarServidor() {
     val config = Configuracao.lerDoAmbiente()
+    val photosStorage = PhotosStorage.fromConfig(config)
     val bd = BaseDados.ligar(config)
 
     val versaoEsquema = try {
@@ -86,11 +89,8 @@ private fun iniciarServidor() {
     val tiles = config.tilesInternoUrl?.let { OrigemTiles(it) }
 
     embeddedServer(Netty, port = config.porta, host = "0.0.0.0") {
-        monitor.subscribe(ApplicationStopped) {
-            bd.close()
-            tiles?.http?.close()
-        }
-        module(versaoEsquema = versaoEsquema, bd = bd, tiles = tiles)
+        monitor.subscribe(ApplicationStopped) { bd.close() }
+        module(versaoEsquema = versaoEsquema, bd = bd, photosStorage = photosStorage)
     }.start(wait = true)
 }
 
@@ -105,6 +105,7 @@ fun Application.module(
     versaoEsquema: Int = 0,
     bd: BaseDados? = null,
     tiles: OrigemTiles? = null,
+    photosStorage: PhotosStorage = PhotosStorage(),
 ) {
     install(CallLogging)
     install(ContentNegotiation) {
@@ -119,6 +120,7 @@ fun Application.module(
     routing {
         // Não depende da BD: o mapa funciona (ou dá 503) com ou sem base de dados.
         tilesRoutes(tiles)
+        photosRoutes(photosStorage)
 
         if (bd != null) {
             authRoutes(bd)

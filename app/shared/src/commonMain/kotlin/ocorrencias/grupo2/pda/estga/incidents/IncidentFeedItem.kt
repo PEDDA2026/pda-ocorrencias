@@ -1,5 +1,7 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import ocorrencias.grupo2.pda.estga.common.relativeTimeFromMinutes
+
 data class IncidentFeedItem(
     val id: Int,
     val title: String,
@@ -47,13 +49,14 @@ data class IncidentFeedItem(
     }
 
     fun formatLocationLine(): String =
-        "$freguesiaName · $concelhoName · ${formatDistance()}"
+        listOf(freguesiaName, concelhoName)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .let { place ->
+                if (place.isBlank()) formatDistance() else "$place · ${formatDistance()}"
+            }
 
-    fun formatRelativeTime(): String = when {
-        minutesAgo < 60 -> "há $minutesAgo min"
-        minutesAgo < 1440 -> "há ${minutesAgo / 60} h"
-        else -> "há ${minutesAgo / 1440} dias"
-    }
+    fun formatRelativeTime(): String = relativeTimeFromMinutes(minutesAgo)
 
     fun formatValidationsText(): String =
         "$validationsCount validações"

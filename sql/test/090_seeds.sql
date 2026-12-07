@@ -168,14 +168,14 @@ BEGIN
     INSERT INTO incident_category (incident_id, category_id)
     VALUES (v_incident_id, (SELECT id FROM category WHERE category = '🕳️ Buraco na via pública'));
 
-    -- TECNICO_ATRIBUIDO
+    -- TÉCNICO ATRIBUÍDO
     INSERT INTO incident (title, description, x, y, reporter_user_id, state_id, freguesia_id)
     VALUES (
         'Rotura de conduta na Rua da Pega',
         'Fuga de água contínua junto ao passeio.',
         -8.6552, 40.6318,
         v_citizen1_id,
-        (SELECT id FROM state WHERE state = 'TECNICO_ATRIBUIDO'),
+        (SELECT id FROM state WHERE state = 'TÉCNICO ATRIBUÍDO'),
         v_freg_ua_id
     )
     RETURNING id INTO v_incident_id;
@@ -186,14 +186,14 @@ BEGIN
     INSERT INTO assignedTechnician (assigned_technician_id, incident_id)
     VALUES (v_tech_cma1_id, v_incident_id);
 
-    -- EM_ANALISE
+    -- EM ANÁLISE
     INSERT INTO incident (title, description, x, y, reporter_user_id, state_id, freguesia_id)
     VALUES (
         'Árvore caída junto ao Campus de Santiago',
         'Ramo de grande porte a obstruir o acesso pedonal.',
         -8.6538, 40.6349,
         v_citizen1_id,
-        (SELECT id FROM state WHERE state = 'EM_ANALISE'),
+        (SELECT id FROM state WHERE state = 'EM ANÁLISE'),
         v_freg_ua_id
     )
     RETURNING id INTO v_incident_id;

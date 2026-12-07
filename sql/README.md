@@ -35,7 +35,7 @@ Este guia explica passo a passo como carregar dados de teste/demonstração com 
 | :--- | :--- |
 | `./pda db-teste` | Testa a ligação à BD, permissões e `fn_ping()`. |
 | `./pda hash-password <pw>` | Gera um hash BCrypt compatível com `users.password`. |
-| `./pda reset` | Apaga e recria o schema alvo (`PDA_TEST_SCHEMA`, por omissão `dev`), aplica as migrações Flyway (`V1`..`V6`, `R__*`), carrega `sql/test/090_seeds.sql` e corre `CALL pr_seed_demo()`. |
+| `./pda reset` | Apaga e recria o schema alvo (`PDA_TEST_SCHEMA`, por omissão `dev`), aplica as migrações Flyway (`V1`..`V7`, `R__*`), carrega `sql/test/090_seeds.sql` e corre `CALL pr_seed_demo()`. |
 | `./pda reset-demo` | Faz o mesmo no schema de demonstração (`PDA_DEMO_SCHEMA`, por omissão `pda_demo`), pedindo confirmação (`demo`). |
 
 > 🛡️ **Proteção:** `./pda reset` recusa executar se `PDA_TEST_SCHEMA` for igual a `PDA_DEMO_SCHEMA` ou contiver `demo`.
