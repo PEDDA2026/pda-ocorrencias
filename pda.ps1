@@ -270,6 +270,304 @@ function Reset-Schema {
 }
 
 # ---------------------------------------------------------------------
+# Mapa (PEDDA-57): gerar o portugal.mbtiles a partir da fonte e servir/verificar o contentor
+# ---------------------------------------------------------------------
+# Nota: no Windows PowerShell 5.1, ler o stderr do docker com $ErrorActionPreference = 'Stop'
+# rebenta o script; por isso as funções que o fazem põem 'Continue' (só dentro delas).
+
+$MapaDir = Join-Path $ScriptDir 'mapa\dados'
+$MapaMbtiles = Join-Path $MapaDir 'portugal.mbtiles'
+$MapaPbf = Join-Path $MapaDir 'portugal-latest.osm.pbf'
+# Fonte: OpenStreetMap de Portugal na Geofabrik (publica um .md5 ao lado de cada ficheiro)
+$MapaPbfUrl = 'https://download.geofabrik.de/europe/portugal/portugal-latest.osm.pbf'
+$MapaPlanetiler = 'ghcr.io/onthegomap/planetiler:latest'
+$MapaMinMb = 200                  # o de Portugal tem ~400 MB; abaixo disto a geração ficou a meio
+$MapaTileTeste = '14/7797/6165'   # campus da UA (Aveiro)
+$MapaTileMinBytes = 8000          # um tile com ruas tem ~30 KB; um tile sem dados tem ~2 KB
+$MapaUrlInternoOmissao = 'http://127.0.0.1:8081/styles/basic-preview'
+$MapaContentor = 'pda-tiles'
+$script:MapaMotivo = ''
+$script:ContainerEngine = ''
+$script:MapaLanca = $false        # no setup/server, um erro do mapa lança exceção em vez de sair
+
+function Write-WarnMsg {
+    param([string]$Message)
+    Write-Host "[AVISO] $Message" -ForegroundColor Yellow
+}
+
+function Stop-Mapa {
+    param([string]$Message, [string]$Dica)
+    Write-ErrMsg $Message
+    if ($Dica) { Write-Host "Dica: $Dica" }
+    if ($script:MapaLanca) { throw $Message }
+    exit 1
+}
+
+# Docker ou Podman (o que estiver disponível); decide uma vez
+function Get-ContainerEngine {
+    if ($script:ContainerEngine) { return $script:ContainerEngine }
+    $ErrorActionPreference = 'Continue'
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        docker info *> $null
+        if ($LASTEXITCODE -eq 0) { $script:ContainerEngine = 'docker'; return 'docker' }
+    }
+    if (Get-Command podman -ErrorAction SilentlyContinue) { $script:ContainerEngine = 'podman'; return 'podman' }
+    if (Get-Command docker -ErrorAction SilentlyContinue) {
+        Stop-Mapa "O Docker Desktop não está a correr." "abre o Docker Desktop, espera que fique pronto e corre '.\pda.ps1 mapa'."
+    }
+    Stop-Mapa "Docker não encontrado (é preciso para o contentor do mapa)." "instala o Docker Desktop com 'winget install Docker.DockerDesktop' e corre '.\pda.ps1 mapa'."
+}
+
+function Get-MapaUrlInterno {
+    if ($env:PDA_TILES_INTERNO_URL) { return $env:PDA_TILES_INTERNO_URL.TrimEnd('/') }
+    return $MapaUrlInternoOmissao
+}
+
+function Get-MapaOrigemInterna {
+    return [regex]::Match((Get-MapaUrlInterno), '^https?://[^/]+').Value
+}
+
+function Get-MapaTamanhoMb {
+    param([string]$Path)
+    return [int][math]::Floor((Get-Item $Path).Length / 1MB)
+}
+
+# $true se o portugal.mbtiles parece bom; senão deixa o motivo em $script:MapaMotivo
+function Test-MapaFicheiro {
+    $script:MapaMotivo = ''
+    if (-not (Test-Path $MapaMbtiles)) { $script:MapaMotivo = 'não existe'; return $false }
+    $buf = New-Object byte[] 15
+    $fs = [System.IO.File]::OpenRead($MapaMbtiles)
+    try { [void]$fs.Read($buf, 0, 15) } finally { $fs.Close() }
+    if ([System.Text.Encoding]::ASCII.GetString($buf) -ne 'SQLite format 3') {
+        $script:MapaMotivo = 'não é um ficheiro .mbtiles (ficou estragado)'; return $false
+    }
+    $mb = Get-MapaTamanhoMb $MapaMbtiles
+    if ($mb -lt $MapaMinMb) { $script:MapaMotivo = "tem só $mb MB, esperado ~400 MB (a geração ficou a meio)"; return $false }
+    return $true
+}
+
+# O "latest" da Geofabrik redireciona (para http, que o PowerShell recusa) para o ficheiro do dia,
+# ex. portugal-261206.osm.pbf. Pedimos esse diretamente por https: não muda a meio do download
+# e tem o seu próprio .md5.
+function Get-MapaUrlPbfDatado {
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($MapaPbfUrl)
+        $req.Method = 'HEAD'
+        $req.AllowAutoRedirect = $false
+        $resp = $req.GetResponse()
+        $loc = $resp.Headers['Location']
+        $resp.Close()
+        if ($loc) {
+            return $MapaPbfUrl.Substring(0, $MapaPbfUrl.LastIndexOf('/') + 1) + $loc.Substring($loc.LastIndexOf('/') + 1)
+        }
+    } catch { }
+    return $MapaPbfUrl
+}
+
+# Descarrega o OpenStreetMap de Portugal e confirma-o com o .md5 da Geofabrik
+function Save-MapaPbf {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'   # acelera muito o Invoke-WebRequest
+    $url = Get-MapaUrlPbfDatado
+    $parcial = "$MapaPbf.parcial"
+    Write-Info "A descarregar $url (~430 MB)..."
+    try { Invoke-WebRequest $url -OutFile $parcial -UseBasicParsing }
+    catch {
+        Remove-Item $parcial -ErrorAction SilentlyContinue
+        Stop-Mapa "Falhou o download do OpenStreetMap de Portugal." "confirma a ligação à internet e volta a correr '.\pda.ps1 mapa'."
+    }
+    $md5File = "$MapaPbf.md5"
+    try { Invoke-WebRequest "$url.md5" -OutFile $md5File -UseBasicParsing }
+    catch {
+        Remove-Item $parcial -ErrorAction SilentlyContinue
+        Stop-Mapa "Não foi possível obter $url.md5 para verificar o download." "a Geofabrik pode estar em baixo; volta a correr '.\pda.ps1 mapa' daqui a pouco."
+    }
+    $esperado = ((Get-Content $md5File -Raw).Trim() -split '\s+')[0]
+    Remove-Item $md5File -ErrorAction SilentlyContinue
+    $obtido = (Get-FileHash $parcial -Algorithm MD5).Hash.ToLower()
+    if ($obtido -ne $esperado.ToLower()) {
+        Remove-Item $parcial -ErrorAction SilentlyContinue
+        Stop-Mapa "O download não bate certo com o .md5 da Geofabrik (ficou corrompido e foi apagado)." "volta a correr '.\pda.ps1 mapa'."
+    }
+    Move-Item $parcial $MapaPbf -Force
+    Write-Host "OpenStreetMap de Portugal: verificado com o .md5 da Geofabrik (OK)"
+}
+
+# Gera mapa\dados\portugal.mbtiles com o Planetiler (num contentor, sem precisar de Java 21)
+function New-Mapa {
+    $eng = Get-ContainerEngine
+    New-Item -ItemType Directory -Force -Path $MapaDir | Out-Null
+    $livre = [int]((Get-PSDrive -Name (Get-Item $MapaDir).PSDrive.Name).Free / 1MB)
+    if ($livre -lt 3000) { Stop-Mapa "Pouco espaço em disco: $livre MB livres; a geração do mapa precisa de ~3 GB." "liberta espaço (vê-o com 'Get-PSDrive C') e corre '.\pda.ps1 mapa'." }
+    Write-Info "A gerar o mapa de Portugal a partir do OpenStreetMap (1x, ~15 min, ~1,3 GB de downloads, alguns GB de RAM)..."
+
+    if (-not (Test-Path $MapaPbf)) { Save-MapaPbf }
+
+    # Polígonos de água: o servidor oficial às vezes está em baixo -> mirror da FAU (data mais recente)
+    $ProgressPreference = 'SilentlyContinue'
+    $mirror = 'https://ftp.fau.de/mirrors/openstreetmapdata.com-archive'
+    $extra = @()
+    try {
+        $datas = [regex]::Matches((Invoke-WebRequest "$mirror/" -UseBasicParsing).Content, '\d{4}-\d{2}-\d{2}/') |
+            ForEach-Object { $_.Value } | Sort-Object -Unique -Descending | Select-Object -First 6
+        foreach ($d in $datas) {
+            if ((Invoke-WebRequest "$mirror/$d" -UseBasicParsing).Content -match 'water-polygons-split-3857\.zip') {
+                $extra = @("--water-polygons-url=$mirror/${d}water-polygons-split-3857.zip"); break
+            }
+        }
+    } catch { }
+
+    # Gera para um ficheiro à parte: se falhar a meio, o mapa anterior (se houver) não se estraga
+    $novo = Join-Path $MapaDir 'portugal-novo.mbtiles'
+    Remove-Item $novo -ErrorAction SilentlyContinue
+    $ErrorActionPreference = 'Continue'
+    & $eng run --rm -v "${MapaDir}:/data" $MapaPlanetiler `
+        --osm-path=/data/portugal-latest.osm.pbf --download --output=/data/portugal-novo.mbtiles --force @extra | Out-Host
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($codigo -ne 0) {
+        Remove-Item $novo -ErrorAction SilentlyContinue
+        Stop-Mapa "O Planetiler falhou (ver as mensagens acima)." "volta a correr '.\pda.ps1 mapa'; se o erro falar do .osm.pbf, corre '.\pda.ps1 tiles' (descarrega-o de novo)."
+    }
+    Remove-Item -Recurse -Force (Join-Path $MapaDir 'sources'), (Join-Path $MapaDir 'tmp') -ErrorAction SilentlyContinue
+    Move-Item $novo $MapaMbtiles -Force
+    if (-not (Test-MapaFicheiro)) { Stop-Mapa "O mapa gerado não é válido: $($script:MapaMotivo)." "gera-o de novo com '.\pda.ps1 tiles'." }
+    Write-Host "Mapa gerado: $MapaMbtiles ($(Get-MapaTamanhoMb $MapaMbtiles) MB) (OK)"
+}
+
+# Pede o tile de teste a uma base (contentor ou API) e confirma que é um PNG com ruas
+function Test-MapaTile {
+    param([string]$Base)
+    $f = [System.IO.Path]::GetTempFileName()
+    try {
+        Invoke-WebRequest "$Base/$MapaTileTeste.png" -OutFile $f -UseBasicParsing -TimeoutSec 10
+        $b = [System.IO.File]::ReadAllBytes($f)
+        return ($b.Length -ge $MapaTileMinBytes -and [System.Text.Encoding]::ASCII.GetString($b, 1, 3) -eq 'PNG')
+    } catch { return $false } finally { Remove-Item $f -ErrorAction SilentlyContinue }
+}
+
+function Test-MapaContentorACorrer {
+    $eng = Get-ContainerEngine
+    $ErrorActionPreference = 'Continue'
+    $estado = & $eng inspect -f '{{.State.Running}}' $MapaContentor 2>$null
+    return ($LASTEXITCODE -eq 0 -and "$estado".Trim() -eq 'true')
+}
+
+# Um contentor com o mesmo nome criado noutra pasta (ou à mão) impede o compose de o criar
+function Get-MapaPastaContentor {
+    $eng = Get-ContainerEngine
+    $ErrorActionPreference = 'Continue'
+    $p = & $eng inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' $MapaContentor 2>$null
+    if ($LASTEXITCODE -ne 0) { return '' }
+    return "$p".Trim()
+}
+
+function Test-MapaContentorAlheio {
+    $eng = Get-ContainerEngine
+    $ErrorActionPreference = 'Continue'
+    & $eng inspect $MapaContentor *> $null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $pasta = Get-MapaPastaContentor
+    return -not ($pasta -and ($pasta.TrimEnd('\', '/') -eq $ScriptDir.TrimEnd('\', '/')))
+}
+
+function Write-MapaDicaVpn {
+    Write-Host "Dica: com a VPN da UA ligada o PC não chega aos contentores (a VPN apanha todo o tráfego)."
+    Write-Host "      Desliga-a (usa a eduroam para chegar à BD) e corre '.\pda.ps1 mapa'."
+}
+
+# Arranca o contentor e confirma que serve tiles. Devolve $false (com explicação) se não conseguir.
+function Start-Mapa {
+    param([int]$Espera = 60)
+    if (-not (Test-MapaFicheiro)) {
+        Write-WarnMsg "Sem mapa: '$MapaMbtiles' $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa'."
+        return $false
+    }
+    $eng = Get-ContainerEngine
+    $ErrorActionPreference = 'Continue'
+    $saida = (& $eng compose -f (Join-Path $ScriptDir 'compose.yaml') up -d --quiet-pull mapa 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) {
+        Write-ErrMsg "O contentor '$MapaContentor' não arrancou:"
+        ($saida.Trim() -split "`r?`n" | Select-Object -Last 4) | ForEach-Object { Write-Host "    $_" }
+        if ($saida -match 'already in use') {
+            $pasta = Get-MapaPastaContentor
+            if (-not $pasta) { $pasta = 'criado à mão' }
+            Write-Host "Dica: já existe um contentor '$MapaContentor' que não é desta pasta ($pasta)."
+            Write-Host "      Não tem dados; remove-o com '$eng rm -f $MapaContentor' e volta a tentar."
+        } elseif ($saida -match 'port is already allocated|address already in use|Only one usage of each socket') {
+            Write-Host "Dica: a porta 8081 já está ocupada por outro programa (outra cópia do projeto a correr?)."
+            Write-Host "      Vê qual com 'Get-NetTCPConnection -LocalPort 8081 | Select-Object OwningProcess', fecha-o e corre '.\pda.ps1 mapa'."
+        } else {
+            Write-Host "Dica: corrige o erro acima e corre '.\pda.ps1 mapa'; mais pormenores com '$eng compose logs mapa'."
+        }
+        return $false
+    }
+
+    $origem = Get-MapaOrigemInterna
+    Write-Host -NoNewline "-> A aguardar o servidor de mapas"
+    $pronto = $false
+    for ($i = 0; $i -lt $Espera; $i++) {
+        try { Invoke-WebRequest "$origem/health" -UseBasicParsing -TimeoutSec 2 | Out-Null; $pronto = $true; break } catch { }
+        Write-Host -NoNewline "."
+        Start-Sleep 1
+    }
+    Write-Host ""
+    if (-not $pronto) {
+        & $eng compose -f (Join-Path $ScriptDir 'compose.yaml') logs --tail 15 mapa 2>&1 | Out-Host
+        Write-ErrMsg "O servidor de mapas não respondeu em $Espera s ($origem/health; logs acima)."
+        Write-MapaDicaVpn
+        return $false
+    }
+    if (-not (Test-MapaTile (Get-MapaUrlInterno))) {
+        Write-ErrMsg "O servidor de mapas responde, mas o tile de teste (Aveiro) veio vazio ou com erro."
+        Write-Host "Dica: o mapa deve estar incompleto; gera-o de novo com '.\pda.ps1 tiles'."
+        return $false
+    }
+    Write-Host "Contentor do mapa: $(Get-MapaUrlInterno) (tile de teste OK)"
+    return $true
+}
+
+# Acrescenta PDA_TILES_INTERNO_URL ao .env se faltar (quem fez o setup antes da PEDDA-57 não a tem)
+function Set-MapaEnv {
+    if (-not [string]::IsNullOrWhiteSpace($env:PDA_TILES_INTERNO_URL)) { return }
+    $envFile = Join-Path $ScriptDir '.env'
+    if (-not (Test-Path $envFile)) { return }
+    $conteudo = Get-Content -Path $envFile -Raw
+    $linhas = @()
+    if ($conteudo -and -not $conteudo.EndsWith("`n")) { $linhas += '' }
+    $linhas += "# Mapa (PEDDA-57) - acrescentado por '.\pda.ps1 mapa'"
+    $linhas += "PDA_TILES_INTERNO_URL=$MapaUrlInternoOmissao"
+    Add-Content -Path $envFile -Value $linhas -Encoding ASCII
+    $env:PDA_TILES_INTERNO_URL = $MapaUrlInternoOmissao
+    Write-Host "PDA_TILES_INTERNO_URL acrescentada ao '.env' (OK). Se o servidor já estiver a correr, reinicia o '.\pda.ps1 server'."
+}
+
+# Sem PDA_TILES_INTERNO_URL no .env a API responde 503 em /tiles
+function Test-MapaEnv {
+    if ([string]::IsNullOrWhiteSpace($env:PDA_TILES_INTERNO_URL)) {
+        Write-WarnMsg "PDA_TILES_INTERNO_URL não está no '.env': a API vai responder 503 em /tiles."
+        Write-Host "Dica: corre '.\pda.ps1 mapa' (acrescenta a linha ao '.env') e depois reinicia o '.\pda.ps1 server'."
+        return $false
+    }
+    Write-Host "PDA_TILES_INTERNO_URL: $($env:PDA_TILES_INTERNO_URL) (OK)"
+    return $true
+}
+
+# Antes de '.\pda.ps1 server': garante o contentor do mapa (não é fatal)
+function Initialize-MapaServidor {
+    if (-not (Test-MapaFicheiro)) {
+        Write-WarnMsg "Sem mapa: '$MapaMbtiles' $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa' (1x, ~15 min)."
+        return $false
+    }
+    if ((Test-MapaContentorACorrer) -and (Test-MapaTile (Get-MapaUrlInterno))) {
+        Write-Host "Contentor do mapa: a correr (OK)"
+        return $true
+    }
+    return (Start-Mapa -Espera 20)
+}
+
+# ---------------------------------------------------------------------
 # Subcomandos (uma função cmd_<nome> por subcomando)
 # ---------------------------------------------------------------------
 
@@ -293,6 +591,9 @@ Comandos disponíveis:
   gps <lat> <lon>      Simula a posição GPS no emulador (ex.: .\pda.ps1 gps 40.574 -8.444)
   ip                   Mostra o IP local deste PC na rede (para ligar telemóveis físicos)
   testes               Corre todas as verificações e testes do projeto (.\gradlew.bat check)
+  mapa                 Gera o mapa de Portugal se faltar ou estiver estragado (1x, ~15 min) e arranca o contentor
+  tiles                Volta a gerar o mapa com dados novos do OpenStreetMap (Geofabrik)
+  mapa-teste           Verifica o mapa: ficheiro, contentor, .env e /tiles pela API (só lê, não altera nada)
 "@
 }
 
@@ -336,6 +637,14 @@ function cmd_setup {
     Write-Host ""
     Write-Info "A testar ligação à base de dados da UA..."
     cmd_db_teste
+    Write-Host ""
+    Write-Info "Mapa de Portugal (PEDDA-57)..."
+    $script:MapaLanca = $true
+    $mapaOk = $false
+    try { $mapaOk = cmd_mapa } catch { $mapaOk = $false } finally { $script:MapaLanca = $false }
+    if (-not $mapaOk) {
+        Write-WarnMsg "Sem mapa por agora: a app funciona, mas o mapa fica vazio. Tenta mais tarde com '.\pda.ps1 mapa'."
+    }
     Write-Host ""
     Write-Host "Setup concluído! Podes arrancar o servidor com '.\pda.ps1 server' e a app desktop com '.\pda.ps1 desktop'."
 }
@@ -397,6 +706,14 @@ function cmd_reset_demo {
 
 function cmd_server {
     Require-EnvConfigured
+    # O mapa não é obrigatório: sem ele a API arranca na mesma e /tiles responde 503
+    $script:MapaLanca = $true
+    $mapaOk = $false
+    try { $mapaOk = Initialize-MapaServidor } catch { $mapaOk = $false } finally { $script:MapaLanca = $false }
+    if (-not $mapaOk) {
+        Write-WarnMsg "A API arranca na mesma, mas /tiles vai responder 503 até o mapa estar pronto ('.\pda.ps1 mapa')."
+    }
+    Test-MapaEnv | Out-Null
     $porta = if ($env:PDA_PORTA) { $env:PDA_PORTA } else { '8080' }
     $schema = if ($env:PDA_DB_SCHEMA) { $env:PDA_DB_SCHEMA } else { 'dev' }
     Write-Info "A arrancar o servidor Ktor (porta $porta, schema '$schema')..."
@@ -508,6 +825,98 @@ function cmd_ip {
     Write-Host "URL do servidor na rede local: http://$($ipObj.IPAddress):$port"
 }
 
+# Devolve $true se o mapa ficou pronto (o setup usa isto; na linha de comandos sai com 1 se falhar)
+function cmd_mapa {
+    if (-not (Test-MapaFicheiro)) {
+        if ($script:MapaMotivo -ne 'não existe') { Write-WarnMsg "O mapa $($script:MapaMotivo); vou gerá-lo de novo." }
+        New-Mapa
+    }
+    Set-MapaEnv
+    if (-not (Start-Mapa)) { Stop-Mapa "O mapa não ficou pronto (ver acima)." "corrige o que está acima e corre '.\pda.ps1 mapa'; '.\pda.ps1 mapa-teste' mostra o estado." }
+    Test-MapaEnv | Out-Null
+    $porta = if ($env:PDA_PORTA) { $env:PDA_PORTA } else { '8080' }
+    Write-Host "Mapa pronto. Com '.\pda.ps1 server' a correr: http://localhost:$porta/tiles/10/487/385.png (Aveiro)"
+    return $true
+}
+
+function cmd_tiles {
+    # Descarrega de novo o OpenStreetMap (dados do dia) e volta a gerar o mapa
+    Remove-Item $MapaPbf -ErrorAction SilentlyContinue
+    New-Mapa
+    if (Test-MapaContentorACorrer) {
+        Write-Info "A reiniciar o contentor do mapa para usar o mapa novo..."
+        $eng = Get-ContainerEngine
+        $ErrorActionPreference = 'Continue'
+        & $eng compose -f (Join-Path $ScriptDir 'compose.yaml') restart mapa *> $null
+    }
+    Write-Host "Para arrancar/verificar o contentor: '.\pda.ps1 mapa'."
+}
+
+function cmd_mapa_teste {
+    $falhas = 0
+    Write-Info "A verificar o mapa (só leitura, não altera nada)..."
+
+    if (Test-MapaFicheiro) {
+        Write-Host "Ficheiro: $MapaMbtiles ($(Get-MapaTamanhoMb $MapaMbtiles) MB) (OK)"
+    } else {
+        Write-ErrMsg "Ficheiro do mapa $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa'."
+        $falhas++
+    }
+
+    $eng = Get-ContainerEngine
+    if (Test-MapaContentorAlheio) {
+        Write-ErrMsg "O contentor '$MapaContentor' não é desta pasta (criado noutra cópia ou à mão) e impede o arranque."
+        Write-Host "Dica: '$eng rm -f $MapaContentor' (não tem dados) e depois '.\pda.ps1 mapa'."
+        $falhas++
+    } elseif (Test-MapaContentorACorrer) {
+        if (Test-MapaTile (Get-MapaUrlInterno)) {
+            Write-Host "Contentor do mapa: $(Get-MapaUrlInterno) (tile de teste OK)"
+        } else {
+            Write-ErrMsg "O contentor do mapa está a correr, mas o tile de teste falha em $(Get-MapaUrlInterno)."
+            Write-MapaDicaVpn
+            Write-Host "      Se não tens a VPN ligada, o mapa deve estar incompleto: '.\pda.ps1 tiles'."
+            $falhas++
+        }
+    } else {
+        Write-WarnMsg "Contentor do mapa parado. Arranca-o com '.\pda.ps1 mapa'."
+        $falhas++
+    }
+
+    if (-not (Test-MapaEnv)) { $falhas++ }
+
+    $porta = if ($env:PDA_PORTA) { $env:PDA_PORTA } else { '8080' }
+    $api = "http://localhost:$porta"
+    $apiAtiva = $true
+    try { Invoke-WebRequest "$api/" -UseBasicParsing -TimeoutSec 3 | Out-Null } catch { $apiAtiva = $false }
+    if ($apiAtiva) {
+        if (Test-MapaTile "$api/tiles") {
+            Write-Host "API: $api/tiles/$MapaTileTeste.png (OK)"
+        } else {
+            $codigo = '?'
+            try { Invoke-WebRequest "$api/tiles/$MapaTileTeste.png" -UseBasicParsing -TimeoutSec 10 | Out-Null }
+            catch { if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode } }
+            Write-ErrMsg "A API está a correr, mas /tiles responde HTTP $codigo."
+            if ("$codigo" -eq '503') {
+                Write-Host "Dica: 503 = falta PDA_TILES_INTERNO_URL ou o contentor não responde."
+                Write-Host "      Corre '.\pda.ps1 mapa' (arranca o contentor e completa o '.env') e reinicia o '.\pda.ps1 server'."
+            } else {
+                Write-Host "Dica: vê o erro na consola do '.\pda.ps1 server', corre '.\pda.ps1 mapa' e volta a testar com '.\pda.ps1 mapa-teste'."
+            }
+            $falhas++
+        }
+    } else {
+        Write-WarnMsg "API parada: o teste pela API (/tiles) fica para quando correres '.\pda.ps1 server'."
+    }
+
+    Write-Host ""
+    if ($falhas -eq 0) {
+        Write-Host "Mapa: tudo pronto (OK)"
+    } else {
+        Write-ErrMsg "$falhas problema(s) no mapa (ver acima)."
+        exit 1
+    }
+}
+
 function cmd_testes {
     Write-Info "A correr todas as verificações e testes (.\gradlew.bat check)..."
     $argsList = @('check', '--console=plain')
@@ -537,6 +946,9 @@ switch ($Command) {
     'gps'           { cmd_gps }
     'ip'            { cmd_ip }
     'testes'        { cmd_testes }
+    'mapa'          { cmd_mapa | Out-Null }
+    'tiles'         { cmd_tiles }
+    'mapa-teste'    { cmd_mapa_teste }
     default {
         if (-not [string]::IsNullOrWhiteSpace($Command)) {
             Write-ErrMsg "Comando desconhecido: '$Command'"

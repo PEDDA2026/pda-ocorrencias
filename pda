@@ -244,6 +244,297 @@ reset_schema() {
 }
 
 # ---------------------------------------------------------------------
+# Mapa (PEDDA-57): gerar o portugal.mbtiles a partir da fonte e servir/verificar o contentor
+# ---------------------------------------------------------------------
+
+MAPA_DIR="$SCRIPT_DIR/mapa/dados"
+MAPA_MBTILES="$MAPA_DIR/portugal.mbtiles"
+MAPA_PBF="$MAPA_DIR/portugal-latest.osm.pbf"
+# Fonte: OpenStreetMap de Portugal na Geofabrik (publica um .md5 ao lado de cada ficheiro)
+MAPA_PBF_URL="https://download.geofabrik.de/europe/portugal/portugal-latest.osm.pbf"
+MAPA_PLANETILER="ghcr.io/onthegomap/planetiler:latest"
+MAPA_MIN_MB=200                 # o de Portugal tem ~400 MB; abaixo disto a geração ficou a meio
+MAPA_TILE_TESTE="14/7797/6165"  # campus da UA (Aveiro)
+MAPA_TILE_MIN_BYTES=8000        # um tile com ruas tem ~30 KB; um tile sem dados tem ~2 KB
+MAPA_URL_INTERNO_OMISSAO="http://127.0.0.1:8081/styles/basic-preview"
+MAPA_CONTENTOR="pda-tiles"
+MAPA_MOTIVO=""
+CONTAINER_ENGINE=""
+
+# Docker ou Podman (o que estiver disponível); decide uma vez
+detect_container_engine() {
+  [[ -n "$CONTAINER_ENGINE" ]] && return 0
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    CONTAINER_ENGINE="docker"
+  elif command -v podman >/dev/null 2>&1; then
+    CONTAINER_ENGINE="podman"
+  elif command -v docker >/dev/null 2>&1; then
+    erro "O Docker está instalado mas não está a correr."
+    echo "Dica: 'sudo systemctl start docker' (Linux) ou abre o Docker Desktop." >&2
+    exit 1
+  else
+    erro "Docker ou Podman não encontrado (é preciso para o contentor do mapa)."
+    echo "Dica: instala o Docker Engine (https://docs.docker.com/engine/install/) e corre './pda mapa'." >&2
+    exit 1
+  fi
+}
+
+compose_mapa() {
+  detect_container_engine
+  "$CONTAINER_ENGINE" compose -f "$SCRIPT_DIR/compose.yaml" "$@"
+}
+
+mapa_url_interno() {
+  printf '%s' "${PDA_TILES_INTERNO_URL:-$MAPA_URL_INTERNO_OMISSAO}"
+}
+
+# Origem (esquema://anfitrião:porta) do URL interno, para o /health do tileserver
+mapa_origem_interna() {
+  local url
+  url="$(mapa_url_interno)"
+  printf '%s' "$url" | sed -E 's#^(https?://[^/]+).*#\1#'
+}
+
+mapa_tamanho_mb() {
+  echo $(( $(wc -c <"$1") / 1048576 ))
+}
+
+mapa_md5() {
+  if command -v md5sum >/dev/null 2>&1; then md5sum "$1" | cut -d' ' -f1; else md5 -q "$1"; fi
+}
+
+# 0 se o portugal.mbtiles parece bom; senão deixa o motivo em MAPA_MOTIVO
+mapa_ficheiro_valido() {
+  MAPA_MOTIVO=""
+  if [[ ! -f "$MAPA_MBTILES" ]]; then
+    MAPA_MOTIVO="não existe"
+    return 1
+  fi
+  if [[ "$(head -c 15 "$MAPA_MBTILES")" != "SQLite format 3" ]]; then
+    MAPA_MOTIVO="não é um ficheiro .mbtiles (ficou estragado)"
+    return 1
+  fi
+  local mb
+  mb="$(mapa_tamanho_mb "$MAPA_MBTILES")"
+  if (( mb < MAPA_MIN_MB )); then
+    MAPA_MOTIVO="tem só ${mb} MB, esperado ~400 MB (a geração ficou a meio)"
+    return 1
+  fi
+  return 0
+}
+
+# O "latest" da Geofabrik redireciona (para http, que o PowerShell recusa) para o ficheiro do dia,
+# ex. portugal-261206.osm.pbf. Pedimos esse diretamente por https: não muda a meio do download
+# e tem o seu próprio .md5.
+mapa_url_pbf_datado() {
+  local loc
+  loc="$(curl -fsI "$MAPA_PBF_URL" 2>/dev/null | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}' | tail -n 1 || true)"
+  if [[ -n "$loc" ]]; then
+    printf '%s/%s' "${MAPA_PBF_URL%/*}" "${loc##*/}"
+  else
+    printf '%s' "$MAPA_PBF_URL"
+  fi
+}
+
+# Descarrega o OpenStreetMap de Portugal e confirma-o com o .md5 da Geofabrik
+mapa_baixar_pbf() {
+  local url esperado obtido
+  url="$(mapa_url_pbf_datado)"
+  info "A descarregar ${url} (~430 MB)..."
+  if ! curl -fL --progress-bar -o "${MAPA_PBF}.parcial" "$url"; then
+    rm -f "${MAPA_PBF}.parcial"
+    erro "Falhou o download do OpenStreetMap de Portugal."
+    echo "Dica: confirma a ligação à internet e volta a correr './pda mapa'." >&2
+    exit 1
+  fi
+  if ! esperado="$(curl -fsL "${url}.md5" | cut -d' ' -f1)" || [[ -z "$esperado" ]]; then
+    rm -f "${MAPA_PBF}.parcial"
+    erro "Não foi possível obter ${url}.md5 para verificar o download."
+    echo "Dica: a Geofabrik pode estar em baixo; volta a correr './pda mapa' daqui a pouco." >&2
+    exit 1
+  fi
+  obtido="$(mapa_md5 "${MAPA_PBF}.parcial")"
+  if [[ "$obtido" != "$esperado" ]]; then
+    rm -f "${MAPA_PBF}.parcial"
+    erro "O download não bate certo com o .md5 da Geofabrik (ficou corrompido e foi apagado)."
+    echo "Dica: volta a correr './pda mapa'." >&2
+    exit 1
+  fi
+  mv "${MAPA_PBF}.parcial" "$MAPA_PBF"
+  echo "OpenStreetMap de Portugal: verificado com o .md5 da Geofabrik (OK)"
+}
+
+# Gera mapa/dados/portugal.mbtiles com o Planetiler (num contentor, sem precisar de Java 21)
+mapa_gerar() {
+  detect_container_engine
+  mkdir -p "$MAPA_DIR"
+  local livre
+  livre="$(df -Pm "$MAPA_DIR" | awk 'NR==2 {print $4}')"
+  if (( ${livre:-0} < 3000 )); then
+    erro "Pouco espaço em disco: ${livre} MB livres; a geração do mapa precisa de ~3 GB."
+    echo "Dica: liberta espaço (vê-o com 'df -h \"$MAPA_DIR\"') e corre './pda mapa'." >&2
+    exit 1
+  fi
+  info "A gerar o mapa de Portugal a partir do OpenStreetMap (1x, ~15 min, ~1,3 GB de downloads, alguns GB de RAM)..."
+
+  [[ -f "$MAPA_PBF" ]] || mapa_baixar_pbf
+
+  # Polígonos de água: o servidor oficial às vezes está em baixo -> mirror da FAU (data mais recente)
+  local mirror="https://ftp.fau.de/mirrors/openstreetmapdata.com-archive" agua="" d
+  for d in $(curl -fs "$mirror/" 2>/dev/null | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}/' | sort -ru | head -n 6 || true); do
+    if curl -fs "$mirror/$d" 2>/dev/null | grep -q 'water-polygons-split-3857.zip'; then
+      agua="$mirror/${d}water-polygons-split-3857.zip"
+      break
+    fi
+  done
+
+  # Gera para um ficheiro à parte: se falhar a meio, o mapa anterior (se houver) não se estraga
+  rm -f "$MAPA_DIR/portugal-novo.mbtiles"
+  if ! "$CONTAINER_ENGINE" run --rm -v "$MAPA_DIR:/data:z" "$MAPA_PLANETILER" \
+      --osm-path=/data/portugal-latest.osm.pbf --download --output=/data/portugal-novo.mbtiles --force \
+      ${agua:+--water-polygons-url=$agua}; then
+    rm -f "$MAPA_DIR/portugal-novo.mbtiles"
+    erro "O Planetiler falhou (ver as mensagens acima)."
+    echo "Dica: volta a correr './pda mapa'; se o erro falar do .osm.pbf, corre './pda tiles' (descarrega-o de novo)." >&2
+    exit 1
+  fi
+  rm -rf "$MAPA_DIR/sources" "$MAPA_DIR/tmp"
+  mv "$MAPA_DIR/portugal-novo.mbtiles" "$MAPA_MBTILES"
+  if ! mapa_ficheiro_valido; then
+    erro "O mapa gerado não é válido: ${MAPA_MOTIVO}."
+    echo "Dica: gera-o de novo com './pda tiles'." >&2
+    exit 1
+  fi
+  echo "Mapa gerado: $MAPA_MBTILES ($(mapa_tamanho_mb "$MAPA_MBTILES") MB) (OK)"
+}
+
+# Pede o tile de teste a uma base (contentor ou API) e confirma que é um PNG com ruas
+mapa_tile_ok() {
+  local base="$1" f r=1
+  f="$(mktemp)"
+  if curl -fs --max-time 10 -o "$f" "${base}/${MAPA_TILE_TESTE}.png" \
+      && [[ "$(head -c 4 "$f" | tail -c 3)" == "PNG" ]] \
+      && (( $(wc -c <"$f") >= MAPA_TILE_MIN_BYTES )); then
+    r=0
+  fi
+  rm -f "$f"
+  return $r
+}
+
+mapa_contentor_a_correr() {
+  detect_container_engine
+  [[ "$("$CONTAINER_ENGINE" inspect -f '{{.State.Running}}' "$MAPA_CONTENTOR" 2>/dev/null || true)" == "true" ]]
+}
+
+# Um contentor com o mesmo nome criado noutra pasta (ou à mão) impede o compose de o criar
+mapa_pasta_do_contentor() {
+  "$CONTAINER_ENGINE" inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$MAPA_CONTENTOR" 2>/dev/null || true
+}
+
+mapa_contentor_alheio() {
+  detect_container_engine
+  "$CONTAINER_ENGINE" inspect "$MAPA_CONTENTOR" >/dev/null 2>&1 || return 1
+  [[ "$(mapa_pasta_do_contentor)" != "$SCRIPT_DIR" ]]
+}
+
+mapa_dica_vpn() {
+  echo "Dica: com a VPN da UA ligada o PC não chega aos contentores (a VPN apanha todo o tráfego)." >&2
+  echo "      Desliga-a (usa a eduroam para chegar à BD) e corre './pda mapa'." >&2
+}
+
+# Arranca o contentor e confirma que serve tiles. Devolve 1 (com explicação) se não conseguir.
+# $1 = segundos a aguardar pelo tileserver (omissão: 60)
+mapa_arrancar() {
+  local espera="${1:-60}"
+  if ! mapa_ficheiro_valido; then
+    aviso "Sem mapa: '$MAPA_MBTILES' ${MAPA_MOTIVO}. Gera-o com './pda mapa'."
+    return 1
+  fi
+  detect_container_engine
+
+  local saida
+  if ! saida="$(compose_mapa up -d --quiet-pull mapa 2>&1)"; then
+    erro "O contentor '$MAPA_CONTENTOR' não arrancou:"
+    printf '%s\n' "$saida" | tail -n 4 | sed 's/^/    /' >&2
+    if grep -qi 'already in use' <<<"$saida"; then
+      local pasta
+      pasta="$(mapa_pasta_do_contentor)"
+      echo "Dica: já existe um contentor '$MAPA_CONTENTOR' que não é desta pasta (${pasta:-criado à mão})." >&2
+      echo "      Não tem dados; remove-o com '$CONTAINER_ENGINE rm -f $MAPA_CONTENTOR' e volta a tentar." >&2
+    elif grep -qiE 'port is already allocated|address already in use' <<<"$saida"; then
+      echo "Dica: a porta 8081 já está ocupada por outro programa (outra cópia do projeto a correr?)." >&2
+      echo "      Vê qual com 'ss -ltnp | grep 8081' (Linux) ou 'lsof -i :8081' (macOS), fecha-o e corre './pda mapa'." >&2
+    else
+      echo "Dica: corrige o erro acima e corre './pda mapa'; mais pormenores com '$CONTAINER_ENGINE compose logs mapa'." >&2
+    fi
+    return 1
+  fi
+
+  local origem i pronto=0
+  origem="$(mapa_origem_interna)"
+  printf -- "-> A aguardar o servidor de mapas"
+  for i in $(seq 1 "$espera"); do
+    if curl -fs -o /dev/null --max-time 2 "${origem}/health"; then
+      pronto=1
+      break
+    fi
+    printf "."
+    sleep 1
+  done
+  echo
+  if (( pronto == 0 )); then
+    compose_mapa logs --tail 15 mapa >&2 || true
+    erro "O servidor de mapas não respondeu em ${espera} s (${origem}/health; logs acima)."
+    mapa_dica_vpn
+    return 1
+  fi
+  if ! mapa_tile_ok "$(mapa_url_interno)"; then
+    erro "O servidor de mapas responde, mas o tile de teste (Aveiro) veio vazio ou com erro."
+    echo "Dica: o mapa deve estar incompleto; gera-o de novo com './pda tiles'." >&2
+    return 1
+  fi
+  echo "Contentor do mapa: $(mapa_url_interno) (tile de teste OK)"
+  return 0
+}
+
+# Acrescenta PDA_TILES_INTERNO_URL ao .env se faltar (quem fez o setup antes da PEDDA-57 não a tem)
+mapa_configurar_env() {
+  [[ -n "${PDA_TILES_INTERNO_URL:-}" ]] && return 0
+  local env_file="$SCRIPT_DIR/.env"
+  [[ -f "$env_file" ]] || return 0
+  {
+    [[ -z "$(tail -c 1 "$env_file")" ]] || echo
+    echo "# Mapa (PEDDA-57) — acrescentado por './pda mapa'"
+    echo "PDA_TILES_INTERNO_URL=${MAPA_URL_INTERNO_OMISSAO}"
+  } >> "$env_file"
+  export PDA_TILES_INTERNO_URL="$MAPA_URL_INTERNO_OMISSAO"
+  echo "PDA_TILES_INTERNO_URL acrescentada ao '.env' (OK). Se o servidor já estiver a correr, reinicia o './pda server'."
+}
+
+# Sem PDA_TILES_INTERNO_URL no .env a API responde 503 em /tiles
+mapa_verificar_env() {
+  if [[ -z "${PDA_TILES_INTERNO_URL:-}" ]]; then
+    aviso "PDA_TILES_INTERNO_URL não está no '.env': a API vai responder 503 em /tiles."
+    echo "Dica: corre './pda mapa' (acrescenta a linha ao '.env') e depois reinicia o './pda server'." >&2
+    return 1
+  fi
+  echo "PDA_TILES_INTERNO_URL: ${PDA_TILES_INTERNO_URL} (OK)"
+}
+
+# Antes de './pda server': garante o contentor do mapa. Corre numa subshell (pode fazer exit).
+mapa_preparar_server() {
+  if ! mapa_ficheiro_valido; then
+    aviso "Sem mapa: '$MAPA_MBTILES' ${MAPA_MOTIVO}. Gera-o com './pda mapa' (1x, ~15 min)."
+    return 1
+  fi
+  if mapa_contentor_a_correr && mapa_tile_ok "$(mapa_url_interno)"; then
+    echo "Contentor do mapa: a correr (OK)"
+    return 0
+  fi
+  mapa_arrancar 20
+}
+
+# ---------------------------------------------------------------------
 # Subcomandos (uma função cmd_<nome> por subcomando)
 # ---------------------------------------------------------------------
 
@@ -267,6 +558,9 @@ Comandos disponíveis:
   gps <lat> <lon>      Simula a posição GPS no emulador (ex.: ./pda gps 40.574 -8.444)
   ip                   Mostra o IP local deste PC na rede (para ligar telemóveis físicos)
   testes               Corre todas as verificações e testes do projeto (./gradlew check)
+  mapa                 Gera o mapa de Portugal se faltar ou estiver estragado (1x, ~15 min) e arranca o contentor
+  tiles                Volta a gerar o mapa com dados novos do OpenStreetMap (Geofabrik)
+  mapa-teste           Verifica o mapa: ficheiro, contentor, .env e /tiles pela API (só lê, não altera nada)
 EOF
 }
 
@@ -310,6 +604,11 @@ cmd_setup() {
   echo
   info "A testar ligação à base de dados da UA..."
   cmd_db_teste
+  echo
+  info "Mapa de Portugal (PEDDA-57)..."
+  if ! ( cmd_mapa ); then
+    aviso "Sem mapa por agora: a app funciona, mas o mapa fica vazio. Tenta mais tarde com './pda mapa'."
+  fi
   echo
   echo "Setup concluído! Podes arrancar o servidor com './pda server' e a app desktop com './pda desktop'."
 }
@@ -364,6 +663,11 @@ cmd_reset_demo() {
 
 cmd_server() {
   require_env_configured
+  # O mapa não é obrigatório: sem ele a API arranca na mesma e /tiles responde 503
+  if ! ( mapa_preparar_server ); then
+    aviso "A API arranca na mesma, mas /tiles vai responder 503 até o mapa estar pronto ('./pda mapa')."
+  fi
+  mapa_verificar_env || true
   info "A arrancar o servidor Ktor (porta ${PDA_PORTA:-8080}, schema '${PDA_DB_SCHEMA:-dev}')..."
   exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --console=plain "$@"
 }
@@ -466,6 +770,90 @@ cmd_ip() {
   echo "URL do servidor na rede local: http://${ip}:${port}"
 }
 
+cmd_mapa() {
+  if ! mapa_ficheiro_valido; then
+    if [[ "$MAPA_MOTIVO" != "não existe" ]]; then
+      aviso "O mapa ${MAPA_MOTIVO}; vou gerá-lo de novo."
+    fi
+    mapa_gerar
+  fi
+  mapa_configurar_env
+  mapa_arrancar || exit 1
+  mapa_verificar_env || true
+  echo "Mapa pronto. Com './pda server' a correr: http://localhost:${PDA_PORTA:-8080}/tiles/10/487/385.png (Aveiro)"
+}
+
+cmd_tiles() {
+  # Descarrega de novo o OpenStreetMap (dados do dia) e volta a gerar o mapa
+  rm -f "$MAPA_PBF"
+  mapa_gerar
+  if mapa_contentor_a_correr; then
+    info "A reiniciar o contentor do mapa para usar o mapa novo..."
+    compose_mapa restart mapa >/dev/null
+  fi
+  echo "Para arrancar/verificar o contentor: './pda mapa'."
+}
+
+cmd_mapa_teste() {
+  local falhas=0
+  info "A verificar o mapa (só leitura, não altera nada)..."
+
+  if mapa_ficheiro_valido; then
+    echo "Ficheiro: $MAPA_MBTILES ($(mapa_tamanho_mb "$MAPA_MBTILES") MB) (OK)"
+  else
+    erro "Ficheiro do mapa ${MAPA_MOTIVO}. Gera-o com './pda mapa'."
+    falhas=$((falhas + 1))
+  fi
+
+  detect_container_engine
+  if mapa_contentor_alheio; then
+    erro "O contentor '$MAPA_CONTENTOR' não é desta pasta (criado noutra cópia ou à mão) e impede o arranque."
+    echo "Dica: '$CONTAINER_ENGINE rm -f $MAPA_CONTENTOR' (não tem dados) e depois './pda mapa'." >&2
+    falhas=$((falhas + 1))
+  elif mapa_contentor_a_correr; then
+    if mapa_tile_ok "$(mapa_url_interno)"; then
+      echo "Contentor do mapa: $(mapa_url_interno) (tile de teste OK)"
+    else
+      erro "O contentor do mapa está a correr, mas o tile de teste falha em $(mapa_url_interno)."
+      mapa_dica_vpn
+      echo "      Se não tens a VPN ligada, o mapa deve estar incompleto: './pda tiles'." >&2
+      falhas=$((falhas + 1))
+    fi
+  else
+    aviso "Contentor do mapa parado. Arranca-o com './pda mapa'."
+    falhas=$((falhas + 1))
+  fi
+
+  mapa_verificar_env || falhas=$((falhas + 1))
+
+  local api="http://localhost:${PDA_PORTA:-8080}" codigo
+  if curl -fs -o /dev/null --max-time 3 "$api/"; then
+    if mapa_tile_ok "$api/tiles"; then
+      echo "API: $api/tiles/${MAPA_TILE_TESTE}.png (OK)"
+    else
+      codigo="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$api/tiles/${MAPA_TILE_TESTE}.png" || true)"
+      erro "A API está a correr, mas /tiles responde HTTP ${codigo}."
+      if [[ "$codigo" == "503" ]]; then
+        echo "Dica: 503 = falta PDA_TILES_INTERNO_URL ou o contentor não responde." >&2
+        echo "      Corre './pda mapa' (arranca o contentor e completa o '.env') e reinicia o './pda server'." >&2
+      else
+        echo "Dica: vê o erro na consola do './pda server', corre './pda mapa' e volta a testar com './pda mapa-teste'." >&2
+      fi
+      falhas=$((falhas + 1))
+    fi
+  else
+    aviso "API parada: o teste pela API (/tiles) fica para quando correres './pda server'."
+  fi
+
+  echo
+  if (( falhas == 0 )); then
+    echo "Mapa: tudo pronto (OK)"
+  else
+    erro "${falhas} problema(s) no mapa (ver acima)."
+    exit 1
+  fi
+}
+
 cmd_testes() {
   info "A correr todas as verificações e testes (./gradlew check)..."
   exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" check --console=plain "$@"
@@ -528,6 +916,15 @@ case "$cmd" in
     ;;
   testes)
     cmd_testes "$@"
+    ;;
+  mapa)
+    cmd_mapa "$@"
+    ;;
+  tiles)
+    cmd_tiles "$@"
+    ;;
+  mapa-teste)
+    cmd_mapa_teste "$@"
     ;;
   *)
     if [[ -n "$cmd" ]]; then

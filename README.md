@@ -59,6 +59,9 @@ Se ainda não existir `.env`, o `setup` cria-o a partir de [`.env.exemplo`](./.e
 | `./pda gps <lat> <lon>` | Simula GPS no emulador (ex.: `./pda gps 40.574 -8.444`). |
 | `./pda ip` | Mostra o IP local do PC para ligar telemóveis físicos. |
 | `./pda testes` | Corre todas as verificações e testes do projeto (`./gradlew check`). |
+| `./pda mapa` | Gera o mapa de Portugal se faltar ou estiver estragado (1x, ~15 min) e arranca o contentor de tiles. |
+| `./pda tiles` | Volta a gerar o mapa com dados novos do OpenStreetMap. |
+| `./pda mapa-teste` | Verifica o mapa: ficheiro, contentor, `.env` e `/tiles` pela API (só lê, não altera nada). |
 
 Notas:
 - Em **Windows**, substitui `./pda` por `.\pda.ps1` (os nomes dos comandos são idênticos).
@@ -92,12 +95,27 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 
 O mapa é servido **pela API** (`PEDDA-57`): as apps pedem `GET /tiles/{z}/{x}/{y}.png` (ou `@2x.png`, 512 px) ao mesmo endereço das outras rotas, com `Apis.tiles.getTile(z, x, y, highDensity)`. O servidor vai buscar o PNG a um contentor `tileserver-gl` que só escuta em `127.0.0.1:8081` — não se abre na firewall.
 
-1. Pôr o mapa em `mapa/dados/portugal.mbtiles` (~400 MB, fora do git).
-2. Arrancar o contentor: `docker compose up -d mapa` (ou `podman compose up -d mapa`).
-3. No `.env`: `PDA_TILES_INTERNO_URL=http://127.0.0.1:8081/styles/basic-preview` e `./pda server`.
-4. Testar: <http://localhost:8080/tiles/10/487/385.png> (Aveiro).
+**Primeira vez:** o `./pda setup` trata do mapa sozinho (ou, mais tarde, `./pda mapa`). Precisa de Docker ou Podman, ~3 GB livres e ~15 min:
 
-Sem a variável ou com o contentor parado, `/tiles` responde **503** e o resto da API funciona normalmente.
+1. descarrega o OpenStreetMap de Portugal da [Geofabrik](https://download.geofabrik.de/europe/portugal.html) e confirma-o com o `.md5` que ela publica;
+2. converte-o em `mapa/dados/portugal.mbtiles` (~400 MB, fora do git) com o Planetiler, num contentor;
+3. arranca o contentor `pda-tiles` e pede-lhe um tile do campus da UA — só diz OK se vier com ruas.
+
+**Dia a dia:** `./pda server` confirma que o contentor do mapa está a correr (arranca-o se for preciso) e avisa se faltar `PDA_TILES_INTERNO_URL` no `.env`. Testar no browser: <http://localhost:8080/tiles/10/487/385.png> (Aveiro).
+
+Sem a variável ou com o contentor parado, `/tiles` responde **503** e o resto da API funciona normalmente. O mapa nunca impede o servidor de arrancar.
+
+**Se o mapa não aparecer:** `./pda mapa-teste` verifica o ficheiro, o contentor, o `.env` e o `/tiles` pela API (se o servidor estiver a correr) e diz o que fazer em cada caso:
+
+| Problema | Comando |
+|---|---|
+| Sem mapa, ficheiro estragado, falta `PDA_TILES_INTERNO_URL` no `.env`, contentor parado ou `/tiles` com 503 | `./pda mapa` (e reiniciar o `./pda server`) |
+| Mapa incompleto (tile de teste vazio) ou mapa gerado inválido | `./pda tiles` |
+| `O contentor 'pda-tiles' não é desta pasta` | `docker rm -f pda-tiles` (não tem dados) e `./pda mapa` |
+
+No Windows os comandos são os mesmos com `.\pda.ps1`. Nos outros casos, o aviso do `mapa-teste` diz o comando.
+
+Para atualizar o mapa com dados mais recentes: `./pda tiles`.
 
 Atribuição obrigatória quando se mostra o mapa: © OpenMapTiles © OpenStreetMap contributors.
 
@@ -115,7 +133,7 @@ Atribuição obrigatória quando se mostra o mapa: © OpenMapTiles © OpenStreet
 
 ## O que falta atualizar futuramente
 
-- **Mapa / tiles (`PEDDA-57`):** a rota `/tiles`, a `TilesApi` e o `compose.yaml` já existem; faltam os subcomandos `tiles` (gerar o `.mbtiles`) e `mapa` (arrancar o contentor) e a descarga do mapa no `setup`.
+- **Mapa / tiles (`PEDDA-57`):** falta testar o `.\pda.ps1 mapa` / `setup` / `server` num Windows com o Docker Desktop.
 - **Testes de API (`PEDDA-26`):** adicionar o subcomando `api-testes` para a coleção de regressão.
 - **Validação em Windows (`PEDDA-56`):** testar `.\pda.ps1` numa máquina Windows limpa (com e sem VPN da UA).
 - **Nota sobre `db-geo` (`PEDDA-14`):** já integrado na migração Flyway [`V3__dados_osm.sql`](./server/src/main/resources/bd/migration/V3__dados_osm.sql), aplicada automaticamente em `db-migrar` e `reset`.

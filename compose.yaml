@@ -15,7 +15,8 @@ services:
   # (GET /tiles/{z}/{x}/{y}.png) e é o servidor Ktor que os vem buscar aqui, através de
   # PDA_TILES_INTERNO_URL=http://127.0.0.1:8081/styles/basic-preview no .env.
   #
-  # O .mbtiles (~400 MB) está fora do git (mapa/dados/ no .gitignore).
+  # O .mbtiles (~400 MB) está fora do git (mapa/dados/ no .gitignore). Gera-se com ./pda mapa
+  # (OpenStreetMap de Portugal da Geofabrik, verificado com o .md5, convertido pelo Planetiler).
   mapa:
     # Versão fixa (a testada na PEDDA-57) para todos terem a mesma; atualizar de propósito, não por acaso.
     image: docker.io/maptiler/tileserver-gl:v5.7.0
@@ -24,6 +25,11 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
     volumes:
-      - ./mapa/dados:/data:ro
+      - ./mapa/dados:/data:ro       # gerado com ./pda mapa (OpenStreetMap da Geofabrik → Planetiler)
+    # "healthy" quando o tileserver já abriu o .mbtiles (usa o script que vem na imagem)
+    healthcheck:
+      test: ["CMD", "node", "/usr/src/app/src/healthcheck.js"]
+      interval: 5s
+      retries: 24
     # Volta a arrancar sozinho (ex.: depois de reiniciar o PC), a não ser que tenha sido parado à mão.
     restart: unless-stopped
