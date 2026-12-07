@@ -26,7 +26,7 @@ class FakeIncidentRepository : IncidentRepository {
                 id = 1,
                 title = "Exemplo Titulo",
                 category = "🕳️ Categoria Exemplo",
-                state = stateOf("TECNICO_ATRIBUIDO"),
+                state = stateOf("TÉCNICO ATRIBUÍDO"),
                 freguesiaName = "freguesia",
                 concelhoName = "conselho",
                 distanceMeters = 0,
