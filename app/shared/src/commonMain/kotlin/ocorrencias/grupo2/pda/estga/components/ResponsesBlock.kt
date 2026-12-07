@@ -21,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.api.PhotoSource
+import ocorrencias.grupo2.pda.estga.api.PhotosApi
 import ocorrencias.grupo2.pda.estga.common.RelativeTimeFormatter
 import ocorrencias.grupo2.pda.estga.common.TimeFormatter
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -48,6 +50,7 @@ class ResponsesBlockComponent(
     val emptyText: String = "Ainda não existem respostas para esta ocorrência.",
     val attachedPhotosText: (Int) -> String = { count -> "📷 $count foto(s) anexada(s)" },
     private val timeFormatter: TimeFormatter = RelativeTimeFormatter.Default,
+    val api: PhotoSource? = null,
     val photoContent: (@Composable (List<String>) -> Unit)? = null,
 ) : ValidatableComponent() {
 
@@ -150,11 +153,13 @@ class ResponsesBlockComponent(
 
                 if (response.photoRefs.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    if (photoContent != null) {
-                        photoContent.invoke(response.photoRefs)
-                    } else {
-                        // O download e carrossel de fotos remotas serão ligados em PEDDA-29
-                        Surface(
+                    when {
+                        photoContent != null -> photoContent.invoke(response.photoRefs)
+                        api != null -> PhotoCarouselComponent(
+                            refs = response.photoRefs,
+                            api = api,
+                        ).Render()
+                        else -> Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = cor_light_green,
                         ) {
@@ -182,6 +187,7 @@ fun ResponsesBlock(
     title: String = "Respostas (${responses.size})",
     emptyText: String = "Ainda não existem respostas para esta ocorrência.",
     attachedPhotosText: (Int) -> String = { count -> "📷 $count foto(s) anexada(s)" },
+    api: PhotosApi? = null,
     photoContent: (@Composable (List<String>) -> Unit)? = null,
 ) = ResponsesBlockComponent(
     responses = responses,
@@ -190,6 +196,7 @@ fun ResponsesBlock(
     title = title,
     emptyText = emptyText,
     attachedPhotosText = attachedPhotosText,
+    api = api,
     photoContent = photoContent,
 ).Render(modifier)
 

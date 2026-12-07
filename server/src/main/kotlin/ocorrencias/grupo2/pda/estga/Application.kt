@@ -24,7 +24,9 @@ import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
 import kotlin.system.exitProcess
 
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.routes.authRoutes
+import ocorrencias.grupo2.pda.estga.routes.photosRoutes
 import ocorrencias.grupo2.pda.estga.routes.statesRoutes
 
 @Serializable
@@ -65,6 +67,7 @@ fun main(args: Array<String>) {
 
 private fun iniciarServidor() {
     val config = Configuracao.lerDoAmbiente()
+    val photosStorage = PhotosStorage.fromConfig(config)
     val bd = BaseDados.ligar(config)
 
     val versaoEsquema = try {
@@ -80,13 +83,14 @@ private fun iniciarServidor() {
 
     embeddedServer(Netty, port = config.porta, host = "0.0.0.0") {
         monitor.subscribe(ApplicationStopped) { bd.close() }
-        module(versaoEsquema = versaoEsquema, bd = bd)
+        module(versaoEsquema = versaoEsquema, bd = bd, photosStorage = photosStorage)
     }.start(wait = true)
 }
 
 fun Application.module(
     versaoEsquema: Int = 0,
     bd: BaseDados? = null,
+    photosStorage: PhotosStorage = PhotosStorage(),
 ) {
     install(CallLogging)
     install(ContentNegotiation) {
@@ -95,6 +99,8 @@ fun Application.module(
     instalarErros()
 
     routing {
+        photosRoutes(photosStorage)
+
         if (bd != null) {
             authRoutes(bd)
             statesRoutes(bd)

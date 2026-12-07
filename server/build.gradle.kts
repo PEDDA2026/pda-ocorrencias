@@ -31,6 +31,10 @@ dependencies {
     implementation(libs.jbcrypt)
 }
 
+tasks.processResources {
+    exclude("photos/users/**")
+}
+
 tasks.named<JavaExec>("run") {
     workingDir = rootProject.projectDir
 }
