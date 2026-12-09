@@ -24,7 +24,7 @@ import kotlin.test.assertEquals
  * Testes da rota `GET /tiles/{z}/{x}/{y}[@2x].png` (PEDDA-57).
  *
  * Não precisam do contentor nem da BD: onde é preciso um tileserver usa-se um falso
- * (`externalServices` do testApplication) que responde em `http://tiles.teste/styles/basic-preview`.
+ * (`externalServices` do testApplication) que responde em `http://tiles.teste/styles/pda`.
  */
 class TilesRoutesTest {
 
@@ -43,7 +43,7 @@ class TilesRoutesTest {
         externalServices {
             hosts("http://tiles.teste") {
                 routing {
-                    get("/styles/basic-preview/{z}/{x}/{ficheiro}") {
+                    get("/styles/pda/{z}/{x}/{ficheiro}") {
                         pedidosRecebidos += call.request.local.uri
                         when (call.parameters["ficheiro"]) {
                             "385.png", "385@2x.png" -> call.respondBytes(pngFalso, ContentType.Image.PNG)
@@ -57,7 +57,7 @@ class TilesRoutesTest {
         // Um cliente de teste sabe chegar aos externalServices: faz de cliente HTTP do servidor.
         val clienteParaOContentor = createClient { }
         application {
-            module(tiles = OrigemTiles("http://tiles.teste/styles/basic-preview/", http = clienteParaOContentor))
+            module(tiles = OrigemTiles("http://tiles.teste/styles/pda/", http = clienteParaOContentor))
         }
         bloco()
     }
@@ -129,7 +129,7 @@ class TilesRoutesTest {
     @Test
     fun contentorDesligadoDa503() = testApplication {
         // Porta 1 em localhost: ninguém escuta → ligação recusada (como o contentor parado).
-        val origem = OrigemTiles("http://127.0.0.1:1/styles/basic-preview")
+        val origem = OrigemTiles("http://127.0.0.1:1/styles/pda")
         try {
             application { module(tiles = origem) }
             val resposta = client.get("/tiles/10/487/385.png")
@@ -158,7 +158,7 @@ class TilesRoutesTest {
             assertEquals(ContentType.Image.PNG, resposta.headers[HttpHeaders.ContentType]?.let(ContentType::parse))
             assertEquals("public, max-age=604800", resposta.headers[HttpHeaders.CacheControl])
             assertContentEquals(pngFalso, resposta.readRawBytes())
-            assertEquals(listOf("/styles/basic-preview/10/487/385.png"), pedidos)
+            assertEquals(listOf("/styles/pda/10/487/385.png"), pedidos)
         }
     }
 
@@ -167,7 +167,7 @@ class TilesRoutesTest {
         val pedidos = mutableListOf<String>()
         comTileserverFalso(pedidos) {
             assertEquals(HttpStatusCode.OK, client.get("/tiles/10/487/385@2x.png").status)
-            assertEquals(listOf("/styles/basic-preview/10/487/385@2x.png"), pedidos)
+            assertEquals(listOf("/styles/pda/10/487/385@2x.png"), pedidos)
         }
     }
 
@@ -177,7 +177,7 @@ class TilesRoutesTest {
         comTileserverFalso(pedidos) {
             // O contentor recebe os números validados, não o texto que o cliente mandou.
             assertEquals(HttpStatusCode.OK, client.get("/tiles/010/0487/0385.png").status)
-            assertEquals(listOf("/styles/basic-preview/10/487/385.png"), pedidos)
+            assertEquals(listOf("/styles/pda/10/487/385.png"), pedidos)
         }
     }
 

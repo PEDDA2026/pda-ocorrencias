@@ -284,9 +284,23 @@ $MapaPlanetiler = 'ghcr.io/onthegomap/planetiler:latest'
 $MapaMinMb = 200                  # o de Portugal tem ~400 MB; abaixo disto a geração ficou a meio
 $MapaTileTeste = '14/7797/6165'   # campus da UA (Aveiro)
 $MapaTileMinBytes = 8000          # um tile com ruas tem ~30 KB; um tile sem dados tem ~2 KB
-$MapaUrlInternoOmissao = 'http://127.0.0.1:8081/styles/basic-preview'
+$MapaUrlInternoOmissao = 'http://127.0.0.1:8081/styles/pda'
+$MapaUrlInternoAntigo = 'http://127.0.0.1:8081/styles/basic-preview'   # antes dos limites; já não existe
 $MapaContentor = 'pda-tiles'
 $script:MapaMotivo = ''
+
+# Limites administrativos (CAOP2025, DGT): linhas no mapa + "em que freguesia fica este ponto"
+$LimitesDir = Join-Path $MapaDir 'caop'                           # zips da DGT e ficheiros intermédios
+$LimitesMbtiles = Join-Path $MapaDir 'caop2025.mbtiles'           # tiles vetoriais para o estilo "pda"
+$LimitesFreguesias = Join-Path $MapaDir 'freguesias.geojsonl'     # polígonos lidos pelo servidor (GET /geo/freguesia)
+$LimitesFreguesiasEnv = 'mapa/dados/freguesias.geojsonl'          # o mesmo, relativo à raiz (vai para o .env)
+$LimitesUrlBase = 'https://geo2.dgterritorio.gov.pt/caop'
+$LimitesZips = @('CAOP_Continente_2025-gpkg.zip', 'CAOP_RAA_2025-gpkg.zip', 'CAOP_RAM_2025-gpkg.zip')
+$LimitesGdal = 'ghcr.io/osgeo/gdal:alpine-small-3.12.1'
+$LimitesTippecanoe = 'pda-tippecanoe:2.79.0'                      # imagem local (mapa\limites\tippecanoe\Dockerfile)
+$LimitesMinMb = 10                                                # o caop2025.mbtiles tem ~32 MB
+$LimitesMinFreguesias = 3200                                      # a CAOP2025 tem 3259
+$script:LimitesMotivo = ''
 $script:ContainerEngine = ''
 $script:MapaLanca = $false        # no setup/server, um erro do mapa lança exceção em vez de sair
 
@@ -436,6 +450,92 @@ function New-Mapa {
     Write-Host "Mapa gerado: $MapaMbtiles ($(Get-MapaTamanhoMb $MapaMbtiles) MB) (OK)"
 }
 
+# Conta as linhas de um ficheiro sem o carregar todo para memória
+function Get-NumeroLinhas {
+    param([string]$Path)
+    $n = 0
+    foreach ($linha in [System.IO.File]::ReadLines($Path)) { $n++ }
+    return $n
+}
+
+# $true se o caop2025.mbtiles e o freguesias.geojsonl parecem bons; senão deixa o motivo em $script:LimitesMotivo
+function Test-Limites {
+    $script:LimitesMotivo = ''
+    if (-not (Test-Path $LimitesMbtiles)) { $script:LimitesMotivo = "'$LimitesMbtiles' não existe"; return $false }
+    $buf = New-Object byte[] 15
+    $fs = [System.IO.File]::OpenRead($LimitesMbtiles)
+    try { [void]$fs.Read($buf, 0, 15) } finally { $fs.Close() }
+    if ([System.Text.Encoding]::ASCII.GetString($buf) -ne 'SQLite format 3' -or (Get-MapaTamanhoMb $LimitesMbtiles) -lt $LimitesMinMb) {
+        $script:LimitesMotivo = "'$LimitesMbtiles' está estragado ou incompleto"; return $false
+    }
+    if (-not (Test-Path $LimitesFreguesias)) { $script:LimitesMotivo = "'$LimitesFreguesias' não existe"; return $false }
+    $n = Get-NumeroLinhas $LimitesFreguesias
+    if ($n -lt $LimitesMinFreguesias) { $script:LimitesMotivo = "'$LimitesFreguesias' tem só $n freguesias (esperadas 3259)"; return $false }
+    return $true
+}
+
+# Descarrega da DGT os zips da CAOP2025 que faltarem (~140 MB no total)
+function Save-Limites {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'   # acelera muito o Invoke-WebRequest
+    foreach ($zip in $LimitesZips) {
+        $destino = Join-Path $LimitesDir $zip
+        if (Test-Path $destino) { continue }
+        Write-Info "A descarregar $LimitesUrlBase/$zip ..."
+        try { Invoke-WebRequest "$LimitesUrlBase/$zip" -OutFile "$destino.parcial" -UseBasicParsing }
+        catch {
+            Remove-Item "$destino.parcial" -ErrorAction SilentlyContinue
+            Stop-Mapa "Falhou o download de $zip (DGT)." "confirma a ligação à internet e volta a correr '.\pda.ps1 limites'. Se o link mudou, vê https://www.dgterritorio.gov.pt/cartografia/cartografia-tematica/caop"
+        }
+        Move-Item "$destino.parcial" $destino -Force
+    }
+}
+
+# Gera mapa\dados\caop2025.mbtiles e mapa\dados\freguesias.geojsonl a partir da CAOP2025.
+# Tudo em contentores (GDAL para converter, tippecanoe para os tiles): não é preciso instalar nada.
+function New-Limites {
+    $eng = Get-ContainerEngine
+    New-Item -ItemType Directory -Force -Path $LimitesDir | Out-Null
+    Write-Info "A gerar os limites administrativos (CAOP2025 da DGT: ~140 MB de downloads, ~5 min)..."
+    Save-Limites
+
+    $limitesScripts = Join-Path $ScriptDir 'mapa\limites'
+    Write-Info "A converter para lat/lon (GDAL)..."
+    $ErrorActionPreference = 'Continue'
+    & $eng run --rm -v "${MapaDir}:/dados" -v "${limitesScripts}:/limites:ro" $LimitesGdal sh /limites/converter.sh | Out-Host
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($codigo -ne 0) { Stop-Mapa "A conversão da CAOP falhou (ver as mensagens acima)." "se fala de um zip estragado, corre '.\pda.ps1 limites' (descarrega-os de novo)." }
+
+    $ErrorActionPreference = 'Continue'
+    & $eng image inspect $LimitesTippecanoe *> $null
+    $temImagem = ($LASTEXITCODE -eq 0)
+    if (-not $temImagem) {
+        Write-Info "A criar a imagem do tippecanoe (1x, ~2 min)..."
+        & $eng build -q -t $LimitesTippecanoe (Join-Path $limitesScripts 'tippecanoe') | Out-Null
+        $codigo = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($codigo -ne 0) { Stop-Mapa "Não foi possível criar a imagem do tippecanoe." "precisa de internet (descarrega o código do GitHub); volta a correr '.\pda.ps1 limites'." }
+    }
+
+    Write-Info "A gerar os tiles dos limites (tippecanoe, ~3 min)..."
+    $novo = Join-Path $MapaDir 'caop2025-novo.mbtiles'
+    Remove-Item $novo -ErrorAction SilentlyContinue
+    $ErrorActionPreference = 'Continue'
+    & $eng run --rm --entrypoint sh -v "${MapaDir}:/dados" -v "${limitesScripts}:/limites:ro" $LimitesTippecanoe /limites/tiles.sh | Out-Host
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($codigo -ne 0) {
+        Remove-Item $novo -ErrorAction SilentlyContinue
+        Stop-Mapa "O tippecanoe falhou (ver as mensagens acima)." "volta a correr '.\pda.ps1 limites'."
+    }
+
+    Move-Item $novo $LimitesMbtiles -Force
+    Move-Item (Join-Path $LimitesDir 'freguesias.geojsonl') $LimitesFreguesias -Force
+    if (-not (Test-Limites)) { Stop-Mapa "Os limites gerados não são válidos: $($script:LimitesMotivo)." "gera-os de novo com '.\pda.ps1 limites'." }
+    Write-Host "Limites gerados: $LimitesMbtiles ($(Get-MapaTamanhoMb $LimitesMbtiles) MB) e $(Get-NumeroLinhas $LimitesFreguesias) freguesias (OK)"
+}
+
 # Pede o tile de teste a uma base (contentor ou API) e confirma que é um PNG com ruas
 function Test-MapaTile {
     param([string]$Base)
@@ -484,6 +584,11 @@ function Start-Mapa {
         Write-WarnMsg "Sem mapa: '$MapaMbtiles' $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa'."
         return $false
     }
+    # O estilo "pda" usa os dois .mbtiles: sem os limites o tileserver nem arranca
+    if (-not (Test-Limites)) {
+        Write-WarnMsg "Sem limites administrativos: $($script:LimitesMotivo). Gera-os com '.\pda.ps1 limites'."
+        return $false
+    }
     $eng = Get-ContainerEngine
     $ErrorActionPreference = 'Continue'
     $saida = (& $eng compose -f (Join-Path $ScriptDir 'compose.yaml') up -d --quiet-pull mapa 2>&1 | Out-String)
@@ -528,36 +633,87 @@ function Start-Mapa {
     return $true
 }
 
-# Acrescenta PDA_TILES_INTERNO_URL ao .env se faltar (quem fez o setup antes da PEDDA-57 não a tem)
-function Set-MapaEnv {
-    if (-not [string]::IsNullOrWhiteSpace($env:PDA_TILES_INTERNO_URL)) { return }
+# Acrescenta uma linha (e um comentário) ao fim do .env
+function Add-LinhaEnv {
+    param([string]$Comentario, [string]$Linha)
     $envFile = Join-Path $ScriptDir '.env'
-    if (-not (Test-Path $envFile)) { return }
     $conteudo = Get-Content -Path $envFile -Raw
     $linhas = @()
     if ($conteudo -and -not $conteudo.EndsWith("`n")) { $linhas += '' }
-    $linhas += "# Mapa (PEDDA-57) - acrescentado por '.\pda.ps1 mapa'"
-    $linhas += "PDA_TILES_INTERNO_URL=$MapaUrlInternoOmissao"
+    $linhas += $Comentario
+    $linhas += $Linha
     Add-Content -Path $envFile -Value $linhas -Encoding ASCII
-    $env:PDA_TILES_INTERNO_URL = $MapaUrlInternoOmissao
-    Write-Host "PDA_TILES_INTERNO_URL acrescentada ao '.env' (OK). Se o servidor já estiver a correr, reinicia o '.\pda.ps1 server'."
 }
 
-# Sem PDA_TILES_INTERNO_URL no .env a API responde 503 em /tiles
+# Completa o .env para o mapa (quem fez o setup antes da PEDDA-57 ou dos limites não tem tudo):
+#  - PDA_TILES_INTERNO_URL em falta -> acrescenta; com o estilo antigo (basic-preview) -> troca por "pda"
+#  - PDA_FREGUESIAS_FICHEIRO em falta -> acrescenta
+function Set-MapaEnv {
+    $envFile = Join-Path $ScriptDir '.env'
+    if (-not (Test-Path $envFile)) { return }
+    $mudou = $false
+
+    if ($env:PDA_TILES_INTERNO_URL -eq $MapaUrlInternoAntigo) {
+        $conteudo = Get-Content -Path $envFile -Raw
+        $novo = $conteudo -replace ("(?m)^PDA_TILES_INTERNO_URL=" + [regex]::Escape($MapaUrlInternoAntigo) + "[ \t]*\r?$"), "PDA_TILES_INTERNO_URL=$MapaUrlInternoOmissao"
+        if ($novo -ne $conteudo) {
+            [System.IO.File]::WriteAllText($envFile, $novo)
+            $env:PDA_TILES_INTERNO_URL = $MapaUrlInternoOmissao
+            Write-Host "PDA_TILES_INTERNO_URL atualizada no '.env' para o estilo com limites: $MapaUrlInternoOmissao (OK)"
+            $mudou = $true
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($env:PDA_TILES_INTERNO_URL)) {
+        Add-LinhaEnv "# Mapa (PEDDA-57) - acrescentado por '.\pda.ps1 mapa'" "PDA_TILES_INTERNO_URL=$MapaUrlInternoOmissao"
+        $env:PDA_TILES_INTERNO_URL = $MapaUrlInternoOmissao
+        Write-Host "PDA_TILES_INTERNO_URL acrescentada ao '.env' (OK)"
+        $mudou = $true
+    }
+
+    if ([string]::IsNullOrWhiteSpace($env:PDA_FREGUESIAS_FICHEIRO)) {
+        Add-LinhaEnv "# Freguesia de um ponto (GET /geo/freguesia) - acrescentado por '.\pda.ps1 mapa'" "PDA_FREGUESIAS_FICHEIRO=$LimitesFreguesiasEnv"
+        $env:PDA_FREGUESIAS_FICHEIRO = $LimitesFreguesiasEnv
+        Write-Host "PDA_FREGUESIAS_FICHEIRO acrescentada ao '.env' (OK)"
+        $mudou = $true
+    }
+
+    if ($mudou) { Write-Host "Se o servidor já estiver a correr, reinicia o '.\pda.ps1 server'." }
+}
+
+# Sem PDA_TILES_INTERNO_URL a API responde 503 em /tiles; sem PDA_FREGUESIAS_FICHEIRO, em /geo/freguesia
 function Test-MapaEnv {
+    $ok = $true
     if ([string]::IsNullOrWhiteSpace($env:PDA_TILES_INTERNO_URL)) {
         Write-WarnMsg "PDA_TILES_INTERNO_URL não está no '.env': a API vai responder 503 em /tiles."
         Write-Host "Dica: corre '.\pda.ps1 mapa' (acrescenta a linha ao '.env') e depois reinicia o '.\pda.ps1 server'."
-        return $false
+        $ok = $false
+    } elseif ($env:PDA_TILES_INTERNO_URL.TrimEnd('/').EndsWith('/styles/basic-preview')) {
+        Write-WarnMsg "PDA_TILES_INTERNO_URL usa o estilo antigo (basic-preview), que já não existe: /tiles vai responder 404/503."
+        Write-Host "Dica: corre '.\pda.ps1 mapa' (troca-o por '$MapaUrlInternoOmissao') e reinicia o '.\pda.ps1 server'."
+        $ok = $false
+    } else {
+        Write-Host "PDA_TILES_INTERNO_URL: $($env:PDA_TILES_INTERNO_URL) (OK)"
     }
-    Write-Host "PDA_TILES_INTERNO_URL: $($env:PDA_TILES_INTERNO_URL) (OK)"
-    return $true
+
+    if ([string]::IsNullOrWhiteSpace($env:PDA_FREGUESIAS_FICHEIRO)) {
+        Write-WarnMsg "PDA_FREGUESIAS_FICHEIRO não está no '.env': a API vai responder 503 em /geo/freguesia."
+        Write-Host "Dica: corre '.\pda.ps1 mapa' (acrescenta a linha ao '.env') e depois reinicia o '.\pda.ps1 server'."
+        $ok = $false
+    } else {
+        Write-Host "PDA_FREGUESIAS_FICHEIRO: $($env:PDA_FREGUESIAS_FICHEIRO) (OK)"
+    }
+    return $ok
 }
 
 # Antes de '.\pda.ps1 server': garante o contentor do mapa (não é fatal)
 function Initialize-MapaServidor {
     if (-not (Test-MapaFicheiro)) {
         Write-WarnMsg "Sem mapa: '$MapaMbtiles' $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa' (1x, ~15 min)."
+        return $false
+    }
+    if (-not (Test-Limites)) {
+        Write-WarnMsg "Sem limites administrativos: $($script:LimitesMotivo). Gera-os com '.\pda.ps1 limites' (1x, ~5 min)."
         return $false
     }
     if ((Test-MapaContentorACorrer) -and (Test-MapaTile (Get-MapaUrlInterno))) {
@@ -591,9 +747,10 @@ Comandos disponíveis:
   gps <lat> <lon>      Simula a posição GPS no emulador (ex.: .\pda.ps1 gps 40.574 -8.444)
   ip                   Mostra o IP local deste PC na rede (para ligar telemóveis físicos)
   testes               Corre todas as verificações e testes do projeto (.\gradlew.bat check)
-  mapa                 Gera o mapa de Portugal se faltar ou estiver estragado (1x, ~15 min) e arranca o contentor
+  mapa                 Gera o mapa e os limites se faltarem ou estiverem estragados (1x, ~20 min) e arranca o contentor
   tiles                Volta a gerar o mapa com dados novos do OpenStreetMap (Geofabrik)
-  mapa-teste           Verifica o mapa: ficheiro, contentor, .env e /tiles pela API (só lê, não altera nada)
+  limites              Volta a gerar os limites de distritos/concelhos/freguesias (CAOP2025 da DGT)
+  mapa-teste           Verifica o mapa: ficheiros, contentor, .env, /tiles e /geo/freguesia pela API (só lê)
 "@
 }
 
@@ -831,11 +988,17 @@ function cmd_mapa {
         if ($script:MapaMotivo -ne 'não existe') { Write-WarnMsg "O mapa $($script:MapaMotivo); vou gerá-lo de novo." }
         New-Mapa
     }
+    if (-not (Test-Limites)) {
+        if (-not $script:LimitesMotivo.EndsWith('não existe')) { Write-WarnMsg "Os limites: $($script:LimitesMotivo); vou gerá-los de novo." }
+        New-Limites
+    }
     Set-MapaEnv
     if (-not (Start-Mapa)) { Stop-Mapa "O mapa não ficou pronto (ver acima)." "corrige o que está acima e corre '.\pda.ps1 mapa'; '.\pda.ps1 mapa-teste' mostra o estado." }
     Test-MapaEnv | Out-Null
     $porta = if ($env:PDA_PORTA) { $env:PDA_PORTA } else { '8080' }
-    Write-Host "Mapa pronto. Com '.\pda.ps1 server' a correr: http://localhost:$porta/tiles/10/487/385.png (Aveiro)"
+    Write-Host "Mapa pronto. Com '.\pda.ps1 server' a correr:"
+    Write-Host "  http://localhost:$porta/tiles/12/1949/1546.png             (Aveiro, com limites)"
+    Write-Host "  http://localhost:$porta/geo/freguesia?lat=40.6303&lon=-8.6575  (campus da UA)"
     return $true
 }
 
@@ -852,6 +1015,19 @@ function cmd_tiles {
     Write-Host "Para arrancar/verificar o contentor: '.\pda.ps1 mapa'."
 }
 
+function cmd_limites {
+    # Descarrega de novo a CAOP da DGT e volta a gerar os limites (tiles + freguesias.geojsonl)
+    foreach ($zip in $LimitesZips) { Remove-Item (Join-Path $LimitesDir $zip) -ErrorAction SilentlyContinue }
+    New-Limites
+    if (Test-MapaContentorACorrer) {
+        Write-Info "A reiniciar o contentor do mapa para usar os limites novos..."
+        $eng = Get-ContainerEngine
+        $ErrorActionPreference = 'Continue'
+        & $eng compose -f (Join-Path $ScriptDir 'compose.yaml') restart mapa *> $null
+    }
+    Write-Host "O servidor lê o freguesias.geojsonl ao arrancar: reinicia o '.\pda.ps1 server' se estiver a correr."
+}
+
 function cmd_mapa_teste {
     $falhas = 0
     Write-Info "A verificar o mapa (só leitura, não altera nada)..."
@@ -860,6 +1036,13 @@ function cmd_mapa_teste {
         Write-Host "Ficheiro: $MapaMbtiles ($(Get-MapaTamanhoMb $MapaMbtiles) MB) (OK)"
     } else {
         Write-ErrMsg "Ficheiro do mapa $($script:MapaMotivo). Gera-o com '.\pda.ps1 mapa'."
+        $falhas++
+    }
+
+    if (Test-Limites) {
+        Write-Host "Limites: $LimitesMbtiles ($(Get-MapaTamanhoMb $LimitesMbtiles) MB) e $(Get-NumeroLinhas $LimitesFreguesias) freguesias (OK)"
+    } else {
+        Write-ErrMsg "Limites administrativos: $($script:LimitesMotivo). Gera-os com '.\pda.ps1 limites'."
         $falhas++
     }
 
@@ -904,8 +1087,24 @@ function cmd_mapa_teste {
             }
             $falhas++
         }
+        $geo = "$api/geo/freguesia?lat=40.6303&lon=-8.6575"
+        try {
+            $f = Invoke-RestMethod $geo -TimeoutSec 10
+            Write-Host "API: $api/geo/freguesia (campus da UA -> $($f.name)) (OK)"
+        } catch {
+            $codigo = '?'
+            if ($_.Exception.Response) { $codigo = [int]$_.Exception.Response.StatusCode }
+            Write-ErrMsg "A API está a correr, mas /geo/freguesia responde HTTP $codigo."
+            if ("$codigo" -eq '503') {
+                Write-Host "Dica: 503 = falta PDA_FREGUESIAS_FICHEIRO ou o ficheiro não existe/está estragado."
+                Write-Host "      Corre '.\pda.ps1 mapa' (gera os limites e completa o '.env') e reinicia o '.\pda.ps1 server'."
+            } else {
+                Write-Host "Dica: vê o erro na consola do '.\pda.ps1 server'."
+            }
+            $falhas++
+        }
     } else {
-        Write-WarnMsg "API parada: o teste pela API (/tiles) fica para quando correres '.\pda.ps1 server'."
+        Write-WarnMsg "API parada: o teste pela API (/tiles e /geo/freguesia) fica para quando correres '.\pda.ps1 server'."
     }
 
     Write-Host ""
@@ -948,6 +1147,7 @@ switch ($Command) {
     'testes'        { cmd_testes }
     'mapa'          { cmd_mapa | Out-Null }
     'tiles'         { cmd_tiles }
+    'limites'       { cmd_limites }
     'mapa-teste'    { cmd_mapa_teste }
     default {
         if (-not [string]::IsNullOrWhiteSpace($Command)) {

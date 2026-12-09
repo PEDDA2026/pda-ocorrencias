@@ -19,6 +19,7 @@ server/src/main/
 │       ├── V1__esquema_inicial.sql            ← tabelas, índices, triggers e valores fixos
 │       ├── V2__migrar_para_dicofre.sql        ← distrito/concelho/freguesia com códigos DICOFRE
 │       ├── V3__dados_osm.sql                  ← limites administrativos de Portugal (OSM)
+│       ├── V8__freguesias_caop2025.sql        ← códigos e nomes oficiais das freguesias (CAOP2025)
 │       └── R__fn_ping.sql                     ← funções / stored procedures (repetíveis)
 └── kotlin/ocorrencias/grupo2/pda/estga/
     ├── Application.kt                         ← arranque: Migracoes.migrar(bd) → bd.ping() → Ktor

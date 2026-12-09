@@ -23,10 +23,13 @@ import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
+import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
+import org.slf4j.LoggerFactory
 import kotlin.system.exitProcess
 
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.routes.authRoutes
+import ocorrencias.grupo2.pda.estga.routes.geoRoutes
 import ocorrencias.grupo2.pda.estga.routes.photosRoutes
 import ocorrencias.grupo2.pda.estga.routes.statesRoutes
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
@@ -88,10 +91,31 @@ private fun iniciarServidor() {
     // O cliente HTTP é criado uma vez aqui e fechado quando o servidor pára.
     val tiles = config.tilesInternoUrl?.let { OrigemTiles(it) }
 
+    // Freguesia de um ponto (GET /geo/freguesia): polígonos lidos uma vez para memória.
+    val freguesias = carregarFreguesias(config)
+
     embeddedServer(Netty, port = config.porta, host = "0.0.0.0") {
         monitor.subscribe(ApplicationStopped) { bd.close() }
-        module(versaoEsquema = versaoEsquema, bd = bd, photosStorage = photosStorage)
+        module(versaoEsquema = versaoEsquema, bd = bd, tiles = tiles, freguesias = freguesias, photosStorage = photosStorage)
     }.start(wait = true)
+}
+
+/**
+ * Lê os polígonos das freguesias de `PDA_FREGUESIAS_FICHEIRO`. Não é fatal: se faltar ou
+ * estiver estragado, o servidor arranca na mesma e `GET /geo/freguesia` responde 503.
+ */
+private fun carregarFreguesias(config: Configuracao): LocalizadorFreguesias? {
+    val log = LoggerFactory.getLogger("Freguesias")
+    val ficheiro = config.freguesiasFicheiro ?: return null
+    return try {
+        val inicio = System.nanoTime()
+        LocalizadorFreguesias.carregar(ficheiro).also {
+            log.info("Freguesias carregadas: ${it.total} de '${ficheiro.path}' em ${(System.nanoTime() - inicio) / 1_000_000} ms.")
+        }
+    } catch (erro: Exception) {
+        log.warn("Sem freguesias (${erro.message}): GET /geo/freguesia vai responder 503. Gere-as com './pda limites'.")
+        null
+    }
 }
 
 /**
@@ -99,12 +123,14 @@ private fun iniciarServidor() {
  *
  * Os parâmetros são opcionais para os testes poderem montar só o que precisam:
  * - [bd] `null` → sem as rotas que usam a BD (auth, states, ...);
- * - [tiles] `null` → `GET /tiles/...` existe na mesma mas responde 503 (mapa não configurado).
+ * - [tiles] `null` → `GET /tiles/...` existe na mesma mas responde 503 (mapa não configurado);
+ * - [freguesias] `null` → `GET /geo/freguesia` existe na mesma mas responde 503 (limites não configurados).
  */
 fun Application.module(
     versaoEsquema: Int = 0,
     bd: BaseDados? = null,
     tiles: OrigemTiles? = null,
+    freguesias: LocalizadorFreguesias? = null,
     photosStorage: PhotosStorage = PhotosStorage(),
 ) {
     install(CallLogging)
@@ -116,10 +142,14 @@ fun Application.module(
     if (tiles == null) {
         log.info("PDA_TILES_INTERNO_URL não definida: GET /tiles/... vai responder 503 (mapa indisponível).")
     }
+    if (freguesias == null) {
+        log.info("Sem freguesias carregadas: GET /geo/freguesia vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO).")
+    }
 
     routing {
         // Não depende da BD: o mapa funciona (ou dá 503) com ou sem base de dados.
         tilesRoutes(tiles)
+        geoRoutes(freguesias)
         photosRoutes(photosStorage)
 
         if (bd != null) {

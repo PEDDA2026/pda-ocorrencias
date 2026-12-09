@@ -62,7 +62,7 @@ private val FICHEIRO_TILE = Regex("""(\d+)(@2x)?\.png""")
  * responde 503 — quem não tem o `.mbtiles` continua a trabalhar no resto da API.
  * Nos testes passa-se um [http] que aponta para um tileserver falso.
  *
- * @param urlBase endereço até ao estilo, sem barra final — ex.: `http://127.0.0.1:8081/styles/basic-preview`
+ * @param urlBase endereço até ao estilo, sem barra final — ex.: `http://127.0.0.1:8081/styles/pda`
  */
 class OrigemTiles(
     urlBase: String,

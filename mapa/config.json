@@ -1,0 +1,17 @@
+{
+  "options": {
+    "paths": {
+      "root": "/data",
+      "mbtiles": "/data",
+      "styles": "/config/estilos",
+      "fonts": "/usr/src/app/node_modules/tileserver-gl-styles/fonts"
+    }
+  },
+  "data": {
+    "portugal": { "mbtiles": "portugal.mbtiles" },
+    "caop2025": { "mbtiles": "caop2025.mbtiles" }
+  },
+  "styles": {
+    "pda": { "style": "pda.json" }
+  }
+}
