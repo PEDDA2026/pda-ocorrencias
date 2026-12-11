@@ -252,7 +252,7 @@ MAPA_MBTILES="$MAPA_DIR/portugal.mbtiles"
 MAPA_PBF="$MAPA_DIR/portugal-latest.osm.pbf"
 # Fonte: OpenStreetMap de Portugal na Geofabrik (publica um .md5 ao lado de cada ficheiro)
 MAPA_PBF_URL="https://download.geofabrik.de/europe/portugal/portugal-latest.osm.pbf"
-MAPA_PLANETILER="ghcr.io/onthegomap/planetiler:latest"
+MAPA_PLANETILER="ghcr.io/onthegomap/planetiler:0.10.2"
 MAPA_MIN_MB=200                 # o de Portugal tem ~400 MB; abaixo disto a geração ficou a meio
 MAPA_TILE_TESTE="14/7797/6165"  # campus da UA (Aveiro)
 MAPA_TILE_MIN_BYTES=8000        # um tile com ruas tem ~30 KB; um tile sem dados tem ~2 KB
