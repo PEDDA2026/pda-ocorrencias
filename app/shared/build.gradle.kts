@@ -7,21 +7,29 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// URL do servidor lido do .env da raiz (PDA_SERVIDOR_URL_ANDROID / PDA_SERVIDOR_URL_DESKTOP)
-// e gerado como constante em ServerConfig.kt. Sem .env usam-se os valores por omissão.
+// URL do servidor lido por ordem de prioridade e gerado como constante em ServerConfig.kt:
+//   1. -Ppda.servidor=<url> (ex.: build de release / APK)
+//   2. .env da raiz (PDA_SERVIDOR_URL_ANDROID / PDA_SERVIDOR_URL_DESKTOP)
+//   3. valores por omissão
+val serverUrlOverride = providers.gradleProperty("pda.servidor").orElse("")
 val serverConfigEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orElse("")
 val generateServerConfig = tasks.register("generateServerConfig") {
+    val override = serverUrlOverride
     val envText = serverConfigEnv
     val outDir = layout.buildDirectory.dir("generated/serverConfig/kotlin")
+    inputs.property("serverOverride", override)
     inputs.property("env", envText)
     outputs.dir(outDir)
     doLast {
+        val cliUrl = override.get().trim()
         val vars = envText.get().lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
         fun url(key: String, default: String) =
-            (vars[key]?.takeIf { it.isNotEmpty() } ?: default).replace("\\", "\\\\").replace("\"", "\\\"")
+            (cliUrl.ifEmpty { vars[key]?.takeIf { it.isNotEmpty() } ?: default })
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
         val file = outDir.get().file("ocorrencias/grupo2/pda/estga/ServerConfig.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(

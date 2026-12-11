@@ -10,6 +10,7 @@ kotlin {
         jvmTarget = JvmTarget.JVM_11
     }
 }
+
 dependencies {
     implementation(project(":app:shared"))
 
@@ -19,6 +20,8 @@ dependencies {
     implementation(libs.compose.uiToolingPreview)
     implementation(libs.navigation.compose)
     debugImplementation(libs.compose.uiTooling)
+
+    testImplementation(libs.kotlin.testJunit)
 }
 
 android {

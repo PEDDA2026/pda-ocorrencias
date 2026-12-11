@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Fotos temporárias tiradas pela câmara do sistema -->
+    <cache-path
+        name="camera_photos"
+        path="photos/" />
+
+    <!-- Fotos guardadas localmente para envio na fila offline -->
+    <files-path
+        name="offline_photos"
+        path="photos/" />
+</paths>
