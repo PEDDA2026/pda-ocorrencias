@@ -25,6 +25,7 @@ androidx-navigation = "2.8.5"
 navigationCompose = "2.10.2"
 material3Version = "1.5.0" #adicionei para dar manager das diferentes views
 jbcrypt = "0.4" #para criar hash das passwords
+jts = "1.20.0" # geometria: em que freguesia fica um ponto (GET /geo/freguesia)
 composeMaterialIcons = "1.7.3"
 
 [libraries]
@@ -61,6 +62,7 @@ flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
 flyway-databasePostgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 bcrypt = { module = "at.favre.lib:bcrypt", version.ref = "bcrypt" }
+jts-core = { module = "org.locationtech.jts:jts-core", version.ref = "jts" }
 
 #adicionei para dar manager das diferentes views
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "androidx-navigation" }

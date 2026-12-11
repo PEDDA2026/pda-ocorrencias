@@ -1,0 +1,39 @@
+# Serviços de apoio ao desenvolvimento (Docker ou Podman):
+#   docker compose up -d mapa      (ou: podman compose up -d mapa)
+#   docker compose stop mapa
+#
+# A base de dados NÃO está aqui: é a PostgreSQL do servidor da UA (ver .env).
+name: pda
+
+services:
+  # Servidor de tiles do mapa (PEDDA-57).
+  # Desenha os PNG (256 px e @2x 512 px) com o estilo "pda" (mapa/estilos/pda.json), que junta:
+  #   - mapa/dados/portugal.mbtiles  → mapa base (OpenStreetMap; gerado com ./pda mapa)
+  #   - mapa/dados/caop2025.mbtiles  → linhas dos distritos, concelhos e freguesias (CAOP2025 da DGT;
+  #                                    gerado com ./pda limites)
+  # As fontes e os .mbtiles estão declarados em mapa/config.json. Faz overzoom até ao z18.
+  # Usar a imagem completa, NÃO a "-light" (essa não desenha PNG).
+  #
+  # A porta fica SÓ em 127.0.0.1: as apps não falam com este contentor, pedem os tiles à API
+  # (GET /tiles/{z}/{x}/{y}.png) e é o servidor Ktor que os vem buscar aqui, através de
+  # PDA_TILES_INTERNO_URL=http://127.0.0.1:8081/styles/pda no .env.
+  #
+  # Os .mbtiles (~430 MB) estão fora do git (mapa/dados/ no .gitignore); o config e o estilo estão no git.
+  mapa:
+    # Versão fixa (a testada na PEDDA-57) para todos terem a mesma; atualizar de propósito, não por acaso.
+    image: docker.io/maptiler/tileserver-gl:v5.7.0
+    container_name: pda-tiles
+    command: ["--config", "/config/config.json"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./mapa/dados:/data:ro                       # .mbtiles gerados (./pda mapa, ./pda limites)
+      - ./mapa/config.json:/config/config.json:ro   # fontes de dados e estilos
+      - ./mapa/estilos:/config/estilos:ro           # estilo "pda"
+    # "healthy" quando o tileserver já abriu o .mbtiles (usa o script que vem na imagem)
+    healthcheck:
+      test: ["CMD", "node", "/usr/src/app/src/healthcheck.js"]
+      interval: 5s
+      retries: 24
+    # Volta a arrancar sozinho (ex.: depois de reiniciar o PC), a não ser que tenha sido parado à mão.
+    restart: unless-stopped

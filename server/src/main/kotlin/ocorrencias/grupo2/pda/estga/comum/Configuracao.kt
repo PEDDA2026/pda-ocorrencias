@@ -8,6 +8,18 @@ data class Configuracao(
     val bd: DbConfig,
     val jwtSegredo: String,
     val fotosDir: String?,
+    /**
+     * Endereço interno do servidor de tiles (contentor tileserver-gl, PEDDA-57), sem a parte
+     * `/{z}/{x}/{y}.png` — ex.: `http://127.0.0.1:8081/styles/pda`.
+     * Opcional: sem ele o servidor arranca na mesma e `GET /tiles/...` responde 503.
+     */
+    val tilesInternoUrl: String? = null,
+    /**
+     * Polígonos das freguesias (CAOP2025), uma Feature GeoJSON por linha — gerado por `./pda limites`
+     * em `mapa/dados/freguesias.geojsonl`. Caminho relativo à raiz do projeto ou absoluto.
+     * Opcional: sem ele o servidor arranca na mesma e `GET /geo/freguesia` responde 503.
+     */
+    val freguesiasFicheiro: File? = null,
 ) {
     companion object {
         private const val PORTA_OMISSAO = 8080
@@ -39,11 +51,27 @@ data class Configuracao(
 
             val fotosDir = ler("PDA_FOTOS_DIR")
 
+            val tilesInternoUrl = ler("PDA_TILES_INTERNO_URL")?.trimEnd('/')
+            if (tilesInternoUrl != null &&
+                !(tilesInternoUrl.startsWith("http://") || tilesInternoUrl.startsWith("https://"))
+            ) {
+                throw IllegalArgumentException(
+                    "PDA_TILES_INTERNO_URL inválida ('$tilesInternoUrl'). Use um URL http(s)://, " +
+                        "ex.: http://127.0.0.1:8081/styles/pda",
+                )
+            }
+
+            val freguesiasFicheiro = ler("PDA_FREGUESIAS_FICHEIRO")?.let { caminho ->
+                File(caminho).let { if (it.isAbsolute) it else File(rootDir, caminho) }
+            }
+
             return Configuracao(
                 porta = porta,
                 bd = bd,
                 jwtSegredo = jwtSegredo,
                 fotosDir = fotosDir,
+                tilesInternoUrl = tilesInternoUrl,
+                freguesiasFicheiro = freguesiasFicheiro,
             )
         }
     }

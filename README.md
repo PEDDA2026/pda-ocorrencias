@@ -59,6 +59,10 @@ Se ainda não existir `.env`, o `setup` cria-o a partir de [`.env.exemplo`](./.e
 | `./pda gps <lat> <lon>` | Simula GPS no emulador (ex.: `./pda gps 40.574 -8.444`). |
 | `./pda ip` | Mostra o IP local do PC para ligar telemóveis físicos. |
 | `./pda testes` | Corre todas as verificações e testes do projeto (`./gradlew check`). |
+| `./pda mapa` | Gera o mapa e os limites administrativos se faltarem ou estiverem estragados (1x, ~20 min) e arranca o contentor de tiles. |
+| `./pda tiles` | Volta a gerar o mapa com dados novos do OpenStreetMap. |
+| `./pda limites` | Volta a gerar os limites de distritos, concelhos e freguesias (CAOP2025 da DGT). |
+| `./pda mapa-teste` | Verifica o mapa: ficheiros, contentor, `.env`, `/tiles` e `/geo/freguesia` pela API (só lê, não altera nada). |
 
 Notas:
 - Em **Windows**, substitui `./pda` por `.\pda.ps1` (os nomes dos comandos são idênticos).
@@ -82,8 +86,68 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 | `PDA_DEMO_SCHEMA` | Não | `pda_demo` | Schema reposto por `reset-demo` |
 | `PDA_PORTA` | Não | `8080` | Porta HTTP do servidor (`server`, `android`, `ip`) |
 | `PDA_FOTOS_DIR` | Não | `./fotos` | Pasta local de fotos |
+| `PDA_TILES_INTERNO_URL` | Não | — (sem ela `/tiles` dá 503) | Endereço interno do contentor de tiles: `http://127.0.0.1:8081/styles/pda` (ver [Mapa](#mapa-tiles)) |
+| `PDA_FREGUESIAS_FICHEIRO` | Não | — (sem ela `/geo/freguesia` dá 503) | Polígonos das freguesias: `mapa/dados/freguesias.geojsonl` (ver [Freguesia de um ponto](#freguesia-de-um-ponto)) |
 | `PDA_SERVIDOR_URL_ANDROID` | Não | `http://127.0.0.1:8080` | URL do servidor na app Android |
 | `PDA_SERVIDOR_URL_DESKTOP` | Não | `http://localhost:8080` | URL do servidor na app Desktop |
+
+---
+
+## Mapa (tiles)
+
+O mapa é servido **pela API** (`PEDDA-57`): as apps pedem `GET /tiles/{z}/{x}/{y}.png` (ou `@2x.png`, 512 px) ao mesmo endereço das outras rotas, com `Apis.tiles.getTile(z, x, y, highDensity)`. O servidor vai buscar o PNG a um contentor `tileserver-gl` que só escuta em `127.0.0.1:8081` — não se abre na firewall.
+
+O contentor desenha os PNG com o estilo **`pda`** (`mapa/estilos/pda.json`), que junta duas fontes declaradas em `mapa/config.json`:
+
+| Ficheiro (em `mapa/dados/`, fora do git) | O quê | Fonte | Gerado por |
+|---|---|---|---|
+| `portugal.mbtiles` (~400 MB) | mapa base: ruas, edifícios, nomes, água… | OpenStreetMap ([Geofabrik](https://download.geofabrik.de/europe/portugal.html)) | `./pda tiles` (Planetiler) |
+| `caop2025.mbtiles` (~32 MB) | linhas dos distritos (z5+), concelhos (z8+) e freguesias (z11+, tracejado) | [CAOP2025 da DGT](https://www.dgterritorio.gov.pt/cartografia/cartografia-tematica/caop) | `./pda limites` (GDAL + tippecanoe) |
+| `freguesias.geojsonl` (~100 MB) | polígonos das 3259 freguesias, lidos pelo **servidor** | CAOP2025 da DGT | `./pda limites` |
+
+**Primeira vez:** o `./pda setup` trata do mapa sozinho (ou, mais tarde, `./pda mapa`). Precisa de Docker ou Podman, ~3 GB livres e ~20 min:
+
+1. descarrega o OpenStreetMap de Portugal da Geofabrik e confirma-o com o `.md5` que ela publica;
+2. converte-o em `mapa/dados/portugal.mbtiles` com o Planetiler, num contentor;
+3. descarrega da DGT os 3 zips da CAOP2025 (continente, Açores, Madeira; ~140 MB) para `mapa/dados/caop/`;
+4. converte-os para lat/lon com o GDAL (`mapa/limites/converter.sh`) e gera os tiles com o tippecanoe (`mapa/limites/tiles.sh`), ambos em contentores — a imagem do tippecanoe é criada 1x a partir de `mapa/limites/tippecanoe/Dockerfile` (~2 min);
+5. completa o `.env` (`PDA_TILES_INTERNO_URL` com o estilo `pda` e `PDA_FREGUESIAS_FICHEIRO`);
+6. arranca o contentor `pda-tiles` e pede-lhe um tile do campus da UA — só diz OK se vier com ruas.
+
+**Dia a dia:** `./pda server` confirma que o contentor do mapa está a correr (arranca-o se for preciso) e avisa se faltar alguma variável no `.env`. Testar no browser: <http://localhost:8080/tiles/12/1949/1546.png> (Aveiro, com limites).
+
+Sem as variáveis, sem os ficheiros ou com o contentor parado, `/tiles` e `/geo/freguesia` respondem **503** e o resto da API funciona normalmente. O mapa nunca impede o servidor de arrancar.
+
+**Se o mapa não aparecer:** `./pda mapa-teste` verifica os ficheiros, o contentor, o `.env`, o `/tiles` e o `/geo/freguesia` pela API (se o servidor estiver a correr) e diz o que fazer em cada caso:
+
+| Problema | Comando |
+|---|---|
+| Sem mapa ou sem limites, ficheiro estragado, falta uma variável no `.env`, contentor parado ou 503 | `./pda mapa` (e reiniciar o `./pda server`) |
+| `.env` ainda com `.../styles/basic-preview` (estilo antigo, já não existe) | `./pda mapa` (troca-o por `.../styles/pda`) |
+| Mapa incompleto (tile de teste vazio) ou mapa gerado inválido | `./pda tiles` |
+| Limites estragados ou zip da DGT corrompido | `./pda limites` |
+| `O contentor 'pda-tiles' não é desta pasta` | `docker rm -f pda-tiles` (não tem dados) e `./pda mapa` |
+
+No Windows os comandos são os mesmos com `.\pda.ps1`. Nos outros casos, o aviso do `mapa-teste` diz o comando.
+
+Para atualizar com dados mais recentes: `./pda tiles` (OpenStreetMap) e `./pda limites` (CAOP). Quando a DGT publicar uma CAOP nova (ex.: 2026), mudam os nomes dos zips em `LIMITES_ZIPS` (`pda` e `pda.ps1`) e em `mapa/limites/converter.sh`.
+
+Atribuição obrigatória quando se mostra o mapa: © OpenMapTiles © OpenStreetMap contributors · Limites: © DGT — CAOP2025.
+
+### Freguesia de um ponto
+
+`GET /geo/freguesia?lat=..&lon=..` diz em que freguesia fica um ponto (ex.: a posição GPS de uma ocorrência). É **pública** e não usa a BD nem o contentor: o servidor lê `PDA_FREGUESIAS_FICHEIRO` **uma vez no arranque** (~2 s, ~60 MB de memória) e cada pedido é uma conta em memória (JTS: índice `STRtree` + "ponto dentro de polígono").
+
+```console
+$ curl "http://localhost:8080/geo/freguesia?lat=40.6303&lon=-8.6575"
+{"id":"010517","name":"Glória e Vera Cruz","officialName":"União das freguesias de Glória e Vera Cruz",
+ "concelhoId":"0105","concelhoName":"Aveiro","distritoId":"01","distritoName":"Aveiro"}
+```
+
+- Os ids são as **chaves da BD** (`freguesia.id`, `concelho.id`, `distrito.id`; códigos DICOFRE oficiais): servem diretamente para criar a ocorrência.
+- **404** → o ponto não fica em nenhuma freguesia (mar, fora de Portugal): a app pede ao cidadão para escolher. **400** → `lat`/`lon` em falta ou fora dos limites. **503** → servidor sem os limites.
+- No cliente: `Apis.geo.getFreguesia(lat, lon): AppResult<FreguesiaDto>`.
+- Código: `server/.../geo/LocalizadorFreguesias.kt`, `server/.../routes/GeoRoutes.kt`, `core/.../api/GeoDtos.kt`.
 
 ---
 
@@ -99,7 +163,7 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 
 ## O que falta atualizar futuramente
 
-- **Mapa / tiles (`PEDDA-57`):** adicionar `compose.yaml` (Docker/Podman só para o mapa), os subcomandos `tiles` e `mapa`, e a descarga do mapa no `setup`.
+- **Mapa / tiles (`PEDDA-57`):** falta testar o `.\pda.ps1 mapa` / `limites` / `setup` / `server` num Windows com o Docker Desktop.
 - **Testes de API (`PEDDA-26`):** adicionar o subcomando `api-testes` para a coleção de regressão.
 - **Validação em Windows (`PEDDA-56`):** testar `.\pda.ps1` numa máquina Windows limpa (com e sem VPN da UA).
 - **Nota sobre `db-geo` (`PEDDA-14`):** já integrado na migração Flyway [`V3__dados_osm.sql`](./server/src/main/resources/bd/migration/V3__dados_osm.sql), aplicada automaticamente em `db-migrar` e `reset`.

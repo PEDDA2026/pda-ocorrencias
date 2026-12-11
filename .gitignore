@@ -41,6 +41,8 @@ replay_pid*
 .env.*
 !.env.exemplo
 
+# Mapa (PEDDA-57): tiles gerados/descarregados à parte (~400 MB), nunca no git
+mapa/dados/
 # Uploaded photos (keep directory in git without committing user images)
 server/src/main/resources/photos/users/*
 !server/src/main/resources/photos/users/.gitkeep
