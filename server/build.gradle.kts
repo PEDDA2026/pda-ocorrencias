@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.flyway.databasePostgresql)
     implementation(libs.ktor.serverAuth)
     implementation(libs.ktor.serverAuthJwt)
+    implementation(libs.ktor.serverBodyLimit)
 
     implementation(libs.postgresql)
     implementation(libs.bcrypt)

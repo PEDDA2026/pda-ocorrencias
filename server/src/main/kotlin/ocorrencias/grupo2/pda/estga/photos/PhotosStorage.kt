@@ -6,6 +6,7 @@ import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 data class LoadedPhoto(
@@ -17,8 +18,8 @@ data class LoadedPhoto(
         if (this === other) return true
         if (other !is LoadedPhoto) return false
         return bytes.contentEquals(other.bytes) &&
-            contentType == other.contentType &&
-            isDefault == other.isDefault
+                contentType == other.contentType &&
+                isDefault == other.isDefault
     }
 
     override fun hashCode(): Int {
@@ -38,30 +39,71 @@ class PhotosStorage(
         Files.createDirectories(photosDir)
     }
 
-    fun save(bytes: ByteArray): String {
+    fun validate(bytes: ByteArray) {
+        validateImage(bytes)
+    }
+
+    private fun validateImage(bytes: ByteArray): ImageFormat {
         if (bytes.isEmpty()) {
-            throw ErroNegocio(HttpStatusCode.BadRequest, "A imagem enviada está vazia.")
+            throw ErroNegocio(
+                HttpStatusCode.BadRequest,
+                "A imagem enviada está vazia."
+            )
         }
+
         if (bytes.size > maxSizeBytes) {
             throw ErroNegocio(
                 HttpStatusCode.PayloadTooLarge,
-                "A imagem excede o tamanho máximo permitido (${maxSizeBytes / (1024 * 1024)} MB).",
+                "A imagem excede o tamanho máximo permitido " +
+                        "(${maxSizeBytes / (1024 * 1024)} MB)."
             )
         }
 
-        val detected = detectImageFormat(bytes)
+        return detectImageFormat(bytes)
             ?: throw ErroNegocio(
                 HttpStatusCode.BadRequest,
-                "Formato de imagem não suportado. Envie JPEG, PNG ou WebP.",
+                "Formato de imagem não suportado. Envie JPEG, PNG ou WebP."
             )
+    }
+
+    fun save(bytes: ByteArray): String {
+        val detected = validateImage(bytes)
 
         ensureDirectory()
-        val ref = "${UUID.randomUUID()}.${detected.extension}"
-        val target = resolveSafePath(ref)
-            ?: throw ErroNegocio(HttpStatusCode.InternalServerError, "Nome de ficheiro gerado inválido.")
 
-        Files.write(target, bytes)
-        return ref
+        val ref = "${UUID.randomUUID()}.${detected.extension}"
+
+        val target = resolveSafePath(ref)
+            ?: throw ErroNegocio(
+                HttpStatusCode.InternalServerError,
+                "Nome de ficheiro gerado inválido."
+            )
+
+        val temporaryFile = Files.createTempFile(
+            target.parent,
+            ".photo-",
+            ".tmp",
+        )
+
+        try {
+            Files.write(temporaryFile, bytes)
+
+            Files.move(
+                temporaryFile,
+                target,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+
+            return ref
+        } catch (failure: Throwable) {
+            try {
+                Files.deleteIfExists(temporaryFile)
+            } catch (cleanupFailure: Exception) {
+                failure.addSuppressed(cleanupFailure)
+            }
+
+            throw failure
+        }
     }
 
     fun loadOrDefault(ref: String?): LoadedPhoto {

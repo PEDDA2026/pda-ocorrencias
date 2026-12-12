@@ -22,6 +22,7 @@ import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
+import ocorrencias.grupo2.pda.estga.comum.configureRequestLimits
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
@@ -62,7 +63,7 @@ fun main(args: Array<String>) {
 
                 println(
                     "Migrações Flyway aplicadas com sucesso " +
-                        "(schema='${configBd.schema}', versão=$versao)."
+                            "(schema='${configBd.schema}', versão=$versao)."
                 )
             }
 
@@ -74,7 +75,7 @@ fun main(args: Array<String>) {
         else -> {
             System.err.println(
                 "Comando desconhecido: '$comando'. " +
-                    "Comandos suportados: hash-password, migrate"
+                        "Comandos suportados: hash-password, migrate"
             )
             exitProcess(1)
         }
@@ -155,15 +156,15 @@ private fun carregarFreguesias(
         LocalizadorFreguesias.carregar(ficheiro).also {
             log.info(
                 "Freguesias carregadas: ${it.total} de " +
-                    "'${ficheiro.path}' em " +
-                    "${(System.nanoTime() - inicio) / 1_000_000} ms."
+                        "'${ficheiro.path}' em " +
+                        "${(System.nanoTime() - inicio) / 1_000_000} ms."
             )
         }
     } catch (erro: Exception) {
         log.warn(
             "Sem freguesias (${erro.message}): " +
-                "GET /geo/freguesia vai responder 503. " +
-                "Gere-as com './pda limites'."
+                    "GET /geo/freguesia vai responder 503. " +
+                    "Gere-as com './pda limites'."
         )
 
         null
@@ -199,6 +200,8 @@ fun Application.module(
 
     instalarErros()
 
+    configureRequestLimits()
+
     require(
         (jwtService == null) == (accountsRepository == null)
     ) {
@@ -221,14 +224,14 @@ fun Application.module(
     if (tiles == null) {
         log.info(
             "PDA_TILES_INTERNO_URL não definida: " +
-                "GET /tiles/... vai responder 503 (mapa indisponível)."
+                    "GET /tiles/... vai responder 503 (mapa indisponível)."
         )
     }
 
     if (freguesias == null) {
         log.info(
             "Sem freguesias carregadas: GET /geo/freguesia " +
-                "vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO)."
+                    "vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO)."
         )
     }
 

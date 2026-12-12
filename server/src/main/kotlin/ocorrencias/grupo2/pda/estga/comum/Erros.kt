@@ -14,6 +14,7 @@ import ocorrencias.grupo2.pda.estga.auth.AccountBlockedException
 import ocorrencias.grupo2.pda.estga.auth.AuthenticationRequiredException
 import ocorrencias.grupo2.pda.estga.auth.InsufficientRoleException
 import ocorrencias.grupo2.pda.estga.auth.InvalidCredentialsException
+import io.ktor.server.plugins.PayloadTooLargeException
 
 @Serializable
 data class ErroApi(
@@ -73,6 +74,18 @@ fun Application.instalarErros() {
                     codigo = HttpStatusCode.Forbidden.value,
                     mensagem = "A conta encontra-se inativa ou bloqueada.",
                     codigoErro = "CONTA_BLOQUEADA",
+                ),
+            )
+        }
+
+        // Request body exceeds the allowed size
+        exception<PayloadTooLargeException> { call, _ ->
+            call.respond(
+                HttpStatusCode.PayloadTooLarge,
+                ErroApi(
+                        codigo = HttpStatusCode.PayloadTooLarge.value,
+                        mensagem = "O pedido excede o tamanho máximo permitido.",
+                        codigoErro = "PEDIDO_DEMASIADO_GRANDE",
                 ),
             )
         }
