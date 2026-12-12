@@ -11,9 +11,9 @@ data class AccountAuthData(
 
 class AccountsRepository(
     private val database: SessaoBd
-) {
+) : AccountAuthLookup {
 
-    suspend fun findAuthData(
+   override suspend fun findAuthData(
         accountId: Int
     ): AccountAuthData? {
 

@@ -12,9 +12,8 @@ class InsufficientRoleException : RuntimeException(
     "The user does not have the required role."
 )
 
-fun ApplicationCall.userOrNull(): ServerSession? {
-    return principal<ServerSession>()
-}
+fun ApplicationCall.userOrNull(): ServerSession? =
+    attributes.getOrNull(ServerSessionKey)
 
 fun ApplicationCall.user(): ServerSession {
     return userOrNull()
@@ -32,6 +31,11 @@ private val RoleAuthorization = createRouteScopedPlugin(
     val allowedRoles = pluginConfig.roles.toSet()
 
     on(AuthenticationChecked) { call ->
+
+        if (call.response.isCommitted) {
+            return@on
+        }
+
         val session = call.user()
 
         if (session.role !in allowedRoles) {

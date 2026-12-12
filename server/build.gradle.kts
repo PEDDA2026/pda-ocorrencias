@@ -35,8 +35,6 @@ dependencies {
     implementation(libs.jts.core)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
-
-    implementation(libs.jbcrypt)
 }
 
 tasks.processResources {

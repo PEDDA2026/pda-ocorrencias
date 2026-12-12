@@ -9,27 +9,26 @@ class JwtService(
     private val issuer: String,
     private val audience: String
 ) {
-
     private val algorithm = Algorithm.HMAC256(secret)
 
-    private val validadeToken = 60 * 60 * 1000L
+    val tokenLifetimeSeconds: Long = 3600L
 
-    val verifier = JWT
-        .require(algorithm)
+    val verifier = JWT.require(algorithm)
         .withIssuer(issuer)
         .withAudience(audience)
         .withClaimPresence("exp")
         .build()
 
     fun generateToken(userId: Int): String {
+        val now = System.currentTimeMillis()
 
         return JWT.create()
             .withIssuer(issuer)
             .withAudience(audience)
             .withSubject(userId.toString())
-            .withIssuedAt(Date())
+            .withIssuedAt(Date(now))
             .withExpiresAt(
-                Date(System.currentTimeMillis() + validadeToken)
+                Date(now + tokenLifetimeSeconds * 1000)
             )
             .sign(algorithm)
     }
