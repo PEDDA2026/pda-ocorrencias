@@ -16,6 +16,16 @@ class TilesApi(
     private val client: ApiClient = ApiClient.default,
 ) {
     /**
+     * Devolve o resultado [AppResult] do pedido do tile [z]/[x]/[y].
+     */
+    suspend fun getTileResult(z: Int, x: Int, y: Int, highDensity: Boolean = false): AppResult<ByteArray> {
+        val suffix = if (highDensity) "@2x" else ""
+        return client.request<ByteArray>("Erro ao carregar o mapa") {
+            get("tiles/$z/$x/$y$suffix.png")
+        }
+    }
+
+    /**
      * Devolve os bytes PNG do tile [z]/[x]/[y], ou `null` em **qualquer** erro (sem ligação,
      * servidor sem mapa configurado (503), tile inexistente (404), pedido inválido (400), ...).
      * Com `null` o mapa mostra esse tile vazio — um tile em falta não é um erro para o utilizador.
@@ -26,10 +36,6 @@ class TilesApi(
      * @param highDensity `true` → versão `@2x` (512 px) para ecrãs de alta densidade
      */
     suspend fun getTile(z: Int, x: Int, y: Int, highDensity: Boolean = false): ByteArray? {
-        val suffix = if (highDensity) "@2x" else ""
-        val result = client.request<ByteArray>("Erro ao carregar o mapa") {
-            get("tiles/$z/$x/$y$suffix.png")
-        }
-        return (result as? AppResult.Success)?.data
+        return (getTileResult(z, x, y, highDensity) as? AppResult.Success)?.data
     }
 }

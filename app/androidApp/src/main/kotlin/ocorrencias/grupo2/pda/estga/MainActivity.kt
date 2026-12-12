@@ -15,6 +15,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
+import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
@@ -52,8 +53,14 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("incidentsFeed") {
                             IncidentsFeedScreen(
-                                onMapClick = { /* navegar para o Mapa */ },
+                                onMapClick = { navController.navigate("incidentsMap") },
                                 onIncidentClick = { /* navegar para o Detalhe da Ocorrência */ },
+                                onReportClick = { /* navegar para Reportar Ocorrência */ },
+                            )
+                        }
+                        composable("incidentsMap") {
+                            IncidentsMapScreen(
+                                onListClick = { navController.popBackStack() },
                                 onReportClick = { /* navegar para Reportar Ocorrência */ },
                             )
                         }
