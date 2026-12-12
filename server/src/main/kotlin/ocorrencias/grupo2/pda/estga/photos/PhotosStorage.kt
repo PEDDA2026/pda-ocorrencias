@@ -106,6 +106,32 @@ class PhotosStorage(
         }
     }
 
+    fun load(ref: String): LoadedPhoto? {
+        val candidate = resolveSafePath(ref) ?: return null
+
+        if (!Files.isRegularFile(
+                candidate,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS,
+            )
+        ) {
+            return null
+        }
+
+        val bytes = Files.readAllBytes(candidate)
+
+        if (bytes.isEmpty()) {
+            return null
+        }
+
+        val format = detectImageFormat(bytes) ?: return null
+
+        return LoadedPhoto(
+            bytes = bytes,
+            contentType = format.contentType,
+            isDefault = false,
+        )
+    }
+
     fun loadOrDefault(ref: String?): LoadedPhoto {
         val trimmed = ref?.trim().orEmpty()
         if (trimmed.isEmpty() || trimmed == "default" || trimmed == "default.jpeg") {

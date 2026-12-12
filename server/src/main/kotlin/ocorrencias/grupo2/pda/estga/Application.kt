@@ -28,6 +28,7 @@ import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
+import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
 import ocorrencias.grupo2.pda.estga.routes.configureRoutes
 import org.slf4j.LoggerFactory
@@ -191,6 +192,7 @@ fun Application.module(
     photosStorage: PhotosStorage = PhotosStorage(),
     jwtService: JwtService? = null,
     accountsRepository: AccountAuthLookup? = null,
+    photoVisibilityLookup: PhotoVisibilityLookup? = null,
 ) {
     install(CallLogging)
 
@@ -259,5 +261,7 @@ fun Application.module(
         tiles = tiles,
         freguesias = freguesias,
         photosStorage = photosStorage,
+        photoVisibilityLookup = photoVisibilityLookup,
+        authenticationEnabled = jwtService != null,
     )
 }

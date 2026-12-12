@@ -2,12 +2,19 @@ package ocorrencias.grupo2.pda.estga.photos
 
 import io.ktor.client.request.get
 import io.ktor.client.statement.readRawBytes
+import io.ktor.client.request.bearerAuth
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.HttpHeaders
 import io.ktor.server.testing.testApplication
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.module
+import ocorrencias.grupo2.pda.estga.auth.JwtService
+import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
+import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -23,6 +30,36 @@ class PhotosStorageAndRoutesTest {
 
     private lateinit var tempDir: Path
     private lateinit var storage: PhotosStorage
+    private val jwtService = JwtService(
+        secret = "photo-authorization-test-secret",
+        issuer = "incidents-api",
+        audience = "incidents-app",
+    )
+
+    private val accounts = mutableMapOf(
+        1 to AccountAuthData(
+            accountId = 1,
+            role = Roles.CITIZEN,
+            entityId = null,
+            isActive = true,
+        ),
+        2 to AccountAuthData(
+            accountId = 2,
+            role = Roles.CITIZEN,
+            entityId = null,
+            isActive = true,
+        ),
+        3 to AccountAuthData(
+            accountId = 3,
+            role = Roles.CITIZEN,
+            entityId = null,
+            isActive = false,
+        ),
+    )
+
+    private val accountsRepository = AccountAuthLookup { userId ->
+        accounts[userId]
+    }
 
     @BeforeTest
     fun setUp() {
@@ -94,33 +131,259 @@ class PhotosStorageAndRoutesTest {
     }
 
     @Test
-    fun `GET photos endpoints serve saved photo and fallback to default`() = testApplication {
-        val savedRef = storage.save(samplePngBytes)
-        val expectedDefault = storage.loadDefault().bytes
-
+    fun defaultPhotoRemainsPublic() = testApplication {
         application {
             module(photosStorage = storage)
         }
 
-        val defaultResponse = client.get("/photos/default")
-        assertEquals(HttpStatusCode.OK, defaultResponse.status)
-        assertEquals(ContentType.Image.JPEG, defaultResponse.contentType())
-        assertContentEquals(expectedDefault, defaultResponse.readRawBytes())
+        val response = client.get("/photos/default")
 
-        val existingResponse = client.get("/photos/$savedRef")
-        assertEquals(HttpStatusCode.OK, existingResponse.status)
-        assertEquals(ContentType.Image.PNG, existingResponse.contentType())
-        assertContentEquals(samplePngBytes, existingResponse.readRawBytes())
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Image.JPEG, response.contentType())
+        assertContentEquals(
+            storage.loadDefault().bytes,
+            response.readRawBytes(),
+        )
+    }
 
-        val missingResponse = client.get("/photos/inexistente.jpeg")
-        assertEquals(HttpStatusCode.OK, missingResponse.status)
-        assertEquals(ContentType.Image.JPEG, missingResponse.contentType())
-        assertContentEquals(expectedDefault, missingResponse.readRawBytes())
+    @Test
+    fun anonymousUserCanAccessVisiblePhoto() = testApplication {
+        val ref = storage.save(samplePngBytes)
 
-        val traversalResponse = client.get("/photos/..%2Fsegredo.jpeg")
-        assertEquals(HttpStatusCode.OK, traversalResponse.status)
-        assertEquals(ContentType.Image.JPEG, traversalResponse.contentType())
-        assertContentEquals(expectedDefault, traversalResponse.readRawBytes())
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { reference, userId ->
+                    reference == ref && userId == null
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Image.PNG, response.contentType())
+        assertContentEquals(samplePngBytes, response.readRawBytes())
+    }
+
+    @Test
+    fun anonymousUserCannotAccessPrivatePhoto() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    false
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun authorizedUserCanAccessPrivatePhoto() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { reference, userId ->
+                    reference == ref && userId == 1
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref") {
+            bearerAuth(jwtService.generateToken(1))
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertContentEquals(samplePngBytes, response.readRawBytes())
+    }
+
+    @Test
+    fun unauthorizedUserCannotAccessPrivatePhoto() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { reference, userId ->
+                    reference == ref && userId == 1
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref") {
+            bearerAuth(jwtService.generateToken(2))
+        }
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun blockedUserCannotAccessPhoto() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    error("Visibility must not be checked for blocked accounts.")
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref") {
+            bearerAuth(jwtService.generateToken(3))
+        }
+
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun invalidTokenIsRejected() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    error("Visibility must not be checked for invalid tokens.")
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref") {
+            bearerAuth("invalid-token")
+        }
+
+        assertEquals(HttpStatusCode.Unauthorized, response.status)
+    }
+
+    @Test
+    fun missingPhotoReturnsNotFound() = testApplication {
+        val ref = storage.save(samplePngBytes)
+        storage.delete(ref)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    true
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun invalidReferenceReturnsNotFound() = testApplication {
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    error("Invalid references must not reach the visibility lookup.")
+                },
+            )
+        }
+
+        val response = client.get("/photos/invalid-reference.jpeg")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun unavailableVisibilityPreventsPhotoAccess() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+            )
+        }
+
+        val response = client.get("/photos/$ref")
+
+        assertEquals(
+            HttpStatusCode.ServiceUnavailable,
+            response.status,
+        )
+    }
+
+    @Test
+    fun protectedPhotoCannotBeCached() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    true
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref") {
+            bearerAuth(jwtService.generateToken(1))
+        }
+
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        val cacheControl = response.headers[HttpHeaders.CacheControl].orEmpty()
+
+        assertTrue(cacheControl.contains("private"))
+        assertTrue(cacheControl.contains("no-store"))
+    }
+
+    @Test
+    fun visibilityLookupFailurePreventsPhotoAccess() = testApplication {
+        val ref = storage.save(samplePngBytes)
+
+        application {
+            module(
+                photosStorage = storage,
+                jwtService = jwtService,
+                accountsRepository = accountsRepository,
+                photoVisibilityLookup = PhotoVisibilityLookup { _, _ ->
+                    throw IllegalStateException("Database unavailable")
+                },
+            )
+        }
+
+        val response = client.get("/photos/$ref")
+
+        assertEquals(
+            HttpStatusCode.InternalServerError,
+            response.status,
+        )
     }
 
     private companion object {
