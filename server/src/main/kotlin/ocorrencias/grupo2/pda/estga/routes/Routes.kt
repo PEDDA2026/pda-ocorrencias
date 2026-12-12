@@ -11,20 +11,26 @@ import ocorrencias.grupo2.pda.estga.sayHello
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.ping
+import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 
+/**
+ * Centralized registration of all application routes.
+ */
 fun Application.configureRoutes(
     bd: BaseDados? = null,
     versaoEsquema: Int = 0,
     authService: AuthService? = null,
+    tiles: OrigemTiles? = null,
+    freguesias: LocalizadorFreguesias? = null,
+    photosStorage: PhotosStorage = PhotosStorage(),
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
     }
 
     routing {
-
-        // Public routes
-
+        // Public application endpoints
         get("/") {
             call.respondText(sayHello("Ktor"))
         }
@@ -36,11 +42,17 @@ fun Application.configureRoutes(
                 HttpStatusCode.OK,
                 SaudeResposta(
                     estado = "ok",
-                    versaoEsquema = versaoEsquema
-                )
+                    versaoEsquema = versaoEsquema,
+                ),
             )
         }
 
+        // Routes that do not depend on the database
+        tilesRoutes(tiles)
+        geoRoutes(freguesias)
+        photosRoutes(photosStorage)
+
+        // Database-dependent routes
         if (bd != null && authService != null) {
             authRoutes(
                 bd = bd,
