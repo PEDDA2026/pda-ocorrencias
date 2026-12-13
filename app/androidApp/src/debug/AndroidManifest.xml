@@ -2,6 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Permite HTTP sem cifra apenas em builds de debug (emulador e IP local da rede). -->
-    <application android:networkSecurityConfig="@xml/debug_network_security" />
+    <application android:networkSecurityConfig="@xml/rede_debug" />
 
 </manifest>

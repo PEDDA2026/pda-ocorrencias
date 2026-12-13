@@ -7,29 +7,24 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// URL do servidor lido por ordem de prioridade e gerado como constante em ServerConfig.kt:
-//   1. -Ppda.servidor=<url> (ex.: build de release / APK)
-//   2. .env da raiz (PDA_SERVIDOR_URL_ANDROID / PDA_SERVIDOR_URL_DESKTOP)
-//   3. valores por omissão
-val serverUrlOverride = providers.gradleProperty("pda.servidor").orElse("")
-val serverConfigEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orElse("")
+// The Android app supplies its URL through BuildConfig. Generate the Desktop fallback from .env.
+val desktopServerUrl = providers.fileContents(rootProject.layout.projectDirectory.file(".env"))
+    .asText.orElse("").map { env ->
+        env.lineSequence()
+            .filter { '=' in it && it.substringBefore('=').trim() == "PDA_SERVIDOR_URL_DESKTOP" }
+            .map { it.substringAfter('=').trim().removeSurrounding("\"") }
+            .lastOrNull()?.takeIf(String::isNotEmpty) ?: "http://localhost:8080"
+    }
 val generateServerConfig = tasks.register("generateServerConfig") {
-    val override = serverUrlOverride
-    val envText = serverConfigEnv
+    val serverUrl = desktopServerUrl
     val outDir = layout.buildDirectory.dir("generated/serverConfig/kotlin")
-    inputs.property("serverOverride", override)
-    inputs.property("env", envText)
+    inputs.property("desktopUrl", serverUrl)
     outputs.dir(outDir)
     doLast {
-        val cliUrl = override.get().trim()
-        val vars = envText.get().lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
-            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
-        fun url(key: String, default: String) =
-            (cliUrl.ifEmpty { vars[key]?.takeIf { it.isNotEmpty() } ?: default })
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
+        val desktopUrlLiteral = serverUrl.get()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("$", "\\$")
         val file = outDir.get().file("ocorrencias/grupo2/pda/estga/ServerConfig.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
@@ -38,8 +33,7 @@ val generateServerConfig = tasks.register("generateServerConfig") {
             |package ocorrencias.grupo2.pda.estga
             |
             |internal object ServerConfig {
-            |    const val ANDROID_URL = "${url("PDA_SERVIDOR_URL_ANDROID", "http://127.0.0.1:8080")}"
-            |    const val DESKTOP_URL = "${url("PDA_SERVIDOR_URL_DESKTOP", "http://localhost:8080")}"
+            |    const val DESKTOP_URL = "$desktopUrlLiteral"
             |}
             |""".trimMargin()
         )
@@ -52,10 +46,10 @@ tasks.matching { it.name == "prepareKotlinIdeaImport" }.configureEach {
 }
 
 kotlin {
-    sourceSets.commonMain {
+    jvm()
+    sourceSets.named("jvmMain") {
         kotlin.srcDir(generateServerConfig)
     }
-    jvm()
     android {
        namespace = "ocorrencias.grupo2.pda.estga.app.shared"
        compileSdk = libs.versions.android.compileSdk.get().toInt()

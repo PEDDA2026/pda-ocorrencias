@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        configureAndroidServerBaseUrl(BuildConfig.SERVIDOR_URL)
 
         setContent {
             val navController = rememberNavController()
