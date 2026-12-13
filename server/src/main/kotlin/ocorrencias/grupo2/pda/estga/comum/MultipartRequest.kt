@@ -54,8 +54,8 @@ suspend fun <T> ApplicationCall.receiveMultipartRequest(
     val photos = sortedMapOf<Int, ByteArray>()
 
     val multipart = receiveMultipart(
-        formFieldLimit = MAX_PHOTO_BYTES.toLong() + 1,
-    )
+    formFieldLimit = MAX_MULTIPART_REQUEST_BYTES,
+)
 
     multipart.forEachPart { part ->
         try {

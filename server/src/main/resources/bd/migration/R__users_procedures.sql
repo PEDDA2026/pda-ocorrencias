@@ -88,3 +88,20 @@ AS $$
     FROM users u
     WHERE lower(u.email) = lower(btrim(p_email));
 $$;
+
+-- Checks whether an account is active and allowed to access the application.
+CREATE OR REPLACE FUNCTION fn_conta_ativa(p_user_id integer)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM users u
+        LEFT JOIN entity e ON e.id = u.entity_id
+        WHERE u.id = p_user_id
+          AND NOT u.is_blocked
+          AND NOT u.is_deleted
+          AND NOT COALESCE(e.is_blocked, false)
+    );
+$$;
