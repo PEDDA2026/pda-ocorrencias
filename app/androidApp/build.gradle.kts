@@ -36,6 +36,8 @@ kotlin {
 
 dependencies {
     implementation(project(":app:shared"))
+    implementation(libs.kotlinx.coroutinesCore)
+    implementation(libs.kotlinx.serializationJson)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.material3)
