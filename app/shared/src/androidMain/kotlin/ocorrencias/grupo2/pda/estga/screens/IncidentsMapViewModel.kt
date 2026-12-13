@@ -19,6 +19,7 @@ import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.incidents.StateRepository
+import ocorrencias.grupo2.pda.estga.incidents.UserLocation
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -40,6 +41,7 @@ data class IncidentsMapState(
     val centerTileY: Int = 0,
     val tiles: Map<Pair<Int, Int>, ImageBitmap> = emptyMap(),
     val tileLoadError: String? = null,
+    val userLocation: UserLocation? = null,
     val selectedTab: MainNavTab = MainNavTab.OCORRENCIAS,
     val isLoading: Boolean = false,
 )
@@ -150,6 +152,11 @@ class IncidentsMapViewModel(
         val newLat = (uiState.value.currentLat + deltaLat).coerceIn(-90.0, 90.0)
         val newLon = (uiState.value.currentLon + deltaLon).coerceIn(-180.0, 180.0)
         _uiState.update { it.copy(currentLat = newLat, currentLon = newLon) }
+        loadTilesGrid()
+    }
+
+    fun updateUserLocation(location: UserLocation) {
+        _uiState.update { it.copy(userLocation = location, currentLat = location.latitude, currentLon = location.longitude) }
         loadTilesGrid()
     }
 

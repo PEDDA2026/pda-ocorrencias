@@ -17,6 +17,7 @@ import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
+import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
@@ -55,13 +56,19 @@ class MainActivity : ComponentActivity() {
                             IncidentsFeedScreen(
                                 onMapClick = { navController.navigate("incidentsMap") },
                                 onIncidentClick = { /* navegar para o Detalhe da Ocorrência */ },
-                                onReportClick = { /* navegar para Reportar Ocorrência */ },
+                                onReportClick = { navController.navigate("reportIncident") },
                             )
                         }
                         composable("incidentsMap") {
                             IncidentsMapScreen(
                                 onListClick = { navController.popBackStack() },
-                                onReportClick = { /* navegar para Reportar Ocorrência */ },
+                                onReportClick = { navController.navigate("reportIncident") },
+                            )
+                        }
+                        composable("reportIncident") {
+                            ReportIncidentScreen(
+                                onBackClick = { navController.popBackStack() },
+                                onReportSubmitted = { navController.popBackStack() },
                             )
                         }
                     }

@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,7 @@ import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.FilterChipButton
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
+import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
@@ -267,7 +270,36 @@ fun IncidentsMapScreen(
                             }
                         }
 
-                        // Botões de Zoom In (+) e Zoom Out (-) no canto superior direito
+                        // Marcador georreferenciado da localização atual do dispositivo no mapa
+                        val userLoc = uiState.userLocation
+                        if (userLoc != null) {
+                            val userLatRad = userLoc.latitude * PI / 180.0
+                            val userWorldX = (userLoc.longitude + 180.0) / 360.0 * W
+                            val userWorldY = (1.0 - ln(tan(userLatRad) + 1.0 / cos(userLatRad)) / PI) / 2.0 * W
+
+                            val markerScreenX = (userWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
+                            val markerScreenY = (userWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .graphicsLayer(
+                                        translationX = markerScreenX.toFloat() - 16f,
+                                        translationY = markerScreenY.toFloat() - 16f
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = cor_primaria,
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier.size(20.dp),
+                                    border = BorderStroke(2.dp, Color.White),
+                                ) {}
+                            }
+                        }
+
+                        // Botões de Zoom In (+), Zoom Out (-) e Foco GPS no canto superior direito
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -303,8 +335,29 @@ fun IncidentsMapScreen(
                                     Text(
                                         text = "–",
                                         fontSize = 22.sp,
-                                       fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Bold,
                                         color = cor_preto,
+                                    )
+                                }
+                            }
+
+                            val context = LocalContext.current
+                            Surface(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clickable {
+                                        LocationTracker(context).getLastKnownLocation { loc ->
+                                            viewModel.updateUserLocation(loc)
+                                        }
+                                    },
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.White,
+                                shadowElevation = 2.dp,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "📍",
+                                        fontSize = 16.sp,
                                     )
                                 }
                             }

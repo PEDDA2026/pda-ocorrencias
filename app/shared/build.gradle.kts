@@ -72,6 +72,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.ktor.clientOkhttp)
+            implementation(libs.androidx.activity.compose)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.clientOkhttp)
