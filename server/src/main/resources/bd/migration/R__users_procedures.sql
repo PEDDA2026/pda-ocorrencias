@@ -34,20 +34,20 @@ BEGIN
             USING ERRCODE = 'PD400';
     END IF;
 
-    -- Verificar duplicado (case-insensitive)
+    -- Check for duplicate email addresses.
     IF EXISTS (
         SELECT 1
-          FROM users u
-         WHERE lower(u.email) = v_email
+        FROM users u
+        WHERE lower(u.email) = v_email
     ) THEN
         RAISE EXCEPTION 'Já existe uma conta registada com este email.'
             USING ERRCODE = 'PD409';
     END IF;
 
-    -- Obter o role CIDADAO (auto-registo cria sempre cidadão sem entity_id)
+    -- Public registration always creates a citizen.
     SELECT r.id INTO v_role_id
-      FROM roles r
-     WHERE r.role = 'CIDADAO';
+    FROM roles r
+    WHERE r.role = 'CIDADAO';
 
     IF v_role_id IS NULL THEN
         RAISE EXCEPTION 'Role CIDADAO não configurado na base de dados.'
@@ -60,9 +60,48 @@ BEGIN
     RETURNING users.id, users.name, users.email, 'CIDADAO'::varchar(30);
 
 EXCEPTION
-    -- Proteção contra race condition se dois pedidos chegarem ao mesmo tempo
     WHEN unique_violation THEN
         RAISE EXCEPTION 'Já existe uma conta registada com este email.'
             USING ERRCODE = 'PD409';
 END;
+$$;
+
+
+-- Retrieves the account credentials required for authentication.
+CREATE OR REPLACE FUNCTION fn_login_account(
+    p_email varchar(254)
+)
+RETURNS TABLE (
+    id            integer,
+    name          varchar(100),
+    email         varchar(254),
+    password_hash text
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.password
+    FROM users u
+    WHERE lower(u.email) = lower(btrim(p_email));
+$$;
+
+-- Checks whether an account is active and allowed to access the application.
+CREATE OR REPLACE FUNCTION fn_conta_ativa(p_user_id integer)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM users u
+        LEFT JOIN entity e ON e.id = u.entity_id
+        WHERE u.id = p_user_id
+          AND NOT u.is_blocked
+          AND NOT u.is_deleted
+          AND NOT COALESCE(e.is_blocked, false)
+    );
 $$;

@@ -1,0 +1,465 @@
+package ocorrencias.grupo2.pda.estga.comum
+
+import io.ktor.client.request.forms.*
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.*
+import io.ktor.http.content.PartData
+import io.ktor.server.response.respond
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import ocorrencias.grupo2.pda.estga.module
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.*
+
+class MultipartRequestTest {
+
+    @Serializable
+    data class TestRequest(
+        val title: String,
+        val description: String,
+    )
+
+    @Serializable
+    data class TestResponse(
+        val title: String,
+        val description: String,
+        val photoCount: Int,
+        val photoSizes: List<Int>,
+    )
+
+    private lateinit var tempDir: Path
+    private lateinit var storage: PhotosStorage
+
+    @BeforeTest
+    fun setUp() {
+        tempDir = Files.createTempDirectory("pda-multipart-test")
+        storage = PhotosStorage(photosDir = tempDir)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        tempDir.toFile().deleteRecursively()
+    }
+
+    private companion object {
+        const val ENDPOINT = "/test/multipart"
+        const val MAX_PHOTO_BYTES = 5 * 1024 * 1024
+        const val MAX_JSON_BYTES = 64 * 1024
+
+        val validJson = """
+            {
+                "title": "Test incident",
+                "description": "Test description"
+            }
+        """.trimIndent()
+    }
+
+    private fun jpegBytes(size: Int = 16): ByteArray =
+        ByteArray(size).apply {
+            this[0] = 0xFF.toByte()
+            this[1] = 0xD8.toByte()
+            this[2] = 0xFF.toByte()
+        }
+
+    private fun FormBuilder.appendPhoto(
+        name: String,
+        bytes: ByteArray,
+    ) {
+        append(
+            name,
+            bytes,
+            Headers.build {
+                append(HttpHeaders.ContentType, "image/jpeg")
+                append(
+                    HttpHeaders.ContentDisposition,
+                    "filename=\"test.jpeg\"",
+                )
+            },
+        )
+    }
+
+    private fun multipartTest(
+        block: suspend ApplicationTestBuilder.() -> Unit,
+    ) = testApplication {
+        application {
+            module(photosStorage = storage)
+
+            routing {
+                post(ENDPOINT) {
+                    val request =
+                        call.receiveMultipartRequest<TestRequest>(
+                            photosStorage = storage,
+                        )
+
+                    call.respond(
+                        HttpStatusCode.OK,
+                        TestResponse(
+                            title = request.data.title,
+                            description = request.data.description,
+                            photoCount = request.photos.size,
+                            photoSizes = request.photos.map { it.size },
+                        ),
+                    )
+                }
+            }
+        }
+
+        block()
+    }
+
+    private suspend fun ApplicationTestBuilder.sendMultipart(
+        parts: List<PartData>,
+    ): HttpResponse =
+        client.post(ENDPOINT) {
+            setBody(MultiPartFormDataContent(parts))
+        }
+
+    private suspend fun decodeResponse(
+        response: HttpResponse,
+    ): TestResponse {
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        return Json.decodeFromString<TestResponse>(
+            response.bodyAsText(),
+        )
+    }
+
+    // --------------------------------------------------
+    // Valid requests
+    // --------------------------------------------------
+
+    @Test
+    fun validJsonWithoutPhotos() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals("Test incident", result.title)
+        assertEquals("Test description", result.description)
+        assertEquals(0, result.photoCount)
+        assertTrue(result.photoSizes.isEmpty())
+    }
+
+    @Test
+    fun validJsonWithOnePhoto() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto("foto0", jpegBytes())
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals(1, result.photoCount)
+        assertEquals(listOf(16), result.photoSizes)
+    }
+
+    @Test
+    fun validJsonWithSixPhotos() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+
+                repeat(6) { index ->
+                    appendPhoto("foto$index", jpegBytes())
+                }
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals(6, result.photoCount)
+    }
+
+    @Test
+    fun sixMaximumSizedPhotosAreAccepted() = multipartTest {
+        val photoSize = 5 * 1024 * 1024
+
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+
+                repeat(6) { index ->
+                    appendPhoto("foto$index", jpegBytes(photoSize))
+                }
+            },
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        val result = decodeResponse(response)
+
+        assertEquals(6, result.photoCount)
+        assertEquals(List(6) { photoSize }, result.photoSizes)
+        assertEquals(30 * 1024 * 1024, result.photoSizes.sum())
+    }
+
+    @Test
+    fun photoLargerThanJsonLimitIsAccepted() = multipartTest {
+        val photoSize = 128 * 1024
+
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto("foto0", jpegBytes(photoSize))
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals(listOf(photoSize), result.photoSizes)
+    }
+
+    @Test
+    fun photoExactlyAtMaximumSizeIsAccepted() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto(
+                    "foto0",
+                    jpegBytes(MAX_PHOTO_BYTES),
+                )
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals(
+            listOf(MAX_PHOTO_BYTES),
+            result.photoSizes,
+        )
+    }
+
+    @Test
+    fun photosAreReturnedInNumericalOrder() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                appendPhoto("foto2", jpegBytes(30))
+                appendPhoto("foto0", jpegBytes(10))
+                append("dados", validJson)
+                appendPhoto("foto1", jpegBytes(20))
+            },
+        )
+
+        val result = decodeResponse(response)
+
+        assertEquals(
+            listOf(10, 20, 30),
+            result.photoSizes,
+        )
+    }
+
+    // --------------------------------------------------
+    // Invalid JSON and form fields
+    // --------------------------------------------------
+
+    @Test
+    fun missingJsonFieldIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                appendPhoto("foto0", jpegBytes())
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun duplicateJsonFieldIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                append("dados", validJson)
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun malformedJsonIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", "{invalid-json")
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun incompatibleJsonIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", """{"title":123}""")
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun unexpectedFormFieldIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                append("unexpected", "value")
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun oversizedJsonIsRejected() = multipartTest {
+        val oversizedJson = Json.encodeToString(
+            TestRequest(
+                title = "Test",
+                description = "a".repeat(MAX_JSON_BYTES),
+            ),
+        )
+
+        val response = sendMultipart(
+            formData {
+                append("dados", oversizedJson)
+            },
+        )
+
+        assertEquals(
+            HttpStatusCode.PayloadTooLarge,
+            response.status,
+        )
+    }
+
+    // --------------------------------------------------
+    // Invalid photographs
+    // --------------------------------------------------
+
+    @Test
+    fun duplicatePhotoFieldIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto("foto0", jpegBytes())
+                appendPhoto("foto0", jpegBytes())
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun seventhPhotoIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+
+                repeat(7) { index ->
+                    appendPhoto("foto$index", jpegBytes())
+                }
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun unsupportedImageFormatIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+
+                appendPhoto(
+                    "foto0",
+                    "not-an-image".encodeToByteArray(),
+                )
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun emptyPhotoIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto("foto0", byteArrayOf())
+            },
+        )
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun oversizedPhotoIsRejected() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+
+                appendPhoto(
+                    "foto0",
+                    jpegBytes(MAX_PHOTO_BYTES + 1),
+                )
+            },
+        )
+
+        assertEquals(
+            HttpStatusCode.PayloadTooLarge,
+            response.status,
+        )
+    }
+
+    // --------------------------------------------------
+    // HTTP and storage behaviour
+    // --------------------------------------------------
+
+    @Test
+    fun incorrectContentTypeIsRejected() = multipartTest {
+        val response = client.post(ENDPOINT) {
+            header(
+                HttpHeaders.ContentType,
+                ContentType.Application.Json.toString(),
+            )
+
+            setBody(validJson)
+        }
+
+        assertEquals(
+            HttpStatusCode.UnsupportedMediaType,
+            response.status,
+        )
+    }
+
+    @Test
+    fun parsingDoesNotCreateFiles() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", validJson)
+                appendPhoto("foto0", jpegBytes())
+                appendPhoto("foto1", jpegBytes())
+            },
+        )
+
+        assertEquals(HttpStatusCode.OK, response.status)
+
+        Files.list(tempDir).use { files ->
+            assertEquals(0L, files.count())
+        }
+    }
+}

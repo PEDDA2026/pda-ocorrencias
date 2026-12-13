@@ -10,11 +10,25 @@ data class RegisterRequest(
 )
 
 @Serializable
+data class LoginRequest(
+    val email: String,
+    val password: String,
+)
+
+@Serializable
 data class AuthUserResponse(
     val id: Int,
     val name: String,
     val email: String,
     val role: String,
+)
+
+@Serializable
+data class LoginResponse(
+    val token: String,
+    val tokenType: String = "Bearer",
+    val expiresIn: Long,
+    val user: AuthUserResponse,
 )
 
 /**
@@ -24,4 +38,5 @@ data class AuthUserResponse(
 data class ApiErrorResponse(
     val codigo: Int,
     val mensagem: String,
+    val codigoErro: String? = null,
 )

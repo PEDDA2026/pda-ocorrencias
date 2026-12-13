@@ -1,0 +1,72 @@
+package ocorrencias.grupo2.pda.estga.routes
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import ocorrencias.grupo2.pda.estga.SaudeResposta
+import ocorrencias.grupo2.pda.estga.sayHello
+import ocorrencias.grupo2.pda.estga.auth.AuthService
+import ocorrencias.grupo2.pda.estga.bd.BaseDados
+import ocorrencias.grupo2.pda.estga.bd.ping
+import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+
+/**
+ * Centralized registration of all application routes.
+ */
+fun Application.configureRoutes(
+    bd: BaseDados? = null,
+    versaoEsquema: Int = 0,
+    authService: AuthService? = null,
+    tiles: OrigemTiles? = null,
+    freguesias: LocalizadorFreguesias? = null,
+    photosStorage: PhotosStorage = PhotosStorage(),
+    photoVisibilityLookup: PhotoVisibilityLookup? = null,
+    authenticationEnabled: Boolean = false,
+) {
+    require(bd == null || authService != null) {
+        "Authentication service is required when database routes are enabled."
+    }
+
+    routing {
+        // Public application endpoints
+        get("/") {
+            call.respondText(sayHello("Ktor"))
+        }
+
+        get("/saude") {
+            bd?.ping()
+
+            call.respond(
+                HttpStatusCode.OK,
+                SaudeResposta(
+                    estado = "ok",
+                    versaoEsquema = versaoEsquema,
+                ),
+            )
+        }
+
+        // Routes that do not depend on the database
+        tilesRoutes(tiles)
+        geoRoutes(freguesias)
+        photosRoutes(
+            photosStorage = photosStorage,
+            photoVisibilityLookup = photoVisibilityLookup,
+            authenticationEnabled = authenticationEnabled,
+        )
+
+        // Database-dependent routes
+        if (bd != null && authService != null) {
+            authRoutes(
+                bd = bd,
+                authService = authService,
+            )
+
+            statesRoutes(bd)
+        }
+    }
+}
