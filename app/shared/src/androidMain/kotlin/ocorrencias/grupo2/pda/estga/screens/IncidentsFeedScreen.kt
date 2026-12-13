@@ -39,6 +39,7 @@ import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.incidents.FeedFilterType
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -52,6 +53,7 @@ fun IncidentsFeedScreen(
     onMapClick: () -> Unit = {},
     onIncidentClick: (IncidentFeedItem) -> Unit = {},
     onReportClick: () -> Unit = {},
+    onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -64,7 +66,10 @@ fun IncidentsFeedScreen(
             bottomBar = {
                 AppBottomBar(
                     selectedTab = uiState.selectedTab,
-                    onTabSelected = { viewModel.onTabSelected(it) },
+                    onTabSelected = { tab ->
+                        viewModel.onTabSelected(tab)
+                        onTabSelected(tab)
+                    },
                 )
             },
             floatingActionButton = {

@@ -13,10 +13,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
+import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
+import ocorrencias.grupo2.pda.estga.screens.AsMinhasScreen
+import ocorrencias.grupo2.pda.estga.screens.ConfiguredAreasScreen
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
+import ocorrencias.grupo2.pda.estga.screens.PerfilScreen
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
@@ -27,6 +33,27 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val navController = rememberNavController()
+            val handleTabSelected: (MainNavTab) -> Unit = { tab ->
+                when (tab) {
+                    MainNavTab.OCORRENCIAS -> navController.navigate("incidentsFeed") {
+                        popUpTo("incidentsFeed") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                    MainNavTab.AS_MINHAS -> navController.navigate("asMinhas") {
+                        popUpTo("asMinhas") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                    MainNavTab.ALERTAS -> navController.navigate("alerts") {
+                        popUpTo("alerts") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                    MainNavTab.PERFIL -> navController.navigate("perfil") {
+                        popUpTo("perfil") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+
             AppTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     NavHost(navController = navController, startDestination = "login") {
@@ -57,18 +84,50 @@ class MainActivity : ComponentActivity() {
                                 onMapClick = { navController.navigate("incidentsMap") },
                                 onIncidentClick = { /* navegar para o Detalhe da Ocorrência */ },
                                 onReportClick = { navController.navigate("reportIncident") },
+                                onTabSelected = handleTabSelected,
                             )
                         }
                         composable("incidentsMap") {
                             IncidentsMapScreen(
                                 onListClick = { navController.popBackStack() },
                                 onReportClick = { navController.navigate("reportIncident") },
+                                onTabSelected = handleTabSelected,
                             )
                         }
                         composable("reportIncident") {
                             ReportIncidentScreen(
                                 onBackClick = { navController.popBackStack() },
                                 onReportSubmitted = { navController.popBackStack() },
+                            )
+                        }
+                        composable("alerts") {
+                            AlertsScreen(
+                                onSettingsClick = { navController.navigate("configuredAreas") },
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("configuredAreas") {
+                            ConfiguredAreasScreen(
+                                onBackClick = { navController.popBackStack() },
+                                onAddAreaClick = { navController.navigate("addArea") },
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("addArea") {
+                            AddAreaScreen(
+                                onBackClick = { navController.popBackStack() },
+                                onAreaSaved = { navController.popBackStack() },
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("asMinhas") {
+                            AsMinhasScreen(
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("perfil") {
+                            PerfilScreen(
+                                onTabSelected = handleTabSelected,
                             )
                         }
                     }

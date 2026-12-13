@@ -49,6 +49,7 @@ import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.FilterChipButton
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
+import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
@@ -65,6 +66,7 @@ fun IncidentsMapScreen(
     viewModel: IncidentsMapViewModel = viewModel { IncidentsMapViewModel() },
     onListClick: () -> Unit = {},
     onReportClick: () -> Unit = {},
+    onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var radiusExpanded by remember { mutableStateOf(false) }
@@ -78,7 +80,10 @@ fun IncidentsMapScreen(
             bottomBar = {
                 AppBottomBar(
                     selectedTab = uiState.selectedTab,
-                    onTabSelected = { viewModel.onTabSelected(it) },
+                    onTabSelected = { tab ->
+                        viewModel.onTabSelected(tab)
+                        onTabSelected(tab)
+                    },
                 )
             },
             floatingActionButton = {
