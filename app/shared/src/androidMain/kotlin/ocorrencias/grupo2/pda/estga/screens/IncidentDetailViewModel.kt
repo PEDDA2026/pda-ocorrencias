@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 
 data class IncidentDetailState(
+    val incidentId: Int? = null,
     val title: String = "Titulo",
     val categoryName: String = "💧 Categoria",
     val stateLabel: String = "REPORTADA",
@@ -28,7 +29,11 @@ data class IncidentDetailState(
     ),
 )
 
-class IncidentDetailViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(IncidentDetailState())
+/**
+ * @param incidentId ocorrência a mostrar; `null` enquanto o feed não passa o id.
+ * Os dados ainda são de exemplo: falta carregá-los por este id quando existir a rota do detalhe.
+ */
+class IncidentDetailViewModel(incidentId: Int? = null) : ViewModel() {
+    private val _uiState = MutableStateFlow(IncidentDetailState(incidentId = incidentId))
     val uiState: StateFlow<IncidentDetailState> = _uiState.asStateFlow()
 }

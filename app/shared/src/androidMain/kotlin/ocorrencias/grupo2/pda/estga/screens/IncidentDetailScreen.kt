@@ -54,7 +54,8 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun IncidentDetailScreen(
-    viewModel: IncidentDetailViewModel = viewModel { IncidentDetailViewModel() },
+    incidentId: Int? = null,
+    viewModel: IncidentDetailViewModel = viewModel { IncidentDetailViewModel(incidentId) },
     onBackClick: () -> Unit = {},
     onViewOnMapClick: () -> Unit = {},
     onResponsesClick: () -> Unit = {},

@@ -1,6 +1,8 @@
 package ocorrencias.grupo2.pda.estga
 
+import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -8,12 +10,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.notifications.AndroidNotifier
+import ocorrencias.grupo2.pda.estga.notifications.rememberNotificationPermissionRequest
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
 import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
 import ocorrencias.grupo2.pda.estga.screens.AsMinhasScreen
@@ -31,12 +41,18 @@ import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
+    /** Ocorrência da notificação em que o utilizador tocou, até o ecrã ser aberto. */
+    private var incidentToOpen by mutableStateOf<Int?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Só no arranque: ao rodar o ecrã o intent é o mesmo e voltava a abrir a ocorrência
+        if (savedInstanceState == null) readNotificationIntent(intent)
 
         setContent {
             val navController = rememberNavController()
+            val requestNotificationPermission = rememberNotificationPermissionRequest()
             val handleTabSelected: (MainNavTab) -> Unit = { tab ->
                 when (tab) {
                     MainNavTab.OCORRENCIAS -> navController.navigate("incidentsFeed") {
@@ -101,7 +117,10 @@ class MainActivity : ComponentActivity() {
                         composable("reportIncident") {
                             ReportIncidentScreen(
                                 onBackClick = { navController.popBackStack() },
-                                onReportSubmitted = { navController.popBackStack() },
+                                onReportSubmitted = {
+                                    navController.popBackStack()
+                                    requestNotificationPermission()
+                                },
                             )
                         }
                         composable("alerts") {
@@ -121,7 +140,10 @@ class MainActivity : ComponentActivity() {
                         composable("addArea") {
                             AddAreaScreen(
                                 onBackClick = { navController.popBackStack() },
-                                onAreaSaved = { navController.popBackStack() },
+                                onAreaSaved = {
+                                    navController.popBackStack()
+                                    requestNotificationPermission()
+                                },
                                 onTabSelected = handleTabSelected,
                             )
                         }
@@ -132,8 +154,17 @@ class MainActivity : ComponentActivity() {
                                 onTabSelected = handleTabSelected,
                             )
                         }
-                        composable("incidentDetail") {
+                        composable(
+                            route = "incidentDetail?incidentId={incidentId}",
+                            arguments = listOf(
+                                navArgument("incidentId") {
+                                    type = NavType.IntType
+                                    defaultValue = NO_INCIDENT
+                                },
+                            ),
+                        ) { entry ->
                             IncidentDetailScreen(
+                                incidentId = entry.arguments?.getInt("incidentId")?.takeIf { it != NO_INCIDENT },
                                 onBackClick = { navController.popBackStack() },
                                 onViewOnMapClick = { navController.navigate("incidentsMap") },
                                 onResponsesClick = { navController.navigate("incidentResponse") },
@@ -175,9 +206,38 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+
+                    // Depois do NavHost, que é quem prepara a navegação
+                    LaunchedEffect(incidentToOpen) {
+                        incidentToOpen?.let { id ->
+                            navController.navigate("incidentDetail?incidentId=$id")
+                            incidentToOpen = null
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /** Tocar numa notificação com a app já aberta. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readNotificationIntent(intent)
+    }
+
+    private fun readNotificationIntent(intent: Intent) {
+        // Reabrir a app pelos recentes repete o último intent, mas não é um toque na notificação
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+
+        val incidentId = intent.getIntExtra(AndroidNotifier.EXTRA_INCIDENT_ID, NO_INCIDENT)
+        if (incidentId == NO_INCIDENT) return
+
+        Log.d("MainActivity", "Abrir a ocorrência $incidentId a partir da notificação")
+        incidentToOpen = incidentId
+    }
+
+    private companion object {
+        const val NO_INCIDENT = -1
     }
 }
 
