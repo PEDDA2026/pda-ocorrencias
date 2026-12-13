@@ -5,6 +5,7 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -40,10 +41,9 @@ class ApiClient(
         }
         defaultRequest {
             url(baseUrl.trimEnd('/') + "/")
+            // Lido em cada pedido: depois do login, todos levam o token
+            sessionStore.read()?.let { bearerAuth(it.token) }
         }
-        // Quando o servidor tiver login (token), instalar aqui o plugin do Ktor:
-        //   install(Auth) { bearer { loadTokens { sessionStore.read()?.let { BearerTokens(it.token, null) } } } }
-        // (dependência io.ktor:ktor-client-auth).
     }
 
     /**

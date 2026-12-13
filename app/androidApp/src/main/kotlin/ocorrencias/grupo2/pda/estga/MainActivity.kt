@@ -16,13 +16,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.notifications.AndroidNotifier
+import ocorrencias.grupo2.pda.estga.notifications.DeviceRegistration
 import ocorrencias.grupo2.pda.estga.notifications.rememberNotificationPermissionRequest
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
 import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
@@ -44,11 +47,14 @@ class MainActivity : ComponentActivity() {
     /** Ocorrência da notificação em que o utilizador tocou, até o ecrã ser aberto. */
     private var incidentToOpen by mutableStateOf<Int?>(null)
 
+    private val deviceRegistration = DeviceRegistration()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Só no arranque: ao rodar o ecrã o intent é o mesmo e voltava a abrir a ocorrência
         if (savedInstanceState == null) readNotificationIntent(intent)
+        lifecycleScope.launch { deviceRegistration.observeSession() }
 
         setContent {
             val navController = rememberNavController()
@@ -179,6 +185,7 @@ class MainActivity : ComponentActivity() {
                             PerfilScreen(
                                 onChangePasswordClick = { navController.navigate("changePassword") },
                                 onLogoutClick = {
+                                    lifecycleScope.launch { deviceRegistration.signOut() }
                                     navController.navigate("login") {
                                         popUpTo(0) { inclusive = true }
                                     }

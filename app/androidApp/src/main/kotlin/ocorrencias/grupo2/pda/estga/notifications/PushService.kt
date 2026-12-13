@@ -4,6 +4,7 @@ import android.content.pm.ApplicationInfo
 import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.runBlocking
 
 /** Recebe as mensagens do Firebase Cloud Messaging, com a app aberta ou fechada. */
 class PushService : FirebaseMessagingService() {
@@ -19,9 +20,10 @@ class PushService : FirebaseMessagingService() {
     }
 
     // Identifica esta instalação da app; é para este id que o servidor envia os pushes.
-    // TODO(PEDDA-54, parte 3): enviá-lo ao servidor quando houver sessão
     override fun onRegistered(installationId: String) {
         if (isDebuggable) Log.d(TAG, "FID: $installationId")
+        // O Firebase chama isto fora da thread principal e espera que acabe
+        runBlocking { DeviceRegistration().register() }
     }
 
     private val isDebuggable: Boolean
