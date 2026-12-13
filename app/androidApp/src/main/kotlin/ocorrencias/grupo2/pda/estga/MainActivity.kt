@@ -21,6 +21,8 @@ import ocorrencias.grupo2.pda.estga.screens.ChangePasswordScreen
 import ocorrencias.grupo2.pda.estga.screens.ConfiguredAreasScreen
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.DeleteAccountScreen
+import ocorrencias.grupo2.pda.estga.screens.IncidentDetailScreen
+import ocorrencias.grupo2.pda.estga.screens.IncidentResponseScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
                         composable("incidentsFeed") {
                             IncidentsFeedScreen(
                                 onMapClick = { navController.navigate("incidentsMap") },
-                                onIncidentClick = { /* navegar para o Detalhe da Ocorrência */ },
+                                onIncidentClick = { navController.navigate("incidentDetail") },
                                 onReportClick = { navController.navigate("reportIncident") },
                                 onTabSelected = handleTabSelected,
                             )
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
                         composable("alerts") {
                             AlertsScreen(
                                 onSettingsClick = { navController.navigate("configuredAreas") },
+                                onAlertClick = { navController.navigate("incidentDetail") },
                                 onTabSelected = handleTabSelected,
                             )
                         }
@@ -124,7 +127,21 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("asMinhas") {
                             AsMinhasScreen(
+                                onIncidentClick = { navController.navigate("incidentDetail") },
+                                onReportClick = { navController.navigate("reportIncident") },
                                 onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("incidentDetail") {
+                            IncidentDetailScreen(
+                                onBackClick = { navController.popBackStack() },
+                                onViewOnMapClick = { navController.navigate("incidentsMap") },
+                                onResponsesClick = { navController.navigate("incidentResponse") },
+                            )
+                        }
+                        composable("incidentResponse") {
+                            IncidentResponseScreen(
+                                onBackClick = { navController.popBackStack() },
                             )
                         }
                         composable("perfil") {

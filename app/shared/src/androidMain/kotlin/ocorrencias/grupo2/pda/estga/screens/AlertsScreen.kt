@@ -44,6 +44,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 fun AlertsScreen(
     viewModel: AlertsViewModel = viewModel { AlertsViewModel() },
     onSettingsClick: () -> Unit = {},
+    onAlertClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -83,7 +84,7 @@ fun AlertsScreen(
                                 title = alert.title,
                                 timeAgo = alert.timeAgo,
                                 actionText = "Ver ocorrência >",
-                                onClick = {},
+                                onClick = onAlertClick,
                             )
                         }
                     }
@@ -105,7 +106,7 @@ fun AlertsScreen(
                                 timeAgo = alert.timeAgo,
                                 responseBy = alert.responseBy,
                                 actionText = "Ver resposta >",
-                                onClick = {},
+                                onClick = onAlertClick,
                             )
                         }
                     }
