@@ -93,7 +93,10 @@ function Require-Jdk17 {
         exit 1
     }
 
+    $prevErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $versionOutput = & java -version 2>&1
+    $ErrorActionPreference = $prevErrorAction
     $versionLine = ($versionOutput | Select-Object -First 1).ToString()
     if ($versionLine -match '"(\d+)(?:\.(\d+))?') {
         $major = [int]$Matches[1]
@@ -112,12 +115,6 @@ function Require-Jdk17 {
 }
 
 function Find-AndroidSdk {
-    foreach ($candidate in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)) {
-        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path $candidate)) {
-            return $candidate
-        }
-    }
-
     $localProps = Join-Path $ScriptDir 'local.properties'
     if (Test-Path $localProps) {
         foreach ($line in Get-Content -Path $localProps) {
@@ -127,6 +124,12 @@ function Find-AndroidSdk {
                     return $sdkPath
                 }
             }
+        }
+    }
+
+    foreach ($candidate in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path $candidate)) {
+            return $candidate
         }
     }
 
