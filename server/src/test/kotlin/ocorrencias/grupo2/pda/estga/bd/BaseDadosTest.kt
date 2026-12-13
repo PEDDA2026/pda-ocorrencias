@@ -10,6 +10,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.comum.ErroApi
 import ocorrencias.grupo2.pda.estga.module
+import ocorrencias.grupo2.pda.estga.auth.JwtService
+import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 import org.flywaydb.core.api.exception.FlywayValidateException
 import org.junit.Assume.assumeTrue
 import org.postgresql.util.PSQLException
@@ -287,7 +289,16 @@ class BaseDadosTest {
         try {
             testApplication {
                 application {
-                    module(versaoEsquema = 1, bd = bd)
+                    module(
+                        versaoEsquema = 1,
+                        bd = bd,
+                        jwtService = JwtService(
+                            secret = "test-secret-for-database-integration",
+                            issuer = "incidents-api",
+                            audience = "incidents-app"
+                        ),
+                        accountsRepository = AccountsRepository(bd)
+                    )
                     routing {
                         get("/teste-procedure-erro") {
                             bd.chamarProcedure("sp_teste_erro_http")
