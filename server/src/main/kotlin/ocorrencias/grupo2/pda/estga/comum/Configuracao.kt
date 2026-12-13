@@ -20,6 +20,11 @@ data class Configuracao(
      * Opcional: sem ele o servidor arranca na mesma e `GET /geo/freguesia` responde 503.
      */
     val freguesiasFicheiro: File? = null,
+    /**
+     * Chave da conta de serviço do Firebase (JSON), para enviar push (PEDDA-54). Secreta: nunca no git.
+     * Opcional: sem ela o servidor arranca na mesma e não envia notificações.
+     */
+    val firebaseChave: File? = null,
 ) {
     companion object {
         private const val PORTA_OMISSAO = 8080
@@ -61,7 +66,7 @@ data class Configuracao(
                 )
             }
 
-            val freguesiasFicheiro = ler("PDA_FREGUESIAS_FICHEIRO")?.let { caminho ->
+            fun lerFicheiro(nome: String): File? = ler(nome)?.let { caminho ->
                 File(caminho).let { if (it.isAbsolute) it else File(rootDir, caminho) }
             }
 
@@ -71,7 +76,8 @@ data class Configuracao(
                 jwtSegredo = jwtSegredo,
                 fotosDir = fotosDir,
                 tilesInternoUrl = tilesInternoUrl,
-                freguesiasFicheiro = freguesiasFicheiro,
+                freguesiasFicheiro = lerFicheiro("PDA_FREGUESIAS_FICHEIRO"),
+                firebaseChave = lerFicheiro("PDA_FIREBASE_CHAVE"),
             )
         }
     }

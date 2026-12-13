@@ -34,6 +34,8 @@ dependencies {
     implementation(libs.ktor.clientOkhttp)
     // Geometria para GET /geo/freguesia: ponto dentro de polígono (limites CAOP2025)
     implementation(libs.jts.core)
+    // Envio de notificações push (PEDDA-54)
+    implementation(libs.firebase.admin)
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.kotlin.testJunit)
 }

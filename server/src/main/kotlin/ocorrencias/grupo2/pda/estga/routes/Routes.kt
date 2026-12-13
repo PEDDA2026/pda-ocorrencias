@@ -13,6 +13,7 @@ import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 
 /**
@@ -27,6 +28,7 @@ fun Application.configureRoutes(
     photosStorage: PhotosStorage = PhotosStorage(),
     photoVisibilityLookup: PhotoVisibilityLookup? = null,
     authenticationEnabled: Boolean = false,
+    devices: DeviceRepository? = null,
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
@@ -67,6 +69,11 @@ fun Application.configureRoutes(
             )
 
             statesRoutes(bd)
+        }
+
+        // Push notification devices (authenticated)
+        if (devices != null) {
+            deviceRoutes(devices)
         }
     }
 }
