@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.googleServices)
 }
 
 kotlin {
@@ -19,6 +20,13 @@ dependencies {
     implementation(libs.compose.uiToolingPreview)
     implementation(libs.navigation.compose)
     debugImplementation(libs.compose.uiTooling)
+
+    // Notificações push (FCM)
+    implementation(libs.androidx.core.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+
+    testImplementation(libs.kotlin.testJunit)
 }
 
 android {
