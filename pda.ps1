@@ -93,7 +93,10 @@ function Require-Jdk17 {
         exit 1
     }
 
+    $prevErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $versionOutput = & java -version 2>&1
+    $ErrorActionPreference = $prevErrorAction
     $versionLine = ($versionOutput | Select-Object -First 1).ToString()
     if ($versionLine -match '"(\d+)(?:\.(\d+))?') {
         $major = [int]$Matches[1]
@@ -112,12 +115,6 @@ function Require-Jdk17 {
 }
 
 function Find-AndroidSdk {
-    foreach ($candidate in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)) {
-        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path $candidate)) {
-            return $candidate
-        }
-    }
-
     $localProps = Join-Path $ScriptDir 'local.properties'
     if (Test-Path $localProps) {
         foreach ($line in Get-Content -Path $localProps) {
@@ -127,6 +124,12 @@ function Find-AndroidSdk {
                     return $sdkPath
                 }
             }
+        }
+    }
+
+    foreach ($candidate in @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT)) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path $candidate)) {
+            return $candidate
         }
     }
 
@@ -280,7 +283,7 @@ $MapaMbtiles = Join-Path $MapaDir 'portugal.mbtiles'
 $MapaPbf = Join-Path $MapaDir 'portugal-latest.osm.pbf'
 # Fonte: OpenStreetMap de Portugal na Geofabrik (publica um .md5 ao lado de cada ficheiro)
 $MapaPbfUrl = 'https://download.geofabrik.de/europe/portugal/portugal-latest.osm.pbf'
-$MapaPlanetiler = 'ghcr.io/onthegomap/planetiler:latest'
+$MapaPlanetiler = 'ghcr.io/onthegomap/planetiler:0.10.2'
 $MapaMinMb = 200                  # o de Portugal tem ~400 MB; abaixo disto a geração ficou a meio
 $MapaTileTeste = '14/7797/6165'   # campus da UA (Aveiro)
 $MapaTileMinBytes = 8000          # um tile com ruas tem ~30 KB; um tile sem dados tem ~2 KB

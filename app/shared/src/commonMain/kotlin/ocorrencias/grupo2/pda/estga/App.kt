@@ -20,6 +20,7 @@ import org.jetbrains.compose.resources.painterResource
 import pdaocorrencias.app.shared.generated.resources.Res
 import pdaocorrencias.app.shared.generated.resources.compose_multiplatform
 
+/*
 @Composable
 @Preview
 fun App() {
@@ -48,4 +49,4 @@ fun App() {
             }
         }
     }
-}
+} */
