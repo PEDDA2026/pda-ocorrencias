@@ -17,8 +17,10 @@ import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
 import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
 import ocorrencias.grupo2.pda.estga.screens.AsMinhasScreen
+import ocorrencias.grupo2.pda.estga.screens.ChangePasswordScreen
 import ocorrencias.grupo2.pda.estga.screens.ConfiguredAreasScreen
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
+import ocorrencias.grupo2.pda.estga.screens.DeleteAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
@@ -127,6 +129,31 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("perfil") {
                             PerfilScreen(
+                                onChangePasswordClick = { navController.navigate("changePassword") },
+                                onLogoutClick = {
+                                    navController.navigate("login") {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                },
+                                onDeleteAccountClick = { navController.navigate("deleteAccount") },
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("changePassword") {
+                            ChangePasswordScreen(
+                                onBackClick = { navController.popBackStack() },
+                                onPasswordChanged = { navController.popBackStack() },
+                                onTabSelected = handleTabSelected,
+                            )
+                        }
+                        composable("deleteAccount") {
+                            DeleteAccountScreen(
+                                onCancelClick = { navController.popBackStack() },
+                                onAccountDeleted = {
+                                    navController.navigate("login") {
+                                        popUpTo(0) { inclusive = true }
+                                    }
+                                },
                                 onTabSelected = handleTabSelected,
                             )
                         }
