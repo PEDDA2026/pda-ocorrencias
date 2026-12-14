@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 
 data class IncidentDetailState(
+    val incidentId: Int? = null,
     val title: String = "Titulo",
     val categoryName: String = "💧 Categoria",
     val stateLabel: String = "REPORTADA",

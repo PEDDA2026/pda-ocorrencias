@@ -25,8 +25,13 @@ import ocorrencias.grupo2.pda.estga.comum.instalarErros
 import ocorrencias.grupo2.pda.estga.comum.configureRequestLimits
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.push.FirebasePushClient
+import ocorrencias.grupo2.pda.estga.push.PushQueue
+import ocorrencias.grupo2.pda.estga.push.PushSender
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
@@ -71,15 +76,42 @@ fun main(args: Array<String>) {
             return
         }
 
+        "push-teste" -> enviarPushTeste(args.drop(1))
+
         null -> iniciarServidor()
 
         else -> {
             System.err.println(
                 "Comando desconhecido: '$comando'. " +
-                        "Comandos suportados: hash-password, migrate"
+                        "Comandos suportados: hash-password, migrate, push-teste"
             )
             exitProcess(1)
         }
+    }
+}
+
+/**
+ * Envia um push de verdade aos telemóveis registados de uma conta, para testar o caminho todo:
+ * `./gradlew :server:run --args="push-teste <id da conta> <id da ocorrência> <texto>"`
+ */
+private fun enviarPushTeste(args: List<String>) {
+    val userId = args.getOrNull(0)?.toIntOrNull()
+    val incidentId = args.getOrNull(1)?.toIntOrNull()
+    val text = args.drop(2).joinToString(" ")
+
+    if (userId == null || incidentId == null || text.isBlank()) {
+        System.err.println("Uso: push-teste <id da conta> <id da ocorrência> <texto>")
+        exitProcess(1)
+    }
+
+    val config = Configuracao.lerDoAmbiente()
+    val client = FirebasePushClient.fromKeyFile(config.firebaseChave) ?: exitProcess(1)
+
+    BaseDados.ligar(config, maximoLigacoes = 2).use { bd ->
+        val sentCount = runBlocking {
+            PushSender(DatabaseDeviceRepository(bd), client).send(listOf(userId), incidentId, text)
+        }
+        println("Push aceite pelo Firebase para $sentCount telemóvel(eis) da conta $userId.")
     }
 }
 
@@ -119,12 +151,23 @@ private fun iniciarServidor() {
     // polígonos lidos uma vez para memória.
     val freguesias = carregarFreguesias(config)
 
+    // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
+    // As rotas que criam ocorrências ou mudam estados (PEDDA-23) recebem-na para publicar avisos.
+    val pushQueue = PushQueue(
+        PushSender(
+            devices = DatabaseDeviceRepository(bd),
+            client = FirebasePushClient.fromKeyFile(config.firebaseChave),
+        )
+    )
+
     embeddedServer(
         Netty,
         port = config.porta,
         host = "0.0.0.0",
     ) {
         monitor.subscribe(ApplicationStopped) {
+            // Antes da BD: os avisos que faltam ainda precisam dela
+            runBlocking { pushQueue.close() }
             bd.close()
         }
 
@@ -182,6 +225,7 @@ private fun carregarFreguesias(
  * - [tiles] null: map tile requests return 503.
  * - [freguesias] null: geographical location requests return 503.
  * - [jwtService] and [accountsRepository] must be provided together.
+ * - [devices] null: push device routes are disabled.
  * - Authentication is required when database routes are enabled.
  */
 fun Application.module(
@@ -193,6 +237,7 @@ fun Application.module(
     jwtService: JwtService? = null,
     accountsRepository: AccountAuthLookup? = null,
     photoVisibilityLookup: PhotoVisibilityLookup? = null,
+    devices: DeviceRepository? = bd?.let(::DatabaseDeviceRepository),
 ) {
     install(CallLogging)
 
@@ -263,5 +308,6 @@ fun Application.module(
         photosStorage = photosStorage,
         photoVisibilityLookup = photoVisibilityLookup,
         authenticationEnabled = jwtService != null,
+        devices = devices,
     )
 }

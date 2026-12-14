@@ -41,6 +41,9 @@ replay_pid*
 .env
 .env.*
 !.env.exemplo
+# Chaves locais (ex.: conta de serviço do Firebase, PEDDA-54): nunca no git
+secrets/*
+!secrets/README.md
 
 # Mapa (PEDDA-57): tiles gerados/descarregados à parte (~400 MB), nunca no git
 mapa/dados/

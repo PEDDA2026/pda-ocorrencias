@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "678435209965",
+    "project_id": "ocorrencias-pda",
+    "storage_bucket": "ocorrencias-pda.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:678435209965:android:f060bffb55ba27a17d82e4",
+        "android_client_info": {
+          "package_name": "ocorrencias.grupo2.pda.estga"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBo4-ZVTG6x2CEC1u7EUFqN2O1heL3MGCA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

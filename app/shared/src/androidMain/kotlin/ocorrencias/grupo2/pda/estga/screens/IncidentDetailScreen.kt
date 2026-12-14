@@ -53,6 +53,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun IncidentDetailScreen(
+    incidentId: Int? = null,
     viewModel: IncidentDetailViewModel,
     photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
