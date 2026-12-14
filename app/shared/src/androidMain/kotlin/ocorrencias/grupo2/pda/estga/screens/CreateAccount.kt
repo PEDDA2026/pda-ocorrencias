@@ -15,7 +15,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import org.jetbrains.compose.resources.painterResource
 import pdaocorrencias.app.shared.generated.resources.Res
@@ -23,7 +22,7 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 
 @Composable
 fun CreateAccountScreen(
-    viewModel: CreateAccountViewModel = viewModel { CreateAccountViewModel() },
+    viewModel: CreateAccountViewModel,
     onNavigateToLogin: () -> Unit = {},
     onAccountCreated: () -> Unit = onNavigateToLogin,
 ) {

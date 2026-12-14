@@ -35,6 +35,11 @@ class SharedPreferencesSessionStore(context: Context) : SessionStore {
         check(cleared) { "Não foi possível apagar a sessão do disco." }
     }
 
+    @Synchronized
+    override fun clearIfTokenMatches(token: String) {
+        if (read()?.token == token) clear()
+    }
+
     private fun loadSession(): Session? {
         val saved = preferences.all
         val token = (saved["token"] as? String)?.takeIf(String::isNotBlank) ?: return null

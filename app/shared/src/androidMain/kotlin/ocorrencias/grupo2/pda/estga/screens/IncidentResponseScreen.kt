@@ -34,7 +34,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 import ocorrencias.grupo2.pda.estga.components.RemoteImage
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -45,7 +44,8 @@ import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun IncidentResponseScreen(
-    viewModel: IncidentResponseViewModel = viewModel { IncidentResponseViewModel() },
+    viewModel: IncidentResponseViewModel,
+    photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -125,7 +125,7 @@ fun IncidentResponseScreen(
                     uiState.photoRefs.forEach { photoRef ->
                         RemoteImage(
                             ref = photoRef,
-                            api = PhotosApi(),
+                            api = photosApi,
                             contentDescription = "Foto da resposta do técnico",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
