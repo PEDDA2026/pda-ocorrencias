@@ -1,7 +1,7 @@
 package ocorrencias.grupo2.pda.estga.technician
 
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.ViewModel
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +21,7 @@ data class TechnicianState(
 
 class TechnicianViewModel(
     private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
-) : ViewModel() {
+) : ViewModelBase() {
     private val _uiState = MutableStateFlow(TechnicianState())
     val uiState: StateFlow<TechnicianState> = _uiState.asStateFlow()
 

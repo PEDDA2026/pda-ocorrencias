@@ -1,7 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +20,7 @@ data class CreateAccountState(
 )
 class CreateAccountViewModel(
     private val authApi: AuthApi = AuthApi(),
-) : ViewModel() {
+) : ViewModelBase() {
 
     private val _uiState = MutableStateFlow(CreateAccountState())
     val uiState: StateFlow<CreateAccountState> = _uiState.asStateFlow()
@@ -64,7 +63,7 @@ class CreateAccountViewModel(
             return
         }
 
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
             when (val result = authApi.register(nome, email, password)) {

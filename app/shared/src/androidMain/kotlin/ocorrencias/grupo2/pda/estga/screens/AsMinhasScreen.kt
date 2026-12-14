@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
@@ -36,7 +35,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun AsMinhasScreen(
-    viewModel: AsMinhasViewModel = viewModel { AsMinhasViewModel() },
+    viewModel: AsMinhasViewModel,
     onIncidentClick: (IncidentFeedItem) -> Unit = {},
     onReportClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},

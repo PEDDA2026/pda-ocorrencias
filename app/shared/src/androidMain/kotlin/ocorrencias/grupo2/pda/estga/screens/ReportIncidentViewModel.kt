@@ -1,7 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,12 +18,13 @@ data class ReportIncidentState(
     val photos: List<String> = emptyList(), // Máximo 6 fotos (URIs/caminhos)
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
+    val submitted: Boolean = false,
     val errorMessage: String? = null,
 )
 
 class ReportIncidentViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
-) : ViewModel() {
+) : ViewModelBase() {
 
     private val _uiState = MutableStateFlow(ReportIncidentState())
     val uiState: StateFlow<ReportIncidentState> = _uiState.asStateFlow()
@@ -34,7 +34,7 @@ class ReportIncidentViewModel(
     }
 
     fun loadCategories() {
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val states = stateRepository.getStates()
             // Carregar categorias simuladas ou da BD conforme disponivel
@@ -80,13 +80,13 @@ class ReportIncidentViewModel(
         }
     }
 
-    fun reportIncident(onSuccess: () -> Unit) {
-        viewModelScope.launch {
+    fun reportIncident() {
+        if (_uiState.value.isSubmitting || _uiState.value.submitted) return
+        scope.launch {
             _uiState.update { it.copy(isSubmitting = true) }
             // Simular submissão
             kotlinx.coroutines.delay(1000)
-            _uiState.update { it.copy(isSubmitting = false) }
-            onSuccess()
+            _uiState.update { it.copy(isSubmitting = false, submitted = true) }
         }
     }
 }

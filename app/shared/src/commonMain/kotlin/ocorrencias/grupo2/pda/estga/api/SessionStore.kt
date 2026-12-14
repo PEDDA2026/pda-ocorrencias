@@ -3,6 +3,7 @@ package ocorrencias.grupo2.pda.estga.api
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** O que a app sabe depois do login. */
 data class Session(
@@ -19,6 +20,7 @@ interface SessionStore {
     fun save(session: Session)
     fun read(): Session?
     fun clear()
+    fun clearIfTokenMatches(token: String)
 }
 
 /**
@@ -40,5 +42,9 @@ class InMemorySessionStore : SessionStore {
 
     override fun clear() {
         _session.value = null
+    }
+
+    override fun clearIfTokenMatches(token: String) {
+        _session.update { session -> session?.takeUnless { it.token == token } }
     }
 }

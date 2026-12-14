@@ -36,7 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,12 +57,13 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechResponseScreen(
+    photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
     onSubmitClick: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    var technicianName by remember { mutableStateOf("João Técnico") }
-    var responseText by remember { mutableStateOf("Olá! Obrigado pelo alerta. A nossa equipa já esteve no local e o buraco já foi arranjado. Obrigado pela colaboração!") }
+    var technicianName by rememberSaveable { mutableStateOf("João Técnico") }
+    var responseText by rememberSaveable { mutableStateOf("Olá! Obrigado pelo alerta. A nossa equipa já esteve no local e o buraco já foi arranjado. Obrigado pela colaboração!") }
 
     AppTheme {
         Scaffold(
@@ -145,7 +146,7 @@ fun TechResponseScreen(
                     // Imagem preview default
                     RemoteImage(
                         ref = PhotosApi.DEFAULT_REF,
-                        api = PhotosApi(),
+                        api = photosApi,
                         contentDescription = "Foto da resposta",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

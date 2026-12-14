@@ -51,6 +51,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechIncidentDetailScreen(
+    photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
     onReplyClick: () -> Unit = {},
     onViewOnMapClick: () -> Unit = {},
@@ -144,7 +145,7 @@ fun TechIncidentDetailScreen(
                 ) {
                     RemoteImage(
                         ref = PhotosApi.DEFAULT_REF,
-                        api = PhotosApi(),
+                        api = photosApi,
                         contentDescription = "Foto da ocorrência",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

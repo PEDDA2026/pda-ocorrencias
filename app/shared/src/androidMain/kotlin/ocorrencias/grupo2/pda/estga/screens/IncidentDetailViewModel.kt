@@ -1,6 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,11 +29,7 @@ data class IncidentDetailState(
     ),
 )
 
-/**
- * @param incidentId ocorrência a mostrar; `null` enquanto o feed não passa o id.
- * Os dados ainda são de exemplo: falta carregá-los por este id quando existir a rota do detalhe.
- */
-class IncidentDetailViewModel(incidentId: Int? = null) : ViewModel() {
-    private val _uiState = MutableStateFlow(IncidentDetailState(incidentId = incidentId))
+class IncidentDetailViewModel : ViewModelBase() {
+    private val _uiState = MutableStateFlow(IncidentDetailState())
     val uiState: StateFlow<IncidentDetailState> = _uiState.asStateFlow()
 }

@@ -1,7 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +38,7 @@ data class AlertsState(
     val isLoading: Boolean = false,
 )
 
-class AlertsViewModel : ViewModel() {
+class AlertsViewModel : ViewModelBase() {
 
     private val _uiState = MutableStateFlow(AlertsState())
     val uiState: StateFlow<AlertsState> = _uiState.asStateFlow()

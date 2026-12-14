@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -51,7 +50,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechTasksScreen(
-    viewModel: TechnicianViewModel = viewModel { TechnicianViewModel() },
+    viewModel: TechnicianViewModel,
     onLogoutClick: () -> Unit = {},
     onIncidentClick: (IncidentFeedItem) -> Unit = {},
     onMapTabClick: () -> Unit = {},
