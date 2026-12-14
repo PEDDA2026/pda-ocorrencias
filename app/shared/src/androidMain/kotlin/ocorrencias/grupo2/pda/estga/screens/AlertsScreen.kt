@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -42,7 +41,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun AlertsScreen(
-    viewModel: AlertsViewModel = viewModel { AlertsViewModel() },
+    viewModel: AlertsViewModel,
     onSettingsClick: () -> Unit = {},
     onAlertClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},

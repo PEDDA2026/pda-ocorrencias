@@ -5,10 +5,18 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 
-/** Contas: registo e (quando existir no servidor) login. */
+/** Registo de contas e início de sessão. */
 class AuthApi(
     private val client: ApiClient = ApiClient.default,
 ) {
+    suspend fun login(email: String, password: String): AppResult<LoginResponse> =
+        client.request("Não foi possível iniciar sessão.") {
+            post("contas/sessao") {
+                contentType(ContentType.Application.Json)
+                setBody(LoginRequest(email = email, password = password))
+            }
+        }
+
     suspend fun register(
         name: String,
         email: String,

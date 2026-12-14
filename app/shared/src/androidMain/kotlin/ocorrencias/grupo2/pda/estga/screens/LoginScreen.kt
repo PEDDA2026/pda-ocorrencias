@@ -13,7 +13,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import org.jetbrains.compose.resources.painterResource
 
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -23,12 +22,12 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 
 @Composable
 fun LoginScreen(
-    viewModel: LoginViewModel = viewModel { LoginViewModel() },
+    viewModel: LoginViewModel,
     onNavigateToCreateAccount: () -> Unit = {},
-    onNavigateToFeed: () -> Unit = {},
+    onContinueAsGuest: () -> Unit = {},
 ) {
-    val email by viewModel.email.collectAsState()
-    val password by viewModel.password.collectAsState()
+    val state by viewModel.uiState.collectAsState()
+    val canInteract = !state.isLoading && !state.authenticated
 
     AppTheme{
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background){
@@ -48,7 +47,8 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 OutlinedTextField(
-                    value = email,
+                    value = state.email,
+                    enabled = canInteract,
                     onValueChange = { viewModel.onEmailChanged(it) },
                     label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true
@@ -57,7 +57,8 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 OutlinedTextField(
-                    value = password,
+                    value = state.password,
+                    enabled = canInteract,
                     onValueChange = { viewModel.onPasswordChanged(it) },
                     label = { Text("Password") },
                     modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
@@ -66,26 +67,29 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
+                state.errorMessage?.let { message ->
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
                 Button(
-                    onClick = {
-                        viewModel.onLoginClicked()
-                        onNavigateToFeed()
-                    },
+                    onClick = viewModel::onLoginClicked,
+                    enabled = canInteract,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
-                    Text("Entrar", fontSize = 16.sp)
+                    Text(if (state.isLoading) "A iniciar sessão…" else "Entrar", fontSize = 16.sp)
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Ainda não tem conta? ", fontSize = 14.sp)
-                    TextButton(onClick = onNavigateToCreateAccount , contentPadding = PaddingValues(0.dp)) {
+                    TextButton(onClick = onNavigateToCreateAccount, enabled = canInteract, contentPadding = PaddingValues(0.dp)) {
                         Text("Criar conta", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
 
-                TextButton(onClick = onNavigateToFeed) {
+                TextButton(onClick = onContinueAsGuest, enabled = canInteract) {
                     Text("Continuar como visitante", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                 }
 

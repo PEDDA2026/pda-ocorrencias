@@ -7,21 +7,24 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-// URL do servidor lido do .env da raiz (PDA_SERVIDOR_URL_ANDROID / PDA_SERVIDOR_URL_DESKTOP)
-// e gerado como constante em ServerConfig.kt. Sem .env usam-se os valores por omissão.
-val serverConfigEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orElse("")
+// The Android app supplies its URL through BuildConfig. Generate the Desktop fallback from .env.
+val desktopServerUrl = providers.fileContents(rootProject.layout.projectDirectory.file(".env"))
+    .asText.orElse("").map { env ->
+        env.lineSequence()
+            .filter { '=' in it && it.substringBefore('=').trim() == "PDA_SERVIDOR_URL_DESKTOP" }
+            .map { it.substringAfter('=').trim().removeSurrounding("\"") }
+            .lastOrNull()?.takeIf(String::isNotEmpty) ?: "http://localhost:8080"
+    }
 val generateServerConfig = tasks.register("generateServerConfig") {
-    val envText = serverConfigEnv
+    val serverUrl = desktopServerUrl
     val outDir = layout.buildDirectory.dir("generated/serverConfig/kotlin")
-    inputs.property("env", envText)
+    inputs.property("desktopUrl", serverUrl)
     outputs.dir(outDir)
     doLast {
-        val vars = envText.get().lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
-            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim().removeSurrounding("\"") }
-        fun url(key: String, default: String) =
-            (vars[key]?.takeIf { it.isNotEmpty() } ?: default).replace("\\", "\\\\").replace("\"", "\\\"")
+        val desktopUrlLiteral = serverUrl.get()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("$", "\\$")
         val file = outDir.get().file("ocorrencias/grupo2/pda/estga/ServerConfig.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
@@ -30,8 +33,7 @@ val generateServerConfig = tasks.register("generateServerConfig") {
             |package ocorrencias.grupo2.pda.estga
             |
             |internal object ServerConfig {
-            |    const val ANDROID_URL = "${url("PDA_SERVIDOR_URL_ANDROID", "http://127.0.0.1:8080")}"
-            |    const val DESKTOP_URL = "${url("PDA_SERVIDOR_URL_DESKTOP", "http://localhost:8080")}"
+            |    const val DESKTOP_URL = "$desktopUrlLiteral"
             |}
             |""".trimMargin()
         )
@@ -44,28 +46,28 @@ tasks.matching { it.name == "prepareKotlinIdeaImport" }.configureEach {
 }
 
 kotlin {
-    sourceSets.commonMain {
+    jvm()
+    sourceSets.named("jvmMain") {
         kotlin.srcDir(generateServerConfig)
     }
-    jvm()
     android {
-       namespace = "ocorrencias.grupo2.pda.estga.app.shared"
-       compileSdk = libs.versions.android.compileSdk.get().toInt()
-       minSdk = libs.versions.android.minSdk.get().toInt()
-       compilerOptions {
-           jvmTarget = JvmTarget.JVM_11
-       }
-       androidResources {
-           enable = true
-       }
-       withHostTest {
-           isIncludeAndroidResources = true
-       }
-       withDeviceTestBuilder {
-           sourceSetTreeName = "test"
-       }.configure {
-           instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-       }
+        namespace = "ocorrencias.grupo2.pda.estga.app.shared"
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_11
+        }
+        androidResources {
+            enable = true
+        }
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
+        withDeviceTestBuilder {
+            sourceSetTreeName = "test"
+        }.configure {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
     sourceSets {
         androidMain.dependencies {
@@ -79,6 +81,7 @@ kotlin {
         }
         commonMain.dependencies {
             api(project(":core"))
+            implementation(libs.kotlinx.coroutinesCore)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -94,6 +97,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutinesTest)
         }
         getByName("androidDeviceTest").dependencies {
             implementation(libs.androidx.testRunner)

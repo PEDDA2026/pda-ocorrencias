@@ -1,5 +1,13 @@
 package ocorrencias.grupo2.pda.estga.screens
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -29,6 +42,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,11 +53,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
@@ -63,17 +79,96 @@ import kotlin.math.tan
 
 @Composable
 fun IncidentsMapScreen(
-    viewModel: IncidentsMapViewModel = viewModel { IncidentsMapViewModel() },
+    viewModel: IncidentsMapViewModel,
     onListClick: () -> Unit = {},
     onReportClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var radiusExpanded by remember { mutableStateOf(false) }
+    var radiusExpanded by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val tracker = remember(context) { LocationTracker(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var aLocalizar by remember { mutableStateOf(false) }
+    var mostrarExplicacao by rememberSaveable { mutableStateOf(false) }
+    var mostrarDefinicoes by rememberSaveable { mutableStateOf(false) }
+
+    fun centrarNoDispositivo() {
+        if (aLocalizar) return
+        aLocalizar = true
+        scope.launch {
+            val location = try {
+                tracker.currentLocation()
+            } finally {
+                aLocalizar = false
+            }
+            if (location != null) {
+                viewModel.updateUserLocation(location)
+            } else {
+                snackbar.showSnackbar(
+                    message = "Localização indisponível. Confirma se está ativa e tenta novamente.",
+                    duration = SnackbarDuration.Long,
+                )
+            }
+        }
+    }
+
+    fun deveExplicarPermissao() = activity?.let {
+        ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_COARSE_LOCATION)
+    } == true
+
+    val permissoes = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        when {
+            tracker.hasPermission() -> centrarNoDispositivo()
+            deveExplicarPermissao() -> scope.launch {
+                snackbar.showSnackbar("Sem permissão, o mapa não consegue centrar-se na tua posição.")
+            }
+            else -> mostrarDefinicoes = true
+        }
+    }
+
+    fun pedirLocalizacao() {
+        permissoes.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
 
     AppTheme {
+        if (mostrarExplicacao) {
+            AlertDialog(
+                onDismissRequest = { mostrarExplicacao = false },
+                text = { Text("Permite a localização para centrar o mapa na tua posição.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        mostrarExplicacao = false
+                        pedirLocalizacao()
+                    }) { Text("Continuar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { mostrarExplicacao = false }) { Text("Cancelar") }
+                },
+            )
+        }
+        if (mostrarDefinicoes) {
+            AlertDialog(
+                onDismissRequest = { mostrarDefinicoes = false },
+                text = { Text("Podes permitir a localização nas definições da aplicação.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        mostrarDefinicoes = false
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                        )
+                    }) { Text("Abrir definições") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { mostrarDefinicoes = false }) { Text("Cancelar") }
+                },
+            )
+        }
         Scaffold(
             containerColor = cor_fundo_feed,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 MapTopBar(onListClick = onListClick)
             },
@@ -346,13 +441,15 @@ fun IncidentsMapScreen(
                                 }
                             }
 
-                            val context = LocalContext.current
                             Surface(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clickable {
-                                        LocationTracker(context).getLastKnownLocation { loc ->
-                                            viewModel.updateUserLocation(loc)
+                                    .semantics { contentDescription = "Centrar na minha localização" }
+                                    .clickable(enabled = !aLocalizar) {
+                                        when {
+                                            tracker.hasPermission() -> centrarNoDispositivo()
+                                            deveExplicarPermissao() -> mostrarExplicacao = true
+                                            else -> pedirLocalizacao()
                                         }
                                     },
                                 shape = RoundedCornerShape(8.dp),

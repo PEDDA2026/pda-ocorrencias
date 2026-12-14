@@ -2,8 +2,8 @@ package ocorrencias.grupo2.pda.estga.screens
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,8 +50,9 @@ class IncidentsMapViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
     private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
     private val tilesApi: TilesApi = TilesApi(),
-) : ViewModel() {
+) : ViewModelBase() {
 
+    private var tilesJob: Job? = null
     private val _uiState = MutableStateFlow(IncidentsMapState())
     val uiState: StateFlow<IncidentsMapState> = _uiState.asStateFlow()
 
@@ -61,7 +62,7 @@ class IncidentsMapViewModel(
     }
 
     fun loadMapData() {
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val states = stateRepository.getStates()
             val statesByCode = states.associateBy { it.dbCode }
@@ -78,7 +79,8 @@ class IncidentsMapViewModel(
     }
 
     fun loadTilesGrid() {
-        viewModelScope.launch {
+        tilesJob?.cancel()
+        tilesJob = scope.launch {
             val state = _uiState.value
             val z = state.zoom.coerceIn(0, 18)
             val n = 1 shl z

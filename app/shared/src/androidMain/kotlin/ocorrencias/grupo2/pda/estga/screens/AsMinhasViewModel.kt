@@ -1,7 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +22,7 @@ data class AsMinhasState(
 class AsMinhasViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
     private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
-) : ViewModel() {
+) : ViewModelBase() {
 
     private val _uiState = MutableStateFlow(AsMinhasState())
     val uiState: StateFlow<AsMinhasState> = _uiState.asStateFlow()
@@ -33,7 +32,7 @@ class AsMinhasViewModel(
     }
 
     fun loadMyIncidents() {
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val states = stateRepository.getStates()
             val statesByCode = states.associateBy { it.dbCode }
