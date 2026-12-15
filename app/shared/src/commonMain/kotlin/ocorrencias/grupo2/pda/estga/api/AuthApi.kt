@@ -21,8 +21,8 @@ class AuthApi(
         name: String,
         email: String,
         password: String,
-    ): AppResult<AuthUserResponse> = client.request("Erro ao criar conta") {
-        post("auth/register") {
+    ): AppResult<LoginResponse> = client.request("Erro ao criar conta") {
+        post("contas") {
             contentType(ContentType.Application.Json)
             setBody(RegisterRequest(name = name, email = email, password = password))
         }

@@ -19,6 +19,7 @@ import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
 import ocorrencias.grupo2.pda.estga.bd.findLoginAccount
 import ocorrencias.grupo2.pda.estga.bd.ping
+import ocorrencias.grupo2.pda.estga.bd.registerUser
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
@@ -30,6 +31,7 @@ import ocorrencias.grupo2.pda.estga.push.PushQueue
 import ocorrencias.grupo2.pda.estga.push.PushSender
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
+import ocorrencias.grupo2.pda.estga.repositories.CitizenRegistrar
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
@@ -294,6 +296,13 @@ fun Application.module(
                 },
                 accountsRepository = accountsRepository,
                 jwtService = jwtService,
+                citizenRegistrar = CitizenRegistrar { name, email, passwordHash ->
+                    bd.registerUser(
+                        name = name,
+                        email = email,
+                        passwordHash = passwordHash,
+                    )
+                },
             )
         } else {
             null

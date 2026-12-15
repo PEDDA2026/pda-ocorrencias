@@ -15,17 +15,20 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_name    varchar(100) := btrim(p_name);
-    v_email   varchar(254) := lower(btrim(p_email));
+    v_name    text := btrim(p_name);
+    v_email   text := lower(btrim(p_email));
     v_role_id integer;
 BEGIN
-    IF v_name IS NULL OR v_name = '' THEN
-        RAISE EXCEPTION 'O nome é obrigatório.'
+    IF v_name IS NULL OR v_name = '' OR char_length(v_name) > 100 THEN
+        RAISE EXCEPTION 'O nome é inválido.'
             USING ERRCODE = 'PD400';
     END IF;
 
-    IF v_email IS NULL OR v_email = '' THEN
-        RAISE EXCEPTION 'O email é obrigatório.'
+    IF v_email IS NULL
+       OR v_email = ''
+       OR char_length(v_email) > 254
+       OR v_email !~ '^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' THEN
+        RAISE EXCEPTION 'O endereço de email não é válido.'
             USING ERRCODE = 'PD400';
     END IF;
 

@@ -63,10 +63,7 @@ fun Application.configureRoutes(
 
         // Database-dependent routes
         if (bd != null && authService != null) {
-            authRoutes(
-                bd = bd,
-                authService = authService,
-            )
+            authRoutes(authService)
 
             statesRoutes(bd)
         }
