@@ -13,6 +13,15 @@ sealed class DesktopScreen {
     object ManagerTechnicians : DesktopScreen()
     object ManagerGestores : DesktopScreen()
     object ManagerProfile : DesktopScreen() // Edição de conta
+    
+    // Admin (Gestor Plataforma)
+    object AdminIncidents : DesktopScreen()
+    object AdminUsers : DesktopScreen()
+    object AdminCategories : DesktopScreen()
+    object AdminEntities : DesktopScreen()
+    object AdminTeam : DesktopScreen()
+    object AdminPlatformManagers : DesktopScreen()
+    object AdminProfile : DesktopScreen()
 }
 
 class DesktopNavigator {
