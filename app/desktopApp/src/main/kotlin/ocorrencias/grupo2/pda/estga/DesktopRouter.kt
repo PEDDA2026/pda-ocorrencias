@@ -7,27 +7,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import ocorrencias.grupo2.pda.estga.manager.*
 import ocorrencias.grupo2.pda.estga.admin.*
+import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.navigation.DesktopNavigator
 import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
-import ocorrencias.grupo2.pda.estga.screens.DesktopLoginScreen
-import ocorrencias.grupo2.pda.estga.screens.DesktopLoginViewModel
 
 @Composable
-fun DesktopRouter() {
-    val navigator = remember { DesktopNavigator() }
+internal fun DesktopRouter(
+    initialScreen: DesktopScreen,
+    user: AuthUserResponse,
+    onLogoutClick: () -> Unit,
+) {
+    val navigator = remember(initialScreen) { DesktopNavigator(initialScreen) }
     val currentScreen by navigator.currentScreen.collectAsState()
 
     Crossfade(targetState = currentScreen) { screen ->
         when (screen) {
-            is DesktopScreen.Login -> {
-                val loginVm = DesktopLoginViewModel(
-                    onLoginSuccess = { navigator.navigateTo(DesktopScreen.AdminIncidents) }
-                )
-                DesktopLoginScreen(viewModel = loginVm)
-            }
             is DesktopScreen.ManagerMap -> {
                 DesktopManagerMapScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -41,7 +38,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.ManagerIncidents -> {
                 DesktopManagerIncidentsScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -55,7 +52,8 @@ fun DesktopRouter() {
             }
             is DesktopScreen.ManagerProfile -> {
                 DesktopManagerProfileScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    viewModel = remember(user) { DesktopManagerProfileViewModel(user.name, user.email) },
+                    onLogoutClick = onLogoutClick,
                     onTabSelected = { tab ->
                         when(tab) {
                             ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
@@ -68,7 +66,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.ManagerTechnicians -> {
                 DesktopManagerTechniciansScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -82,7 +80,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.ManagerGestores -> {
                 DesktopManagerGestoresScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -96,7 +94,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminIncidents -> {
                 DesktopAdminIncidentsScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -111,7 +109,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminUsers -> {
                 DesktopAdminUsersScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -126,7 +124,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminCategories -> {
                 DesktopAdminCategoriesScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -141,7 +139,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminEntities -> {
                 DesktopAdminEntitiesScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -157,7 +155,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminTeam -> {
                 DesktopAdminTeamScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -172,7 +170,7 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminPlatformManagers -> {
                 DesktopAdminPlatformManagersScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->
                         when(tab) {
@@ -187,7 +185,8 @@ fun DesktopRouter() {
             }
             is DesktopScreen.AdminProfile -> {
                 DesktopAdminProfileScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
+                    viewModel = remember(user) { DesktopAdminProfileViewModel(user.name, user.email) },
+                    onLogoutClick = onLogoutClick,
                     onProfileClick = {},
                     onTabSelected = { tab ->
                         when(tab) {
@@ -199,14 +198,6 @@ fun DesktopRouter() {
                         }
                     },
                     onGoBackClick = { navigator.navigateTo(DesktopScreen.AdminIncidents) }
-                )
-            }
-            else -> {
-                // Placeholder fallback
-                DesktopManagerMapScreen(
-                    onLogoutClick = { navigator.navigateTo(DesktopScreen.Login) },
-                    onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
-                    onTabSelected = { navigator.navigateTo(DesktopScreen.ManagerMap) }
                 )
             }
         }

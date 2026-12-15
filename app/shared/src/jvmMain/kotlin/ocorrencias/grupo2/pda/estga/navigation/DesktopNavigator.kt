@@ -5,8 +5,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 sealed class DesktopScreen {
-    object Login : DesktopScreen()
-
     // Gestor
     object ManagerIncidents : DesktopScreen()
     object ManagerMap : DesktopScreen()
@@ -24,8 +22,8 @@ sealed class DesktopScreen {
     object AdminProfile : DesktopScreen()
 }
 
-class DesktopNavigator {
-    private val _currentScreen = MutableStateFlow<DesktopScreen>(DesktopScreen.Login)
+class DesktopNavigator(initialScreen: DesktopScreen) {
+    private val _currentScreen = MutableStateFlow(initialScreen)
     val currentScreen: StateFlow<DesktopScreen> = _currentScreen.asStateFlow()
 
     fun navigateTo(screen: DesktopScreen) {

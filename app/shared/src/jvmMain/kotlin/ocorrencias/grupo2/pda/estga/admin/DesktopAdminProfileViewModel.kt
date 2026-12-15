@@ -12,8 +12,8 @@ data class AdminProfileState(
     val password: String = ""
 )
 
-class DesktopAdminProfileViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(AdminProfileState())
+class DesktopAdminProfileViewModel(name: String = "", email: String = "") : ViewModel() {
+    private val _uiState = MutableStateFlow(AdminProfileState(name = name, email = email))
     val uiState: StateFlow<AdminProfileState> = _uiState.asStateFlow()
 
     fun onNameChanged(newName: String) {

@@ -13,8 +13,8 @@ data class ProfileState(
     val password:  String = ""
 )
 
-class DesktopManagerProfileViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(ProfileState())
+class DesktopManagerProfileViewModel(name: String = "", email: String = "") : ViewModel() {
+    private val _uiState = MutableStateFlow(ProfileState(name = name, email = email))
     val uiState: StateFlow<ProfileState> = _uiState.asStateFlow()
 
     fun onNameChanged(newName: String) {
