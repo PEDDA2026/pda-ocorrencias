@@ -29,7 +29,7 @@ data class IncidentDetailState(
     ),
 )
 
-class IncidentDetailViewModel : ViewModelBase() {
-    private val _uiState = MutableStateFlow(IncidentDetailState())
+class IncidentDetailViewModel(incidentId: Int? = null) : ViewModelBase() {
+    private val _uiState = MutableStateFlow(IncidentDetailState(incidentId = incidentId))
     val uiState: StateFlow<IncidentDetailState> = _uiState.asStateFlow()
 }
