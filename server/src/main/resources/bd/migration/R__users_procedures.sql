@@ -270,12 +270,10 @@ BEGIN
     DELETE FROM notification_place np
      WHERE np.user_id = p_user_id;
 
+    DELETE FROM notification n
+     WHERE n.user_id = p_user_id;
+
     DELETE FROM device d
      WHERE d.user_id = p_user_id;
-
-    IF to_regclass(format('%I.notification', current_schema())) IS NOT NULL THEN
-        EXECUTE format('DELETE FROM %I.notification WHERE user_id = $1', current_schema())
-          USING p_user_id;
-    END IF;
 END;
 $$;

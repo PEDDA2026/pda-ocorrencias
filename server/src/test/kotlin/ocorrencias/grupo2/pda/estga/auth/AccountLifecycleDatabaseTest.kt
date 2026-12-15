@@ -252,6 +252,13 @@ class AccountLifecycleDatabaseTest {
                         stmt.setString(2, freguesiaId)
                         stmt.executeUpdate()
                     }
+                    conn.prepareStatement(
+                        "INSERT INTO notification (user_id, message) VALUES (?, ?)"
+                    ).use { stmt ->
+                        stmt.setInt(1, userId)
+                        stmt.setString(2, "Notificação teste RGPD $suffix")
+                        stmt.executeUpdate()
+                    }
                 }
 
                 bd.saveDevice("install-delete-test-$suffix", userId)
@@ -330,12 +337,18 @@ class AccountLifecycleDatabaseTest {
                 ) { rs -> rs.getString(1) }.single()
                 assertEquals("Utilizador apagado", incidentAuthor)
 
-                // Alert areas and push devices were removed in the same transaction
+                // Alert areas, notifications, and push devices were removed in the same transaction
                 val remainingAlerts = bd.executarSelect(
                     "SELECT COUNT(*) FROM notification_place WHERE user_id = ?",
                     userId,
                 ) { rs -> rs.getInt(1) }.single()
                 assertEquals(0, remainingAlerts)
+
+                val remainingNotifications = bd.executarSelect(
+                    "SELECT COUNT(*) FROM notification WHERE user_id = ?",
+                    userId,
+                ) { rs -> rs.getInt(1) }.single()
+                assertEquals(0, remainingNotifications)
 
                 val remainingDevices = bd.executarSelect(
                     "SELECT COUNT(*) FROM device WHERE user_id = ?",
