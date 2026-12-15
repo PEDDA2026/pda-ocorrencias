@@ -40,12 +40,13 @@ class LabeledFieldComponent(
     val visualTransformation: VisualTransformation = VisualTransformation.None,
     val keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     val trailingIcon: (@Composable () -> Unit)? = null,
+    val rotuloInterno: Boolean = false,
 ) : ValidatableComponent() {
 
     @Composable
     override fun Render(modifier: Modifier) {
         Column(modifier = modifier.fillMaxWidth()) {
-            if (label.isNotBlank()) {
+            if (label.isNotBlank() && !rotuloInterno) {
                 Text(
                     text = label,
                     fontSize = 13.sp,
@@ -67,6 +68,7 @@ class LabeledFieldComponent(
                 visualTransformation = visualTransformation,
                 keyboardOptions = keyboardOptions,
                 trailingIcon = trailingIcon,
+                label = if (rotuloInterno && label.isNotBlank()) ({ Text(label) }) else null,
                 placeholder = placeholder?.let {
                     {
                         Text(
@@ -75,8 +77,8 @@ class LabeledFieldComponent(
                         )
                     }
                 },
-                shape = RoundedCornerShape(8.dp),
-                colors = OutlinedTextFieldDefaults.colors(
+                shape = if (rotuloInterno) OutlinedTextFieldDefaults.shape else RoundedCornerShape(8.dp),
+                colors = if (rotuloInterno) OutlinedTextFieldDefaults.colors() else OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = cor_primaria,
                     unfocusedBorderColor = cor_borda_input,
                     errorBorderColor = cor_light_red,
@@ -106,6 +108,7 @@ fun LabeledField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     trailingIcon: (@Composable () -> Unit)? = null,
+    rotuloInterno: Boolean = false,
 ) = LabeledFieldComponent(
     label = label,
     value = value,
@@ -119,6 +122,7 @@ fun LabeledField(
     visualTransformation = visualTransformation,
     keyboardOptions = keyboardOptions,
     trailingIcon = trailingIcon,
+    rotuloInterno = rotuloInterno,
 ).Render(modifier)
 
 @Preview
