@@ -5,7 +5,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class DesktopLoginViewModel : ViewModel(){
+class DesktopLoginViewModel(
+    private val onLoginSuccess: () -> Unit = {}
+) : ViewModel(){
     private val _email = MutableStateFlow("")
     val email: StateFlow<String> = _email.asStateFlow()
 
@@ -21,7 +23,7 @@ class DesktopLoginViewModel : ViewModel(){
     }
 
     fun onLoginClicked(){
-        //falta implementar a logica ;)
+        onLoginSuccess.invoke()
     }
 
     fun onLogoutClicked(){

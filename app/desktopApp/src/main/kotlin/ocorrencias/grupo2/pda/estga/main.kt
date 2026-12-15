@@ -11,9 +11,9 @@ fun main() = application {
     val windowState = rememberWindowState(size = DpSize(1200.dp, 800.dp))
     Window(
         onCloseRequest = ::exitApplication,
-        title = "OcorrênciasPT - Iniciar sessão",
+        title = "OcorrênciasPT - Desktop",
         state = windowState
     ) {
-        DesktopLoginScreen()
+        DesktopRouter()
     }
 }
