@@ -8,11 +8,14 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import ocorrencias.grupo2.pda.estga.SaudeResposta
 import ocorrencias.grupo2.pda.estga.sayHello
+import ocorrencias.grupo2.pda.estga.auth.AccountService
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
+import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 
@@ -29,6 +32,9 @@ fun Application.configureRoutes(
     photoVisibilityLookup: PhotoVisibilityLookup? = null,
     authenticationEnabled: Boolean = false,
     devices: DeviceRepository? = null,
+    accountService: AccountService? = null,
+    alerts: AlertsRepository? = null,
+    catalog: CatalogRepository? = null,
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
@@ -63,17 +69,29 @@ fun Application.configureRoutes(
 
         // Database-dependent routes
         if (bd != null && authService != null) {
-            authRoutes(
-                bd = bd,
-                authService = authService,
-            )
+            authRoutes(authService)
 
             statesRoutes(bd)
+        }
+
+        // Authenticated self-account routes (/contas/eu)
+        if (accountService != null) {
+            accountRoutes(accountService)
         }
 
         // Push notification devices (authenticated)
         if (devices != null) {
             deviceRoutes(devices)
+        }
+
+        // Alert areas and notifications (authenticated)
+        if (alerts != null) {
+            alertsRoutes(alerts)
+        }
+
+        // Public catalog (categories and geo cascade lists)
+        if (catalog != null) {
+            catalogRoutes(catalog)
         }
     }
 }

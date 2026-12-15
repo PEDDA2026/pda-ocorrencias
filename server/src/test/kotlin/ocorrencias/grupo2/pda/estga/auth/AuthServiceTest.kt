@@ -1,14 +1,19 @@
 package ocorrencias.grupo2.pda.estga.auth
 
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.bd.LoginAccount
+import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.CitizenRegistrar
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class AuthServiceTest {
@@ -68,6 +73,9 @@ class AuthServiceTest {
         ),
     )
 
+    private var lastRegisteredHash: String? = null
+    private var registerCalls = 0
+
     private val authService = AuthService(
         loginAccountLookup = LoginAccountLookup { email ->
             loginAccounts[email]
@@ -76,6 +84,16 @@ class AuthServiceTest {
             accounts[accountId]
         },
         jwtService = jwtService,
+        citizenRegistrar = CitizenRegistrar { name, email, hash ->
+            registerCalls++
+            lastRegisteredHash = hash
+            AuthUserResponse(
+                id = 42,
+                name = name,
+                email = email,
+                role = Roles.CITIZEN,
+            )
+        },
     )
 
     @Test
@@ -204,5 +222,51 @@ class AuthServiceTest {
         }
 
         Unit
+    }
+
+    @Test
+    fun registerHashesPasswordAndIssuesJwt() = runBlocking {
+        val response = authService.register(
+            name = "  João Costa  ",
+            email = "  Joao@Example.PT ",
+            password = PASSWORD,
+        )
+
+        assertEquals(1, registerCalls)
+        assertNotEquals(PASSWORD, lastRegisteredHash)
+        assertTrue(PasswordHasher.verify(PASSWORD, lastRegisteredHash!!))
+        assertEquals(42, response.user.id)
+        assertEquals("João Costa", response.user.name)
+        assertEquals("joao@example.pt", response.user.email)
+        assertEquals(Roles.CITIZEN, response.user.role)
+        assertEquals("42", jwtService.verifier.verify(response.token).subject)
+    }
+
+    @Test
+    fun registerRejectsShortPasswordBeforeCallingDatabase() = runBlocking {
+        val error = assertFailsWith<ErroNegocio> {
+            authService.register(
+                name = "João Costa",
+                email = "joao@example.pt",
+                password = "short",
+            )
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, error.codigoHttp)
+        assertEquals(0, registerCalls)
+    }
+
+    @Test
+    fun registerRejectsPasswordOver72BytesBeforeCallingDatabase() = runBlocking {
+        val error = assertFailsWith<ErroNegocio> {
+            authService.register(
+                name = "João Costa",
+                email = "joao@example.pt",
+                password = "a".repeat(73),
+            )
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, error.codigoHttp)
+        assertEquals(0, registerCalls)
     }
 }
