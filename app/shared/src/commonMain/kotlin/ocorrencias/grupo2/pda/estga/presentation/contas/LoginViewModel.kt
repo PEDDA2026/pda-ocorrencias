@@ -11,59 +11,59 @@ import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.Session
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 
-data class LoginEstado(
+data class LoginState(
     val email: String = "",
     val password: String = "",
-    val aEnviar: Boolean = false,
-    val erro: String? = null,
+    val isSubmitting: Boolean = false,
+    val error: String? = null,
 ) {
-    val podeEntrar: Boolean
-        get() = email.isNotBlank() && password.isNotBlank() && !aEnviar
+    val canSubmit: Boolean
+        get() = email.isNotBlank() && password.isNotBlank() && !isSubmitting
 }
 
 class LoginViewModel(
-    private val entrar: suspend (email: String, password: String) -> AppResult<Session>,
-    private val aoEntrar: suspend (Session) -> Unit,
+    private val signIn: suspend (email: String, password: String) -> AppResult<Session>,
+    private val onLoginSuccess: suspend (Session) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModelBase(dispatcher) {
-    private val _estado = MutableStateFlow(LoginEstado())
-    val estado = _estado.asStateFlow()
+    private val _state = MutableStateFlow(LoginState())
+    val state = _state.asStateFlow()
 
-    fun alterarEmail(valor: String) {
-        _estado.update { it.copy(email = valor, erro = null) }
+    fun onEmailChanged(value: String) {
+        _state.update { it.copy(email = value, error = null) }
     }
 
-    fun alterarPassword(valor: String) {
-        _estado.update { it.copy(password = valor, erro = null) }
+    fun onPasswordChanged(value: String) {
+        _state.update { it.copy(password = value, error = null) }
     }
 
-    fun entrar() {
-        val atual = _estado.value
-        if (atual.aEnviar) return
-        if (!atual.podeEntrar) {
-            _estado.update { it.copy(erro = "Introduz o email e a palavra-passe.") }
+    fun submitLogin() {
+        val current = _state.value
+        if (current.isSubmitting) return
+        if (!current.canSubmit) {
+            _state.update { it.copy(error = "Introduz o email e a palavra-passe.") }
             return
         }
 
-        _estado.update { it.copy(aEnviar = true, erro = null) }
+        _state.update { it.copy(isSubmitting = true, error = null) }
         scope.launch {
             try {
-                val erro = when (val resultado = entrar(atual.email.trim(), atual.password)) {
-                    is AppResult.Success -> concluirLogin(resultado.data)
+                val error = when (val result = signIn(current.email.trim(), current.password)) {
+                    is AppResult.Success -> handleLoginSuccess(result.data)
                     is AppResult.NoConnection -> "Sem ligação ao servidor"
-                    is AppResult.Error -> resultado.message
+                    is AppResult.Error -> result.message
                 }
-                _estado.update {
-                    it.copy(erro = erro, password = if (erro == null) "" else it.password)
+                _state.update {
+                    it.copy(error = error, password = if (error == null) "" else it.password)
                 }
             } finally {
-                _estado.update { it.copy(aEnviar = false) }
+                _state.update { it.copy(isSubmitting = false) }
             }
         }
     }
 
-    private suspend fun concluirLogin(sessao: Session): String? = try {
-        aoEntrar(sessao)
+    private suspend fun handleLoginSuccess(session: Session): String? = try {
+        onLoginSuccess(session)
         null
     } catch (e: CancellationException) {
         throw e

@@ -17,7 +17,7 @@ import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DesktopViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoDesktop
 import ocorrencias.grupo2.pda.estga.screens.DesktopLoginScreen
-import ocorrencias.grupo2.pda.estga.screens.criarLoginViewModelDesktop
+import ocorrencias.grupo2.pda.estga.screens.createDesktopLoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 
 @Composable
@@ -31,7 +31,7 @@ fun DesktopApp(vm: DesktopViewModel) {
             when (destino) {
                 DestinoDesktop.Login -> {
                     val loginViewModel = remember(vm) {
-                        criarLoginViewModelDesktop(
+                        createDesktopLoginViewModel(
                             auth = vm.apis.auth,
                             sessionStore = vm.apis.client.sessionStore,
                         )

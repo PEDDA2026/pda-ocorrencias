@@ -11,6 +11,11 @@ data class Session(
     val user: AuthUserResponse,
 )
 
+internal fun AppResult<LoginResponse>.toSessionResult(): AppResult<Session> = when (this) {
+    is AppResult.Success -> AppResult.Success(Session(data.token, data.user))
+    is AppResult.Error -> this
+}
+
 /**
  * Onde a sessão fica guardada. As raízes da app observam [session] e voltam ao
  * login quando passa a `null` (ex.: o [ApiClient] limpa-a ao receber 401).

@@ -42,74 +42,74 @@ import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 
 @Composable
-fun LoginEcra(
+fun LoginForm(
     vm: LoginViewModel,
-    aoVisitante: (() -> Unit)? = null,
-    aoCriarConta: (() -> Unit)? = null,
+    onContinueAsGuest: (() -> Unit)? = null,
+    onCreateAccount: (() -> Unit)? = null,
     desktop: Boolean = false,
-    erroExterno: String? = null,
-    limparErroExterno: () -> Unit = {},
-    rodape: @Composable () -> Unit = {},
+    externalError: String? = null,
+    onClearExternalError: () -> Unit = {},
+    footer: @Composable () -> Unit = {},
 ) {
-    val estado by vm.estado.collectAsState()
-    val erro = estado.erro ?: erroExterno
-    val podeEditar = !estado.aEnviar
-    var mostrarPassword by remember { mutableStateOf(false) }
+    val state by vm.state.collectAsState()
+    val error = state.error ?: externalError
+    val canEdit = !state.isSubmitting
+    var showPassword by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (desktop && !erro.isNullOrBlank()) {
+        if (desktop && !error.isNullOrBlank()) {
             Spacer(Modifier.height(20.dp))
-            MessageBanner(type = MessageType.ERROR, text = erro)
+            MessageBanner(type = MessageType.ERROR, text = error)
         }
         Spacer(Modifier.height(24.dp))
 
         LabeledField(
             label = "Email",
-            value = estado.email,
+            value = state.email,
             onValueChange = {
-                limparErroExterno()
-                vm.alterarEmail(it)
+                onClearExternalError()
+                vm.onEmailChanged(it)
             },
-            enabled = podeEditar,
+            enabled = canEdit,
             placeholder = if (desktop) "gestor@entidade.pt" else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            rotuloInterno = !desktop,
+            inlineLabel = !desktop,
         )
 
         Spacer(Modifier.height(16.dp))
 
         LabeledField(
             label = if (desktop) "Palavra-passe" else "Password",
-            value = estado.password,
+            value = state.password,
             onValueChange = {
-                limparErroExterno()
-                vm.alterarPassword(it)
+                onClearExternalError()
+                vm.onPasswordChanged(it)
             },
-            enabled = podeEditar,
+            enabled = canEdit,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            visualTransformation = if (mostrarPassword) {
+            visualTransformation = if (showPassword) {
                 VisualTransformation.None
             } else {
                 PasswordVisualTransformation()
             },
             trailingIcon = {
                 IconButton(
-                    onClick = { mostrarPassword = !mostrarPassword },
-                    enabled = podeEditar,
+                    onClick = { showPassword = !showPassword },
+                    enabled = canEdit,
                 ) {
                     Icon(
-                        imageVector = if (mostrarPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (mostrarPassword) "Ocultar palavra-passe" else "Mostrar palavra-passe",
+                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showPassword) "Ocultar palavra-passe" else "Mostrar palavra-passe",
                     )
                 }
             },
-            rotuloInterno = !desktop,
+            inlineLabel = !desktop,
         )
 
         Spacer(Modifier.height(if (desktop) 28.dp else 24.dp))
-        if (!desktop && !erro.isNullOrBlank()) {
+        if (!desktop && !error.isNullOrBlank()) {
             Text(
-                text = erro,
+                text = error,
                 color = MaterialTheme.colorScheme.error,
             )
             Spacer(Modifier.height(8.dp))
@@ -117,15 +117,15 @@ fun LoginEcra(
 
         Button(
             onClick = {
-                mostrarPassword = false
-                limparErroExterno()
-                vm.entrar()
+                showPassword = false
+                onClearExternalError()
+                vm.submitLogin()
             },
-            enabled = estado.podeEntrar,
+            enabled = state.canSubmit,
             modifier = Modifier.fillMaxWidth().height(if (desktop) 48.dp else 50.dp),
             shape = if (desktop) RoundedCornerShape(8.dp) else ButtonDefaults.shape,
         ) {
-            if (desktop && estado.aEnviar) {
+            if (desktop && state.isSubmitting) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     color = MaterialTheme.colorScheme.onPrimary,
@@ -134,35 +134,35 @@ fun LoginEcra(
                 Spacer(Modifier.width(10.dp))
             }
 
-            val texto = when {
-                !estado.aEnviar -> "Entrar"
+            val label = when {
+                !state.isSubmitting -> "Entrar"
                 desktop -> "A iniciar sessão..."
                 else -> "A iniciar sessão…"
             }
             Text(
-                text = texto,
+                text = label,
                 fontSize = if (desktop) 15.sp else 16.sp,
                 fontWeight = if (desktop) FontWeight.Bold else null,
-                color = if (desktop && estado.aEnviar) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
+                color = if (desktop && state.isSubmitting) MaterialTheme.colorScheme.onPrimary else Color.Unspecified,
             )
         }
 
-        aoCriarConta?.let { criarConta ->
+        onCreateAccount?.let { createAccount ->
             Spacer(Modifier.height(24.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ainda não tem conta? ", fontSize = 14.sp)
-                TextButton(onClick = criarConta, enabled = podeEditar, contentPadding = PaddingValues(0.dp)) {
+                TextButton(onClick = createAccount, enabled = canEdit, contentPadding = PaddingValues(0.dp)) {
                     Text("Criar conta", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
                 }
             }
         }
 
-        aoVisitante?.let { visitante ->
-            TextButton(onClick = visitante, enabled = podeEditar) {
+        onContinueAsGuest?.let { continueAsGuest ->
+            TextButton(onClick = continueAsGuest, enabled = canEdit) {
                 Text("Continuar como visitante", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             }
         }
 
-        rodape()
+        footer()
     }
 }
