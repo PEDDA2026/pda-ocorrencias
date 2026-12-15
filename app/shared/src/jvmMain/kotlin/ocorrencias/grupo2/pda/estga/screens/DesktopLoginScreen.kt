@@ -28,7 +28,7 @@ import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
-import ocorrencias.grupo2.pda.estga.ui.contas.LoginEcra
+import ocorrencias.grupo2.pda.estga.ui.contas.LoginForm
 
 @Composable
 fun DesktopLoginScreen(
@@ -105,11 +105,11 @@ fun DesktopLoginScreen(
                                 color = cor_texto_secundario,
                             )
 
-                            LoginEcra(
+                            LoginForm(
                                 vm = viewModel,
                                 desktop = true,
-                                erroExterno = externalError,
-                                limparErroExterno = onClearExternalError,
+                                externalError = externalError,
+                                onClearExternalError = onClearExternalError,
                             ) {
                                 Spacer(modifier = Modifier.height(20.dp))
                                 Text(

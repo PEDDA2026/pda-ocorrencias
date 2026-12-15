@@ -4,14 +4,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import ocorrencias.grupo2.pda.estga.api.AuthApi
 import ocorrencias.grupo2.pda.estga.api.SessionStore
+import ocorrencias.grupo2.pda.estga.api.toSessionResult
 import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 
-fun criarLoginViewModelDesktop(
+fun createDesktopLoginViewModel(
     auth: AuthApi,
     sessionStore: SessionStore,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ): LoginViewModel = LoginViewModel(
-    entrar = auth::loginSession,
-    aoEntrar = { sessionStore.save(it) },
+    signIn = { email, password -> auth.login(email, password).toSessionResult() },
+    onLoginSuccess = { sessionStore.save(it) },
     dispatcher = dispatcher,
 )

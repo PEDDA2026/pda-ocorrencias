@@ -14,7 +14,7 @@ import org.jetbrains.compose.resources.painterResource
 
 import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
-import ocorrencias.grupo2.pda.estga.ui.contas.LoginEcra
+import ocorrencias.grupo2.pda.estga.ui.contas.LoginForm
 import pdaocorrencias.app.shared.generated.resources.Res
 import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 // ----------------------------------------
@@ -40,10 +40,10 @@ fun LoginScreen(
                     Text("Quem está perto confirma.", fontSize = 14.sp, color = Color.Gray)
                 }
 
-                LoginEcra(
+                LoginForm(
                     vm = viewModel,
-                    aoVisitante = onContinueAsGuest,
-                    aoCriarConta = onNavigateToCreateAccount,
+                    onContinueAsGuest = onContinueAsGuest,
+                    onCreateAccount = onNavigateToCreateAccount,
                 ) {
                     Spacer(modifier = Modifier.height(16.dp))
                     HorizontalDivider(color = Color.LightGray, thickness = 1.dp)
