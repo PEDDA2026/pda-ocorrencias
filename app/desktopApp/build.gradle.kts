@@ -10,9 +10,13 @@ dependencies {
     implementation(project(":app:shared"))
 
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutinesSwing)
-
     implementation(libs.compose.uiToolingPreview)
+
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlinx.coroutinesTest)
 }
 
 compose.desktop {
