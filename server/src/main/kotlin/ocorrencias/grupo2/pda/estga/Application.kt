@@ -11,6 +11,7 @@ import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
+import ocorrencias.grupo2.pda.estga.auth.AccountService
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.configureAuthentication
@@ -30,8 +31,10 @@ import ocorrencias.grupo2.pda.estga.push.FirebasePushClient
 import ocorrencias.grupo2.pda.estga.push.PushQueue
 import ocorrencias.grupo2.pda.estga.push.PushSender
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.AccountProfileRepository
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 import ocorrencias.grupo2.pda.estga.repositories.CitizenRegistrar
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseAccountProfileRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
@@ -240,6 +243,7 @@ fun Application.module(
     accountsRepository: AccountAuthLookup? = null,
     photoVisibilityLookup: PhotoVisibilityLookup? = null,
     devices: DeviceRepository? = bd?.let(::DatabaseDeviceRepository),
+    accountProfileRepository: AccountProfileRepository? = bd?.let(::DatabaseAccountProfileRepository),
 ) {
     install(CallLogging)
 
@@ -308,6 +312,13 @@ fun Application.module(
             null
         }
 
+    val accountService =
+        if (jwtService != null && accountProfileRepository != null) {
+            AccountService(accountProfileRepository)
+        } else {
+            null
+        }
+
     configureRoutes(
         bd = bd,
         versaoEsquema = versaoEsquema,
@@ -318,5 +329,6 @@ fun Application.module(
         photoVisibilityLookup = photoVisibilityLookup,
         authenticationEnabled = jwtService != null,
         devices = devices,
+        accountService = accountService,
     )
 }

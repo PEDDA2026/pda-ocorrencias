@@ -6,7 +6,7 @@ internal class LoginAccount(
     val id: Int,
     val name: String,
     val email: String,
-    val passwordHash: String,
+    val passwordHash: String?,
 )
 
 suspend fun SessaoBd.registerUser(
@@ -34,3 +34,49 @@ internal suspend fun SessaoBd.findLoginAccount(
             passwordHash = rs.getString("password_hash"),
         )
     }.singleOrNull()
+
+suspend fun SessaoBd.userProfile(
+    userId: Int,
+): AuthUserResponse? =
+    chamarFuncao("fn_user_profile", userId) { rs ->
+        AuthUserResponse(
+            id = rs.getInt("id"),
+            name = rs.getString("name"),
+            email = rs.getString("email"),
+            role = rs.getString("role"),
+        )
+    }.singleOrNull()
+
+internal suspend fun SessaoBd.userPasswordHash(
+    userId: Int,
+): String? =
+    chamarFuncao("fn_user_password_hash", userId) { rs ->
+        rs.getString(1)
+    }.singleOrNull()
+
+suspend fun SessaoBd.updateProfile(
+    userId: Int,
+    name: String,
+    email: String,
+): AuthUserResponse =
+    chamarFuncao("pr_update_profile", userId, name, email) { rs ->
+        AuthUserResponse(
+            id = rs.getInt("id"),
+            name = rs.getString("name"),
+            email = rs.getString("email"),
+            role = rs.getString("role"),
+        )
+    }.single()
+
+suspend fun SessaoBd.changePassword(
+    userId: Int,
+    passwordHash: String,
+) {
+    chamarProcedure("pr_change_password", userId, passwordHash)
+}
+
+suspend fun SessaoBd.deleteAccount(
+    userId: Int,
+) {
+    chamarProcedure("pr_delete_account", userId)
+}
