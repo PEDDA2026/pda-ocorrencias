@@ -10,36 +10,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ocorrencias.grupo2.pda.estga.components.LabeledField
-import ocorrencias.grupo2.pda.estga.components.MessageBanner
-import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
+import ocorrencias.grupo2.pda.estga.ui.contas.LoginEcra
 
 @Composable
 fun DesktopLoginScreen(
@@ -47,10 +36,6 @@ fun DesktopLoginScreen(
     externalError: String? = null,
     onClearExternalError: () -> Unit = {},
 ) {
-    val state by viewModel.estado.collectAsState()
-    val errorToDisplay = state.erro ?: externalError
-    val canInteract = !state.aEnviar
-
     AppTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -120,88 +105,19 @@ fun DesktopLoginScreen(
                                 color = cor_texto_secundario,
                             )
 
-                            if (!errorToDisplay.isNullOrBlank()) {
+                            LoginEcra(
+                                vm = viewModel,
+                                desktop = true,
+                                erroExterno = externalError,
+                                limparErroExterno = onClearExternalError,
+                            ) {
                                 Spacer(modifier = Modifier.height(20.dp))
-                                MessageBanner(
-                                    type = MessageType.ERROR,
-                                    text = errorToDisplay,
+                                Text(
+                                    text = "Não tem acesso? Contacte o administrador da plataforma.",
+                                    fontSize = 12.sp,
+                                    color = cor_texto_secundario,
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            LabeledField(
-                                label = "Email",
-                                value = state.email,
-                                onValueChange = {
-                                    onClearExternalError()
-                                    viewModel.alterarEmail(it)
-                                },
-                                enabled = canInteract,
-                                placeholder = "gestor@entidade.pt",
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            )
-
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            LabeledField(
-                                label = "Palavra-passe",
-                                value = state.password,
-                                onValueChange = {
-                                    onClearExternalError()
-                                    viewModel.alterarPassword(it)
-                                },
-                                enabled = canInteract,
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            )
-
-                            Spacer(modifier = Modifier.height(28.dp))
-
-                            Button(
-                                onClick = {
-                                    onClearExternalError()
-                                    viewModel.entrar()
-                                },
-                                enabled = state.podeEntrar,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                            ) {
-                                if (state.aEnviar) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        strokeWidth = 2.dp,
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "A iniciar sessão...",
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Entrar",
-                                        fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Text(
-                                text = "Não tem acesso? Contacte o administrador da plataforma.",
-                                fontSize = 12.sp,
-                                color = cor_texto_secundario,
-                            )
                         }
                     }
                 }
