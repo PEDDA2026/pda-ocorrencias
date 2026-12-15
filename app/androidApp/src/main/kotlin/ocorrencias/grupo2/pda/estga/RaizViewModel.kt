@@ -3,9 +3,14 @@ package ocorrencias.grupo2.pda.estga
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
-import ocorrencias.grupo2.pda.estga.api.ApiClient
-import ocorrencias.grupo2.pda.estga.api.Apis
-import ocorrencias.grupo2.pda.estga.api.SharedPreferencesSessionStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 
 /** Recursos da app que sobrevivem à recriação da Activity, incluindo a rotação. */
@@ -15,17 +20,46 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         configureAndroidServerBaseUrl(BuildConfig.SERVIDOR_URL)
     }
 
-    val sessao = SharedPreferencesSessionStore(application)
-    private val cliente = ApiClient(
-        baseUrl = BuildConfig.SERVIDOR_URL,
-        sessionStore = sessao,
-    )
-    val apis = Apis(cliente)
-    val app = AppViewModel(apis, sessao)
+    private val pda = application as PdaApplication
+    val app = AppViewModel(pda.apis, pda.sessao)
+    private var tarefaSair: Job? = null
+    private val _erroAoSair = MutableStateFlow(false)
+    internal val erroAoSair = _erroAoSair.asStateFlow()
     internal val modelosDeEcra = ModelosDeEcra()
+    private val _ocorrenciaPendente = MutableStateFlow<Int?>(null)
+    internal val ocorrenciaPendente = _ocorrenciaPendente.asStateFlow()
 
     init {
+        viewModelScope.launch { pda.registoDispositivo.observeSession() }
         if (BuildConfig.DEBUG) Log.d(TAG, "Raiz Android criada")
+    }
+
+    internal fun abrirOcorrencia(id: Int) {
+        _ocorrenciaPendente.value = id
+    }
+
+    internal fun consumirOcorrencia(id: Int) {
+        _ocorrenciaPendente.update { if (it == id) null else it }
+    }
+
+    internal fun terminarSessao() {
+        _ocorrenciaPendente.value = null
+        if (tarefaSair?.isActive == true) return
+        tarefaSair = viewModelScope.launch {
+            try {
+                if (pda.sessao.read() == null) {
+                    withContext(Dispatchers.IO) { app.terminarSessao() }
+                } else {
+                    pda.registoDispositivo.signOut()
+                }
+            } catch (_: IllegalStateException) {
+                _erroAoSair.value = true
+            }
+        }
+    }
+
+    internal fun fecharErroAoSair() {
+        _erroAoSair.value = false
     }
 
     override fun onCleared() {
@@ -33,7 +67,6 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
             modelosDeEcra.limpar()
             app.limpar()
         } finally {
-            cliente.close()
             if (BuildConfig.DEBUG) Log.d(TAG, "Raiz Android libertada")
             super.onCleared()
         }
