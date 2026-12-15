@@ -47,7 +47,7 @@ fun main() = application {
             window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
         }
         AppTheme {
-            DesktopApp(vm = vm, services = services)
+            DesktopApp(vm = vm)
         }
     }
 }

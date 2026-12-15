@@ -65,3 +65,32 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 - [ ] **Integração Real com Repositórios de Produção**: Substituir implementações `Fake` restantes por chamadas reais aos endpoints do servidor Ktor e base de dados PostgreSQL para submissão de ocorrências, votos, validações e respostas.
 - [ ] **Testes Unitários e de Integração**: Expandir a cobertura de testes em `commonTest`, `androidHostTest` e `jvmTest` para todos os ViewModels e Repositórios.
 - [ ] **Expansão Desktop**: Otimizar e ligar os novos ecrãs na aplicação Desktop (`:app:desktopApp`) onde aplicável.
+<<<<<<< HEAD
+
+---
+
+## 4. O que está feito em Desktop (`app/shared/src/jvmMain/kotlin/ocorrencias/grupo2/pda/estga`)
+
+### A. Autenticação Desktop
+- [x] **Login** (`DesktopLoginScreen` + `DesktopLoginViewModel`): Interface adaptada a ambiente desktop, que serve como ponto de entrada da plataforma.
+
+### B. Gestor de Entidade (`/manager`)
+- [x] **Arquitetura Base** (`DesktopManagerLayout`, `ManagerNavTab`): Layout global que expõe a *Top Bar* e *Side Bar* para todos os ecrãs de Gestor de Entidade.
+- [x] **Mapa de Ocorrências** (`DesktopManagerMapScreen` + ViewModel): Sistema de tiles (Mapas Web Mercator) partilhado com o Android, disposto num painel duplo onde o lado esquerdo é interativo e o direito apresenta os detalhes em ecrã dividido.
+- [x] **Ocorrências** (`DesktopManagerIncidentsScreen` + ViewModel): Listagem de ocorrências, painéis estatísticos (*Por Tratar*, *Em análise*) e formulário de detalhes à direita. O Formulário encontra-se 100% Data-Bound.
+- [x] **Gestão de Equipas/Técnicos** (`DesktopManagerTechniciansScreen` + ViewModel): Grelha dividida com a listagem filtrável de técnicos de uma Entidade e painel direito dinâmico (Modo Criar, Detalhes e Modo de Atribuir Ocorrências).
+- [x] **Gestão de Gestores** (`DesktopManagerGestoresScreen` + ViewModel): Vista semelhante à de equipa mas orientada a utilizadores do tipo Gestor, com formulários dinâmicos.
+- [x] **Perfil do Gestor** (`DesktopManagerProfileScreen` + ViewModel): Formulário interativo para edição dos próprios dados.
+
+### C. Gestor de Plataforma / Administrador (`/admin`)
+- [x] **Arquitetura Base** (`DesktopAdminLayout`, `AdminNavTab`): Extensão visual do Layout principal, mas adaptada com novos menus ("Utilizadores", "Categorias", "Entidades", "Gestores da Plataforma").
+- [x] **Ocorrências (Global)** (`DesktopAdminIncidentsScreen` + ViewModel): Visualização geral de ocorrências para o Administrador, incluindo opção extra de *Remover Ocorrência*.
+- [x] **Utilizadores** (`DesktopAdminUsersScreen` + ViewModel): Interface para pesquisa, visualização de estatísticas, edição e ação de bloqueio sobre contas de Cidadãos.
+- [x] **Categorias** (`DesktopAdminCategoriesScreen` + ViewModel): Painel para criar/editar categorias do sistema (Nome, Descrição e Raio associado).
+- [x] **Entidades** (`DesktopAdminEntitiesScreen` + ViewModel): Gestão de entidades com *Multi-Select* reativo de categorias (`FlowRow` chips) e mock-up da tabela de áreas de atuação geográfica. Permite navegar para a equipa da entidade.
+- [x] **Equipas / Membros** (`DesktopAdminTeamScreen` + ViewModel): Listagem da equipa de uma entidade, com *Segmented Buttons* ("Gestores da Entidade" vs "Técnicos da Entidade") num layout unificado.
+- [x] **Gestores da Plataforma** (`DesktopAdminPlatformManagersScreen` + ViewModel): Visualização minimalista da lista de Administradores de topo do sistema e painel para convidar/criar novos gestores.
+- [x] **Perfil do Administrador** (`DesktopAdminProfileScreen` + ViewModel): Atualização e visualização dos dados da própria conta do administrador da plataforma.
+
+### D. Router Desktop
+- [x] **Navegador** (`DesktopNavigator` & `DesktopRouter`): Implementação nativa de um `Crossfade` em Jetpack Compose adaptado às `Sealed Classes` para alternar perfeitamente entre todos os ecrãs *Manager* e *Admin* identificados acima sem dependências externas.

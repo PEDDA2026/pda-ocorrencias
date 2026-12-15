@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutinesSwing)
     implementation(libs.compose.uiToolingPreview)
+    implementation(libs.androidx.lifecycle.viewmodelCompose)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutinesTest)
