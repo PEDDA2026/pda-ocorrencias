@@ -1,8 +1,8 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,18 +40,19 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.CategorySelector
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
@@ -61,12 +63,15 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun ReportIncidentScreen(
-    viewModel: ReportIncidentViewModel = viewModel { ReportIncidentViewModel() },
+    viewModel: ReportIncidentViewModel,
     onBackClick: () -> Unit = {},
     onReportSubmitted: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    LaunchedEffect(uiState.submitted) {
+        if (uiState.submitted) onReportSubmitted()
+    }
+    var erroFotografia by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
     val photoScrollState = rememberScrollState()
 
@@ -76,15 +81,9 @@ fun ReportIncidentScreen(
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             viewModel.addPhoto(uri.toString())
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-        if (isGranted) {
-            cameraLauncher.launch(null)
         }
     }
 
@@ -162,11 +161,11 @@ fun ReportIncidentScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-                                if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+                                erroFotografia = null
+                                try {
                                     cameraLauncher.launch(null)
-                                } else {
-                                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                                } catch (_: ActivityNotFoundException) {
+                                    erroFotografia = "Este dispositivo não tem uma aplicação de câmara disponível."
                                 }
                             },
                             shape = RoundedCornerShape(50),
@@ -179,7 +178,14 @@ fun ReportIncidentScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { galleryLauncher.launch("image/*") },
+                            onClick = {
+                                erroFotografia = null
+                                try {
+                                    galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                } catch (_: ActivityNotFoundException) {
+                                    erroFotografia = "Não foi possível abrir o seletor de fotografias."
+                                }
+                            },
                             shape = RoundedCornerShape(50),
                             border = BorderStroke(1.dp, cor_borda_input),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_preto),
@@ -189,6 +195,8 @@ fun ReportIncidentScreen(
                             Text("Galeria")
                         }
                     }
+
+                    erroFotografia?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
                     // Carrossel horizontal com swipe para fotos
                     if (uiState.photos.isNotEmpty()) {
@@ -258,7 +266,8 @@ fun ReportIncidentScreen(
                     }
 
                     Button(
-                        onClick = { viewModel.reportIncident(onReportSubmitted) },
+                        onClick = viewModel::reportIncident,
+                        enabled = !uiState.isSubmitting && !uiState.submitted,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),

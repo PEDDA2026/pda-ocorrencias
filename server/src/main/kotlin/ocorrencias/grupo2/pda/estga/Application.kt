@@ -1,6 +1,5 @@
 package ocorrencias.grupo2.pda.estga
 
-import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
@@ -10,30 +9,35 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.response.respond
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
+import ocorrencias.grupo2.pda.estga.auth.AuthService
+import ocorrencias.grupo2.pda.estga.auth.JwtService
+import ocorrencias.grupo2.pda.estga.auth.configureAuthentication
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
+import ocorrencias.grupo2.pda.estga.bd.findLoginAccount
 import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
+import ocorrencias.grupo2.pda.estga.comum.configureRequestLimits
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.push.FirebasePushClient
+import ocorrencias.grupo2.pda.estga.push.PushQueue
+import ocorrencias.grupo2.pda.estga.push.PushSender
+import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
+import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
+import ocorrencias.grupo2.pda.estga.routes.configureRoutes
 import org.slf4j.LoggerFactory
 import kotlin.system.exitProcess
-
-import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
-import ocorrencias.grupo2.pda.estga.routes.authRoutes
-import ocorrencias.grupo2.pda.estga.routes.geoRoutes
-import ocorrencias.grupo2.pda.estga.routes.photosRoutes
-import ocorrencias.grupo2.pda.estga.routes.statesRoutes
-import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
-import ocorrencias.grupo2.pda.estga.routes.tilesRoutes
 
 @Serializable
 data class SaudeResposta(
@@ -45,35 +49,83 @@ fun main(args: Array<String>) {
     when (val comando = args.firstOrNull()) {
         "hash-password" -> {
             val password = args.getOrNull(1)
+
             if (password.isNullOrEmpty()) {
                 System.err.println("Uso: hash-password <password>")
                 exitProcess(1)
             }
+
             println(PasswordHasher.hash(password))
             return
         }
 
         "migrate" -> {
             val configBd = DbConfig.load()
+
             BaseDados.ligar(configBd, maximoLigacoes = 2).use { bd ->
-                val versao = runBlocking { Migracoes.migrar(bd) }
-                println("Migrações Flyway aplicadas com sucesso (schema='${configBd.schema}', versão=$versao).")
+                val versao = runBlocking {
+                    Migracoes.migrar(bd)
+                }
+
+                println(
+                    "Migrações Flyway aplicadas com sucesso " +
+                            "(schema='${configBd.schema}', versão=$versao)."
+                )
             }
+
             return
         }
+
+        "push-teste" -> enviarPushTeste(args.drop(1))
 
         null -> iniciarServidor()
 
         else -> {
-            System.err.println("Comando desconhecido: '$comando'. Comandos suportados: hash-password, migrate")
+            System.err.println(
+                "Comando desconhecido: '$comando'. " +
+                        "Comandos suportados: hash-password, migrate, push-teste"
+            )
             exitProcess(1)
         }
     }
 }
 
+/**
+ * Envia um push de verdade aos telemóveis registados de uma conta, para testar o caminho todo:
+ * `./gradlew :server:run --args="push-teste <id da conta> <id da ocorrência> <texto>"`
+ */
+private fun enviarPushTeste(args: List<String>) {
+    val userId = args.getOrNull(0)?.toIntOrNull()
+    val incidentId = args.getOrNull(1)?.toIntOrNull()
+    val text = args.drop(2).joinToString(" ")
+
+    if (userId == null || incidentId == null || text.isBlank()) {
+        System.err.println("Uso: push-teste <id da conta> <id da ocorrência> <texto>")
+        exitProcess(1)
+    }
+
+    val config = Configuracao.lerDoAmbiente()
+    val client = FirebasePushClient.fromKeyFile(config.firebaseChave) ?: exitProcess(1)
+
+    BaseDados.ligar(config, maximoLigacoes = 2).use { bd ->
+        val sentCount = runBlocking {
+            PushSender(DatabaseDeviceRepository(bd), client).send(listOf(userId), incidentId, text)
+        }
+        println("Push aceite pelo Firebase para $sentCount telemóvel(eis) da conta $userId.")
+    }
+}
+
 private fun iniciarServidor() {
     val config = Configuracao.lerDoAmbiente()
+
     val photosStorage = PhotosStorage.fromConfig(config)
+
+    val jwtService = JwtService(
+        secret = config.jwtSegredo,
+        issuer = "incidents-api",
+        audience = "incidents-app",
+    )
+
     val bd = BaseDados.ligar(config)
 
     val versaoEsquema = try {
@@ -87,44 +139,94 @@ private fun iniciarServidor() {
         throw erro
     }
 
-    // Mapa (PEDDA-57): só há origem de tiles se PDA_TILES_INTERNO_URL estiver definida.
-    // O cliente HTTP é criado uma vez aqui e fechado quando o servidor pára.
-    val tiles = config.tilesInternoUrl?.let { OrigemTiles(it) }
+    val accountsRepository = AccountsRepository(bd)
 
-    // Freguesia de um ponto (GET /geo/freguesia): polígonos lidos uma vez para memória.
+    // Mapa (PEDDA-57): só há origem de tiles se
+    // PDA_TILES_INTERNO_URL estiver definida.
+    val tiles = config.tilesInternoUrl?.let {
+        OrigemTiles(it)
+    }
+
+    // Freguesia de um ponto (GET /geo/freguesia):
+    // polígonos lidos uma vez para memória.
     val freguesias = carregarFreguesias(config)
 
-    embeddedServer(Netty, port = config.porta, host = "0.0.0.0") {
-        monitor.subscribe(ApplicationStopped) { bd.close() }
-        module(versaoEsquema = versaoEsquema, bd = bd, tiles = tiles, freguesias = freguesias, photosStorage = photosStorage)
+    // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
+    // As rotas que criam ocorrências ou mudam estados (PEDDA-23) recebem-na para publicar avisos.
+    val pushQueue = PushQueue(
+        PushSender(
+            devices = DatabaseDeviceRepository(bd),
+            client = FirebasePushClient.fromKeyFile(config.firebaseChave),
+        )
+    )
+
+    embeddedServer(
+        Netty,
+        port = config.porta,
+        host = "0.0.0.0",
+    ) {
+        monitor.subscribe(ApplicationStopped) {
+            // Antes da BD: os avisos que faltam ainda precisam dela
+            runBlocking { pushQueue.close() }
+            bd.close()
+        }
+
+        module(
+            versaoEsquema = versaoEsquema,
+            bd = bd,
+            tiles = tiles,
+            freguesias = freguesias,
+            photosStorage = photosStorage,
+            jwtService = jwtService,
+            accountsRepository = accountsRepository,
+        )
     }.start(wait = true)
 }
 
 /**
- * Lê os polígonos das freguesias de `PDA_FREGUESIAS_FICHEIRO`. Não é fatal: se faltar ou
- * estiver estragado, o servidor arranca na mesma e `GET /geo/freguesia` responde 503.
+ * Lê os polígonos das freguesias de `PDA_FREGUESIAS_FICHEIRO`.
+ * Não é fatal: se faltar ou estiver estragado, o servidor
+ * arranca na mesma e `GET /geo/freguesia` responde 503.
  */
-private fun carregarFreguesias(config: Configuracao): LocalizadorFreguesias? {
+private fun carregarFreguesias(
+    config: Configuracao,
+): LocalizadorFreguesias? {
     val log = LoggerFactory.getLogger("Freguesias")
     val ficheiro = config.freguesiasFicheiro ?: return null
+
     return try {
         val inicio = System.nanoTime()
+
         LocalizadorFreguesias.carregar(ficheiro).also {
-            log.info("Freguesias carregadas: ${it.total} de '${ficheiro.path}' em ${(System.nanoTime() - inicio) / 1_000_000} ms.")
+            log.info(
+                "Freguesias carregadas: ${it.total} de " +
+                        "'${ficheiro.path}' em " +
+                        "${(System.nanoTime() - inicio) / 1_000_000} ms."
+            )
         }
     } catch (erro: Exception) {
-        log.warn("Sem freguesias (${erro.message}): GET /geo/freguesia vai responder 503. Gere-as com './pda limites'.")
+        log.warn(
+            "Sem freguesias (${erro.message}): " +
+                    "GET /geo/freguesia vai responder 503. " +
+                    "Gere-as com './pda limites'."
+        )
+
         null
     }
 }
 
 /**
- * Configura plugins e rotas.
+ * Configures application plugins, authentication and routes.
  *
- * Os parâmetros são opcionais para os testes poderem montar só o que precisam:
- * - [bd] `null` → sem as rotas que usam a BD (auth, states, ...);
- * - [tiles] `null` → `GET /tiles/...` existe na mesma mas responde 503 (mapa não configurado);
- * - [freguesias] `null` → `GET /geo/freguesia` existe na mesma mas responde 503 (limites não configurados).
+ * Optional parameters allow tests to initialize only the
+ * functionality they require.
+ *
+ * - [bd] null: database-dependent routes are disabled.
+ * - [tiles] null: map tile requests return 503.
+ * - [freguesias] null: geographical location requests return 503.
+ * - [jwtService] and [accountsRepository] must be provided together.
+ * - [devices] null: push device routes are disabled.
+ * - Authentication is required when database routes are enabled.
  */
 fun Application.module(
     versaoEsquema: Int = 0,
@@ -132,41 +234,80 @@ fun Application.module(
     tiles: OrigemTiles? = null,
     freguesias: LocalizadorFreguesias? = null,
     photosStorage: PhotosStorage = PhotosStorage(),
+    jwtService: JwtService? = null,
+    accountsRepository: AccountAuthLookup? = null,
+    photoVisibilityLookup: PhotoVisibilityLookup? = null,
+    devices: DeviceRepository? = bd?.let(::DatabaseDeviceRepository),
 ) {
     install(CallLogging)
+
     install(ContentNegotiation) {
         json()
     }
+
     instalarErros()
 
+    configureRequestLimits()
+
+    require(
+        (jwtService == null) == (accountsRepository == null)
+    ) {
+        "JWT service and accounts repository must be provided together."
+    }
+
+    require(
+        bd == null || jwtService != null
+    ) {
+        "Authentication must be configured when database routes are enabled."
+    }
+
+    if (jwtService != null && accountsRepository != null) {
+        configureAuthentication(
+            jwtService = jwtService,
+            accountsRepository = accountsRepository,
+        )
+    }
+
     if (tiles == null) {
-        log.info("PDA_TILES_INTERNO_URL não definida: GET /tiles/... vai responder 503 (mapa indisponível).")
+        log.info(
+            "PDA_TILES_INTERNO_URL não definida: " +
+                    "GET /tiles/... vai responder 503 (mapa indisponível)."
+        )
     }
+
     if (freguesias == null) {
-        log.info("Sem freguesias carregadas: GET /geo/freguesia vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO).")
+        log.info(
+            "Sem freguesias carregadas: GET /geo/freguesia " +
+                    "vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO)."
+        )
     }
 
-    routing {
-        // Não depende da BD: o mapa funciona (ou dá 503) com ou sem base de dados.
-        tilesRoutes(tiles)
-        geoRoutes(freguesias)
-        photosRoutes(photosStorage)
-
-        if (bd != null) {
-            authRoutes(bd)
-            statesRoutes(bd)
-        }
-
-        get("/") {
-            call.respondText(sayHello("Ktor"))
-        }
-
-        get("/saude") {
-            bd?.ping()
-            call.respond(
-                HttpStatusCode.OK,
-                SaudeResposta(estado = "ok", versaoEsquema = versaoEsquema),
+    val authService =
+        if (
+            bd != null &&
+            jwtService != null &&
+            accountsRepository != null
+        ) {
+            AuthService(
+                loginAccountLookup = LoginAccountLookup { email ->
+                    bd.findLoginAccount(email)
+                },
+                accountsRepository = accountsRepository,
+                jwtService = jwtService,
             )
+        } else {
+            null
         }
-    }
+
+    configureRoutes(
+        bd = bd,
+        versaoEsquema = versaoEsquema,
+        authService = authService,
+        tiles = tiles,
+        freguesias = freguesias,
+        photosStorage = photosStorage,
+        photoVisibilityLookup = photoVisibilityLookup,
+        authenticationEnabled = jwtService != null,
+        devices = devices,
+    )
 }

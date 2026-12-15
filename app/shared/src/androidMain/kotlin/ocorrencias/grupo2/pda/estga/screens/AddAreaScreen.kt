@@ -32,7 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -52,15 +51,15 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun AddAreaScreen(
-    viewModel: AlertsViewModel = viewModel { AlertsViewModel() },
+    viewModel: AlertsViewModel,
     onBackClick: () -> Unit = {},
     onAreaSaved: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    var distrito by remember { mutableStateOf("selecionar") }
-    var concelho by remember { mutableStateOf("todos") }
-    var freguesia by remember { mutableStateOf("todas") }
+    var distrito by rememberSaveable { mutableStateOf("selecionar") }
+    var concelho by rememberSaveable { mutableStateOf("todos") }
+    var freguesia by rememberSaveable { mutableStateOf("todas") }
 
     AppTheme {
         Scaffold(

@@ -88,8 +88,17 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 | `PDA_FOTOS_DIR` | Não | `./fotos` | Pasta local de fotos |
 | `PDA_TILES_INTERNO_URL` | Não | — (sem ela `/tiles` dá 503) | Endereço interno do contentor de tiles: `http://127.0.0.1:8081/styles/pda` (ver [Mapa](#mapa-tiles)) |
 | `PDA_FREGUESIAS_FICHEIRO` | Não | — (sem ela `/geo/freguesia` dá 503) | Polígonos das freguesias: `mapa/dados/freguesias.geojsonl` (ver [Freguesia de um ponto](#freguesia-de-um-ponto)) |
+| `PDA_FIREBASE_CHAVE` | Não | — (sem ela não se enviam notificações) | Chave da conta de serviço do Firebase: `secrets/firebase.json`, **nunca no git** (ver [`secrets/README.md`](./secrets/README.md)) |
 | `PDA_SERVIDOR_URL_ANDROID` | Não | `http://127.0.0.1:8080` | URL do servidor na app Android |
 | `PDA_SERVIDOR_URL_DESKTOP` | Não | `http://localhost:8080` | URL do servidor na app Desktop |
+
+Ao compilar o Android, `-Ppda.servidor=<url>` tem prioridade sobre `pda.servidor` no `local.properties` da raiz e sobre `PDA_SERVIDOR_URL_ANDROID` no `.env`. A API e o mapa usam este endereço. Para um APK de release, indica um endereço HTTPS.
+
+Por exemplo, para testar com um servidor da rede local:
+
+```sh
+./gradlew :app:androidApp:assembleDebug -Ppda.servidor=http://192.168.1.20:8080
+```
 
 ---
 

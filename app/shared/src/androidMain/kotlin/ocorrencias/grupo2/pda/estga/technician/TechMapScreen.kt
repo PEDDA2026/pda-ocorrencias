@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import ocorrencias.grupo2.pda.estga.components.FilterChipButton
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -45,7 +44,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechMapScreen(
-    viewModel: TechnicianViewModel = viewModel { TechnicianViewModel() },
+    viewModel: TechnicianViewModel,
     onLogoutClick: () -> Unit = {},
     onTasksTabClick: () -> Unit = {},
     onReportClick: () -> Unit = {},

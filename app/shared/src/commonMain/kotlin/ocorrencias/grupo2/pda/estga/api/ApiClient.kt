@@ -5,11 +5,16 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.defaultServerBaseUrl
 
@@ -27,6 +32,8 @@ class ApiClient(
     val baseUrl: String = defaultServerBaseUrl,
     val sessionStore: SessionStore = InMemorySessionStore(),
 ) {
+    private val serverUrl = Url(baseUrl.trimEnd('/') + "/")
+
     @PublishedApi
     internal val httpClient: HttpClient = HttpClient {
         expectSuccess = false
@@ -39,11 +46,11 @@ class ApiClient(
             socketTimeoutMillis = 15_000
         }
         defaultRequest {
+            val sameServer = url.host.isEmpty() ||
+                (url.host == serverUrl.host && url.protocol == serverUrl.protocol && url.port == serverUrl.port)
             url(baseUrl.trimEnd('/') + "/")
+            if (sameServer) sessionStore.read()?.let { bearerAuth(it.token) }
         }
-        // Quando o servidor tiver login (token), instalar aqui o plugin do Ktor:
-        //   install(Auth) { bearer { loadTokens { sessionStore.read()?.let { BearerTokens(it.token, null) } } } }
-        // (dependência io.ktor:ktor-client-auth).
     }
 
     /**
@@ -80,20 +87,32 @@ class ApiClient(
             }
         }
 
-        if (status == HttpStatusCode.Unauthorized.value) {
-            sessionStore.clear()
-        }
-        // TODO: 403 com CONTA_BLOQUEADA também deve limpar a sessão (PEDDA-17),
-        //  mas o ErroApi do servidor ainda não traz esse código.
-
-        val serverMessage = try {
-            json.decodeFromString<ApiErrorResponse>(response.bodyAsText()).mensagem
+        val error = try {
+            json.decodeFromString<ApiErrorResponse>(response.bodyAsText())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             null
         }
-        return errorFromStatus(status, serverMessage, fallbackMessage)
+        val sessionRejected = (status == HttpStatusCode.Unauthorized.value &&
+            error?.codigoErro != "CREDENCIAIS_INVALIDAS") ||
+            (status == HttpStatusCode.Forbidden.value && error?.codigoErro == "CONTA_BLOQUEADA")
+        val authorization = response.call.request.headers[HttpHeaders.Authorization]
+        if (sessionRejected && authorization?.startsWith("Bearer ") == true) {
+            withContext(Dispatchers.IO) {
+                try {
+                    sessionStore.clearIfTokenMatches(authorization.removePrefix("Bearer "))
+                } catch (_: IllegalStateException) {
+                    return@withContext
+                }
+            }
+        }
+        return errorFromStatus(status, error?.mensagem, fallbackMessage)
+    }
+
+    /** Fecha o motor HTTP quando o proprietário das APIs termina. */
+    fun close() {
+        httpClient.close()
     }
 
     companion object {

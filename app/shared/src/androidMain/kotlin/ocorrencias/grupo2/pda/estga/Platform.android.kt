@@ -8,7 +8,13 @@ class AndroidPlatform : Platform {
 
 actual fun getPlatform(): Platform = AndroidPlatform()
 
-// Vem de PDA_SERVIDOR_URL_ANDROID no .env (omissão: http://127.0.0.1:8080).
-// Com 127.0.0.1 usar `adb reverse tcp:8080 tcp:8080` (funciona mesmo com a VPN da UA ligada e em telemóveis USB).
-// Mudar para o URL HTTPS público em produção.
-actual val defaultServerBaseUrl: String = ServerConfig.ANDROID_URL
+@Volatile
+private var androidServerBaseUrl: String = "http://127.0.0.1:8080"
+
+/** Called at application startup before creating the shared API client. */
+fun configureAndroidServerBaseUrl(baseUrl: String) {
+    androidServerBaseUrl = baseUrl
+}
+
+actual val defaultServerBaseUrl: String
+    get() = androidServerBaseUrl

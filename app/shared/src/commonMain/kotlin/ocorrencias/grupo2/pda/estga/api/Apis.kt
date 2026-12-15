@@ -15,4 +15,5 @@ class Apis(val client: ApiClient = ApiClient.default) {
     val admin = AdminApi(client)
     val photos = PhotosApi(client)
     val tiles = TilesApi(client)
+    val devices = DevicesApi(client)
 }

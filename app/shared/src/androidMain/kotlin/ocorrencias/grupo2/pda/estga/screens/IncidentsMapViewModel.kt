@@ -2,13 +2,18 @@ package ocorrencias.grupo2.pda.estga.screens
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.TilesApi
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
@@ -50,8 +55,10 @@ class IncidentsMapViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
     private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
     private val tilesApi: TilesApi = TilesApi(),
-) : ViewModel() {
+) : ViewModelBase() {
 
+    private var tilesJob: Job? = null
+    private var tilesZoom = -1 // zoom dos tiles que estão no estado
     private val _uiState = MutableStateFlow(IncidentsMapState())
     val uiState: StateFlow<IncidentsMapState> = _uiState.asStateFlow()
 
@@ -61,7 +68,7 @@ class IncidentsMapViewModel(
     }
 
     fun loadMapData() {
-        viewModelScope.launch {
+        scope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val states = stateRepository.getStates()
             val statesByCode = states.associateBy { it.dbCode }
@@ -78,7 +85,8 @@ class IncidentsMapViewModel(
     }
 
     fun loadTilesGrid() {
-        viewModelScope.launch {
+        tilesJob?.cancel()
+        tilesJob = scope.launch {
             val state = _uiState.value
             val z = state.zoom.coerceIn(0, 18)
             val n = 1 shl z
@@ -86,42 +94,51 @@ class IncidentsMapViewModel(
             val cx = floor(n * (state.currentLon + 180.0) / 360.0).toInt()
             val cy = floor(n * (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0).toInt()
 
-            val newTiles = mutableMapOf<Pair<Int, Int>, ImageBitmap>()
+            // Grelha 10x10 (-5..4), do centro para fora
+            val grelha = buildList {
+                for (tx in cx - 5..cx + 4) {
+                    for (ty in cy - 5..cy + 4) {
+                        if (tx in 0 until n && ty in 0 until n) add(Pair(tx, ty))
+                    }
+                }
+            }.sortedBy { (tx, ty) -> (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy) }
+
+            // No mesmo zoom, aproveita os tiles que já cá estão
+            val mantidos = if (z == tilesZoom) state.tiles.filterKeys { it in grelha } else emptyMap()
+            tilesZoom = z
+            _uiState.update {
+                it.copy(centerTileX = cx, centerTileY = cy, tiles = mantidos, tileLoadError = null)
+            }
+
+            val vagas = Semaphore(PEDIDOS_EM_PARALELO)
             var lastError: String? = null
 
-            // Carrega grelha 10x10 de tiles (-5..4) para preencher amplamente ecrãs de alta resolução
-            for (dx in -5..4) {
-                for (dy in -5..4) {
-                    val tx = cx + dx
-                    val ty = cy + dy
-                    if (tx in 0 until n && ty in 0 until n) {
-                        when (val result = tilesApi.getTileResult(z, tx, ty, highDensity = false)) {
-                            is AppResult.Success -> {
-                                try {
-                                    result.data.decodeToImageBitmap().let { bitmap ->
-                                        newTiles[Pair(tx, ty)] = bitmap
+            coroutineScope {
+                grelha.filter { it !in mantidos }.forEach { chave ->
+                    launch {
+                        vagas.withPermit {
+                            when (val result = tilesApi.getTileResult(z, chave.first, chave.second, highDensity = false)) {
+                                is AppResult.Success -> {
+                                    val bitmap = withContext(Dispatchers.Default) {
+                                        runCatching { result.data.decodeToImageBitmap() }.getOrNull()
                                     }
-                                } catch (_: Exception) {}
-                            }
-                            is AppResult.Error -> {
-                                lastError = when (result) {
-                                    is AppResult.Rejected -> "Servidor recusou (HTTP ${result.statusCode})"
-                                    is AppResult.ServerFailure -> "Falha no servidor (HTTP ${result.statusCode})"
-                                    is AppResult.NoConnection -> "Sem ligação ao servidor"
+                                    // Mostra cada tile assim que chega
+                                    if (bitmap != null) {
+                                        _uiState.update { it.copy(tiles = it.tiles + (chave to bitmap)) }
+                                    }
                                 }
+                                is AppResult.Rejected -> lastError = "Servidor recusou (HTTP ${result.statusCode})"
+                                is AppResult.ServerFailure -> lastError = "Falha no servidor (HTTP ${result.statusCode})"
+                                is AppResult.NoConnection -> lastError = "Sem ligação ao servidor"
                             }
                         }
                     }
                 }
             }
 
-            _uiState.update {
-                it.copy(
-                    centerTileX = cx,
-                    centerTileY = cy,
-                    tiles = newTiles,
-                    tileLoadError = if (newTiles.isEmpty()) lastError else null,
-                )
+            // Só há erro se não veio nenhum tile
+            if (_uiState.value.tiles.isEmpty()) {
+                _uiState.update { it.copy(tileLoadError = lastError) }
             }
         }
     }
@@ -182,5 +199,10 @@ class IncidentsMapViewModel(
 
     fun onTabSelected(tab: MainNavTab) {
         _uiState.update { it.copy(selectedTab = tab) }
+    }
+
+    private companion object {
+        /** O OkHttp, por omissão, só faz 5 pedidos ao mesmo tempo ao mesmo servidor. */
+        const val PEDIDOS_EM_PARALELO = 5
     }
 }

@@ -1,4 +1,4 @@
-o# Documentação de Views e Arquitetura - PDA Ocorrências
+# Documentação de Views e Arquitetura - PDA Ocorrências
 
 Este documento descreve o funcionamento das implementações de interface gráfica (Views), componentes reutilizáveis, o que já se encontra concluído e o que está planeado para desenvolvimentos futuros.
 
@@ -65,6 +65,7 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 - [ ] **Integração Real com Repositórios de Produção**: Substituir implementações `Fake` restantes por chamadas reais aos endpoints do servidor Ktor e base de dados PostgreSQL para submissão de ocorrências, votos, validações e respostas.
 - [ ] **Testes Unitários e de Integração**: Expandir a cobertura de testes em `commonTest`, `androidHostTest` e `jvmTest` para todos os ViewModels e Repositórios.
 - [ ] **Expansão Desktop**: Otimizar e ligar os novos ecrãs na aplicação Desktop (`:app:desktopApp`) onde aplicável.
+<<<<<<< HEAD
 
 ---
 

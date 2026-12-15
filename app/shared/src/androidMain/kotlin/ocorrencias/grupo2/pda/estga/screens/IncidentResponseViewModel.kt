@@ -1,6 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import androidx.lifecycle.ViewModel
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +13,7 @@ data class IncidentResponseState(
     val photoRefs: List<String> = listOf(PhotosApi.DEFAULT_REF),
 )
 
-class IncidentResponseViewModel : ViewModel() {
+class IncidentResponseViewModel : ViewModelBase() {
     private val _uiState = MutableStateFlow(IncidentResponseState())
     val uiState: StateFlow<IncidentResponseState> = _uiState.asStateFlow()
 }
