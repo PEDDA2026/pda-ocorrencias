@@ -10,23 +10,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.navigation.navArgument
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.notifications.NotificationPermissionButton
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoApp
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
@@ -61,20 +60,13 @@ import ocorrencias.grupo2.pda.estga.technician.TechnicianViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
 @Composable
-internal fun AppAndroid(vm: AppViewModel, modelos: ModelosDeEcra) {
+internal fun AppAndroid(raiz: RaizViewModel) {
+    val vm = raiz.app
+    val modelos = raiz.modelosDeEcra
     val destino by vm.destino.collectAsStateWithLifecycle()
+    val erroAoSair by raiz.erroAoSair.collectAsStateWithLifecycle()
     modelos.selecionarDestino(destino)
-    val scope = rememberCoroutineScope()
-    var erroAoSair by remember { mutableStateOf(false) }
-    val sair: () -> Unit = {
-        scope.launch {
-            try {
-                withContext(Dispatchers.IO) { vm.terminarSessao() }
-            } catch (_: IllegalStateException) {
-                erroAoSair = true
-            }
-        }
-    }
+    val sair = raiz::terminarSessao
 
     AppTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -82,8 +74,8 @@ internal fun AppAndroid(vm: AppViewModel, modelos: ModelosDeEcra) {
             key(vm, destino) {
                 when (destino) {
                     DestinoApp.Login -> NavegacaoLogin(vm, modelos)
-                    DestinoApp.Publico -> NavegacaoPublica(vm, modelos, sair)
-                    DestinoApp.Tecnico -> NavegacaoTecnico(vm, modelos, sair)
+                    DestinoApp.Publico -> NavegacaoPublica(raiz, sair)
+                    DestinoApp.Tecnico -> NavegacaoTecnico(raiz, sair)
                     DestinoApp.SoDesktop -> Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -96,10 +88,10 @@ internal fun AppAndroid(vm: AppViewModel, modelos: ModelosDeEcra) {
             }
             if (erroAoSair) {
                 AlertDialog(
-                    onDismissRequest = { erroAoSair = false },
+                    onDismissRequest = raiz::fecharErroAoSair,
                     text = { Text("Não foi possível apagar a sessão do dispositivo.") },
                     confirmButton = {
-                        TextButton(onClick = { erroAoSair = false }) { Text("OK") }
+                        TextButton(onClick = raiz::fecharErroAoSair) { Text("OK") }
                     },
                 )
             }
@@ -129,7 +121,9 @@ private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra) {
 }
 
 @Composable
-private fun NavegacaoPublica(vm: AppViewModel, modelos: ModelosDeEcra, sair: () -> Unit) {
+private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
+    val vm = raiz.app
+    val modelos = raiz.modelosDeEcra
     val estados = remember(vm) { ApiStateRepository(vm.apis.states) }
     val navController = rememberNavController()
     val handleTabSelected: (MainNavTab) -> Unit = { tab ->
@@ -187,11 +181,13 @@ private fun NavegacaoPublica(vm: AppViewModel, modelos: ModelosDeEcra, sair: () 
             )
         }
         composable("configuredAreas") { entrada ->
+            val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
             ConfiguredAreasScreen(
                 viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel() },
                 onBackClick = { navController.popBackStack() },
                 onAddAreaClick = { navController.navigate("addArea") },
                 onTabSelected = handleTabSelected,
+                notificationAction = { if (sessao != null) NotificationPermissionButton() },
             )
         }
         composable("addArea") { entrada ->
@@ -210,9 +206,10 @@ private fun NavegacaoPublica(vm: AppViewModel, modelos: ModelosDeEcra, sair: () 
                 onTabSelected = handleTabSelected,
             )
         }
-        composable("incidentDetail") { entrada ->
+        composable("incidentDetail?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
+            val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
             IncidentDetailScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { IncidentDetailViewModel() },
+                viewModel = modeloDeEcra(modelos, entrada) { IncidentDetailViewModel(id) },
                 photosApi = vm.apis.photos,
                 onBackClick = { navController.popBackStack() },
                 onViewOnMapClick = { navController.navigate("incidentsMap") },
@@ -252,10 +249,13 @@ private fun NavegacaoPublica(vm: AppViewModel, modelos: ModelosDeEcra, sair: () 
             )
         }
     }
+    AbrirOcorrenciaPendente(raiz, navController, "incidentDetail")
 }
 
 @Composable
-private fun NavegacaoTecnico(vm: AppViewModel, modelos: ModelosDeEcra, sair: () -> Unit) {
+private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
+    val vm = raiz.app
+    val modelos = raiz.modelosDeEcra
     val estados = remember(vm) { ApiStateRepository(vm.apis.states) }
     val navController = rememberNavController()
     NavHost(navController, startDestination = "techTasks") {
@@ -282,8 +282,9 @@ private fun NavegacaoTecnico(vm: AppViewModel, modelos: ModelosDeEcra, sair: () 
                 onReportSubmitted = { navController.popBackStack() },
             )
         }
-        composable("techDetail") {
+        composable("techDetail?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
             TechIncidentDetailScreen(
+                incidentId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 },
                 photosApi = vm.apis.photos,
                 onBackClick = { navController.popBackStack() },
                 onReplyClick = { navController.navigate("techResponse") },
@@ -297,5 +298,28 @@ private fun NavegacaoTecnico(vm: AppViewModel, modelos: ModelosDeEcra, sair: () 
                 onSubmitClick = { navController.popBackStack() },
             )
         }
+    }
+    AbrirOcorrenciaPendente(raiz, navController, "techDetail")
+}
+
+private const val ARG_OCORRENCIA = "ocorrenciaId"
+
+private val argumentoOcorrencia = listOf(navArgument(ARG_OCORRENCIA) {
+    type = NavType.IntType
+    defaultValue = 0
+})
+
+@Composable
+private fun AbrirOcorrenciaPendente(raiz: RaizViewModel, navController: NavHostController, rota: String) {
+    val pendente by raiz.ocorrenciaPendente.collectAsStateWithLifecycle()
+    LaunchedEffect(pendente) {
+        val id = pendente ?: return@LaunchedEffect
+        val atual = navController.currentBackStackEntry
+        if (atual?.destination?.route != "$rota?$ARG_OCORRENCIA={$ARG_OCORRENCIA}" ||
+            atual.arguments?.getInt(ARG_OCORRENCIA) != id
+        ) {
+            navController.navigate("$rota?$ARG_OCORRENCIA=$id")
+        }
+        raiz.consumirOcorrencia(id)
     }
 }

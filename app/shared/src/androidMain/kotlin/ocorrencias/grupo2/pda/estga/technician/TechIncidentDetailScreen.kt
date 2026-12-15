@@ -51,6 +51,7 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechIncidentDetailScreen(
+    incidentId: Int? = null,
     photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
     onReplyClick: () -> Unit = {},
@@ -107,6 +108,7 @@ fun TechIncidentDetailScreen(
                     }
                 }
 
+                incidentId?.let { Text("Ocorrência #$it · Dados de exemplo") }
                 // Título
                 Text(
                     text = "Buraco na via pública perto do centro",

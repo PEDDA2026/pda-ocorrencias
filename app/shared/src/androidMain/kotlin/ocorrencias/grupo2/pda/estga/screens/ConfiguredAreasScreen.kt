@@ -21,7 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +54,7 @@ fun ConfiguredAreasScreen(
     onBackClick: () -> Unit = {},
     onAddAreaClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
+    notificationAction: @Composable () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
@@ -121,23 +123,32 @@ fun ConfiguredAreasScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                OutlinedButton(
-                    onClick = onAddAreaClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, cor_primaria),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_primaria),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Adicionar nova área", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                }
+                AlertSettingsButton("Adicionar nova área", Icons.Rounded.Add, onAddAreaClick)
+                notificationAction()
 
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+fun NotificationSettingsButton(onClick: () -> Unit) {
+    AlertSettingsButton("Permitir notificações", Icons.Rounded.Notifications, onClick)
+}
+
+@Composable
+private fun AlertSettingsButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, cor_primaria),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_primaria),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
