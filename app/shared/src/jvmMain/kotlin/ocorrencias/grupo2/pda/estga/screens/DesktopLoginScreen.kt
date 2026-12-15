@@ -36,19 +36,20 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.components.LabeledField
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun DesktopLoginScreen(
-    viewModel: DesktopLoginViewModel,
+    viewModel: LoginViewModel,
     externalError: String? = null,
     onClearExternalError: () -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val errorToDisplay = state.errorMessage ?: externalError
-    val canInteract = !state.isLoading
+    val state by viewModel.estado.collectAsState()
+    val errorToDisplay = state.erro ?: externalError
+    val canInteract = !state.aEnviar
 
     AppTheme {
         Surface(
@@ -134,7 +135,7 @@ fun DesktopLoginScreen(
                                 value = state.email,
                                 onValueChange = {
                                     onClearExternalError()
-                                    viewModel.onEmailChanged(it)
+                                    viewModel.alterarEmail(it)
                                 },
                                 enabled = canInteract,
                                 placeholder = "gestor@entidade.pt",
@@ -148,7 +149,7 @@ fun DesktopLoginScreen(
                                 value = state.password,
                                 onValueChange = {
                                     onClearExternalError()
-                                    viewModel.onPasswordChanged(it)
+                                    viewModel.alterarPassword(it)
                                 },
                                 enabled = canInteract,
                                 visualTransformation = PasswordVisualTransformation(),
@@ -160,9 +161,9 @@ fun DesktopLoginScreen(
                             Button(
                                 onClick = {
                                     onClearExternalError()
-                                    viewModel.onLoginClicked()
+                                    viewModel.entrar()
                                 },
-                                enabled = canInteract,
+                                enabled = state.podeEntrar,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp),
@@ -171,7 +172,7 @@ fun DesktopLoginScreen(
                                 ),
                                 shape = RoundedCornerShape(8.dp),
                             ) {
-                                if (state.isLoading) {
+                                if (state.aEnviar) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         color = MaterialTheme.colorScheme.onPrimary,

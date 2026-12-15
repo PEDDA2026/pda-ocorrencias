@@ -47,7 +47,7 @@ import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapViewModel
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
-import ocorrencias.grupo2.pda.estga.screens.LoginViewModel
+import ocorrencias.grupo2.pda.estga.screens.criarLoginViewModel
 import ocorrencias.grupo2.pda.estga.screens.PerfilScreen
 import ocorrencias.grupo2.pda.estga.screens.PerfilViewModel
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
@@ -105,7 +105,9 @@ private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra) {
     NavHost(navController, startDestination = "login") {
         composable("login") { entrada ->
             LoginScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { LoginViewModel(vm.apis.auth, vm.apis.client.sessionStore) },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    criarLoginViewModel(vm.apis.auth, vm.apis.client.sessionStore)
+                },
                 onNavigateToCreateAccount = { navController.navigate("createAccount") },
                 onContinueAsGuest = vm::continuarComoVisitante,
             )

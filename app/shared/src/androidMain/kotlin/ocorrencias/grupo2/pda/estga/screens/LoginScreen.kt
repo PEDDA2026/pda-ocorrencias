@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.painterResource
 
+import ocorrencias.grupo2.pda.estga.presentation.contas.LoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import pdaocorrencias.app.shared.generated.resources.Res
 import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
@@ -26,8 +27,8 @@ fun LoginScreen(
     onNavigateToCreateAccount: () -> Unit = {},
     onContinueAsGuest: () -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsState()
-    val canInteract = !state.isLoading && !state.authenticated
+    val state by viewModel.estado.collectAsState()
+    val canInteract = !state.aEnviar
 
     AppTheme{
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background){
@@ -49,7 +50,7 @@ fun LoginScreen(
                 OutlinedTextField(
                     value = state.email,
                     enabled = canInteract,
-                    onValueChange = { viewModel.onEmailChanged(it) },
+                    onValueChange = { viewModel.alterarEmail(it) },
                     label = { Text("Email") },
                     modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true
                 )
@@ -59,7 +60,7 @@ fun LoginScreen(
                 OutlinedTextField(
                     value = state.password,
                     enabled = canInteract,
-                    onValueChange = { viewModel.onPasswordChanged(it) },
+                    onValueChange = { viewModel.alterarPassword(it) },
                     label = { Text("Password") },
                     modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true
@@ -67,17 +68,17 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                state.errorMessage?.let { message ->
+                state.erro?.let { message ->
                     Text(message, color = MaterialTheme.colorScheme.error)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 Button(
-                    onClick = viewModel::onLoginClicked,
-                    enabled = canInteract,
+                    onClick = viewModel::entrar,
+                    enabled = state.podeEntrar,
                     modifier = Modifier.fillMaxWidth().height(50.dp),
                 ) {
-                    Text(if (state.isLoading) "A iniciar sessão…" else "Entrar", fontSize = 16.sp)
+                    Text(if (state.aEnviar) "A iniciar sessão…" else "Entrar", fontSize = 16.sp)
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))

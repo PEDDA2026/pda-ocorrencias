@@ -23,11 +23,11 @@ class DesktopLoginViewModelTest {
     fun `login rejects blank fields before calling api`() {
         val store = InMemorySessionStore()
         val client = ApiClient("http://127.0.0.1:1", store)
-        val loginVm = DesktopLoginViewModel(Apis(client).auth, store, Dispatchers.Unconfined)
+        val loginVm = criarLoginViewModelDesktop(Apis(client).auth, store, Dispatchers.Unconfined)
         try {
-            loginVm.onLoginClicked()
-            assertEquals("Introduz o email e a palavra-passe.", loginVm.uiState.value.errorMessage)
-            assertFalse(loginVm.uiState.value.isLoading)
+            loginVm.entrar()
+            assertEquals("Introduz o email e a palavra-passe.", loginVm.estado.value.erro)
+            assertFalse(loginVm.estado.value.aEnviar)
         } finally {
             loginVm.limpar()
             client.close()
@@ -65,43 +65,43 @@ class DesktopLoginViewModelTest {
         val client = ApiClient("http://127.0.0.1:${server.address.port}", store)
         val apis = Apis(client)
         val rootVm = DesktopViewModel(apis, store, Dispatchers.Unconfined)
-        val loginVm = DesktopLoginViewModel(apis.auth, store, Dispatchers.Unconfined)
+        val loginVm = criarLoginViewModelDesktop(apis.auth, store, Dispatchers.Unconfined)
 
         try {
             // 1. Cidadão é recusado e o formulário permanece interativo
             nextRole.set("CIDADAO")
-            loginVm.onEmailChanged("cidadao@ocorrencias.pt")
-            loginVm.onPasswordChanged("SenhaForte123")
-            loginVm.onLoginClicked()
-            waitUntil { !loginVm.uiState.value.isLoading }
+            loginVm.alterarEmail("cidadao@ocorrencias.pt")
+            loginVm.alterarPassword("SenhaForte123")
+            loginVm.entrar()
+            waitUntil { !loginVm.estado.value.aEnviar }
 
             assertEquals(DestinoDesktop.Login, rootVm.destino.value)
             assertEquals("Esta conta usa a app Android", rootVm.erro.value)
             assertNull(store.read())
-            assertFalse(loginVm.uiState.value.isLoading)
+            assertFalse(loginVm.estado.value.aEnviar)
 
             // 2. Gestor de entidade entra no painel de entidade
             nextRole.set("GESTOR_ENTIDADE")
             rootVm.limparErro()
-            loginVm.onEmailChanged("entidade@ocorrencias.pt")
-            loginVm.onPasswordChanged("SenhaForte123")
-            loginVm.onLoginClicked()
-            waitUntil { rootVm.destino.value == DestinoDesktop.Entidade && !loginVm.uiState.value.isLoading }
+            loginVm.alterarEmail("entidade@ocorrencias.pt")
+            loginVm.alterarPassword("SenhaForte123")
+            loginVm.entrar()
+            waitUntil { rootVm.destino.value == DestinoDesktop.Entidade && !loginVm.estado.value.aEnviar }
 
             assertEquals(DestinoDesktop.Entidade, rootVm.destino.value)
             assertNull(rootVm.erro.value)
             assertNotNull(store.read())
-            assertEquals("", loginVm.uiState.value.password)
+            assertEquals("", loginVm.estado.value.password)
 
             // 3. Logout regressa ao login e gestor da plataforma entra no painel de gestor
             rootVm.terminarSessao()
             assertEquals(DestinoDesktop.Login, rootVm.destino.value)
 
             nextRole.set("GESTOR_PLATAFORMA")
-            loginVm.onEmailChanged("admin@ocorrencias.pt")
-            loginVm.onPasswordChanged("SenhaForte123")
-            loginVm.onLoginClicked()
-            waitUntil { rootVm.destino.value == DestinoDesktop.Gestor && !loginVm.uiState.value.isLoading }
+            loginVm.alterarEmail("admin@ocorrencias.pt")
+            loginVm.alterarPassword("SenhaForte123")
+            loginVm.entrar()
+            waitUntil { rootVm.destino.value == DestinoDesktop.Gestor && !loginVm.estado.value.aEnviar }
 
             assertEquals(DestinoDesktop.Gestor, rootVm.destino.value)
             assertEquals("GESTOR_PLATAFORMA", store.read()?.user?.role)
