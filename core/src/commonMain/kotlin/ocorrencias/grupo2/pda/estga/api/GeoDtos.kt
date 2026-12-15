@@ -22,3 +22,13 @@ data class FreguesiaDto(
     val distritoId: String,
     val distritoName: String,
 )
+
+/**
+ * Item das listas geográficas em cascata (`GET /geo/distritos`,
+ * `GET /geo/distritos/{id}/concelhos`, `GET /geo/concelhos/{id}/freguesias`).
+ */
+@Serializable
+data class GeoItemDto(
+    val id: String,
+    val name: String,
+)
