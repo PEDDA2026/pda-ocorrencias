@@ -17,12 +17,6 @@ class AuthApi(
             }
         }
 
-    suspend fun loginSession(email: String, password: String): AppResult<Session> =
-        when (val result = login(email, password)) {
-            is AppResult.Success -> AppResult.Success(Session(result.data.token, result.data.user))
-            is AppResult.Error -> result
-        }
-
     suspend fun register(
         name: String,
         email: String,
