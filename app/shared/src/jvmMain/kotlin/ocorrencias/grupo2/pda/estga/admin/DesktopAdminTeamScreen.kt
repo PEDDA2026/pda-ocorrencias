@@ -125,6 +125,8 @@ fun DesktopAdminTeamScreen(
                     onFormPasswordChanged = { viewModel.onFormPasswordChanged(it) },
                     formConfirmPassword = uiState.formConfirmPassword,
                     onFormConfirmPasswordChanged = { viewModel.onFormConfirmPasswordChanged(it) },
+                    formRole = uiState.formRole,
+                    onFormRoleChanged = { viewModel.onFormRoleChanged(it) },
                     onCreateClick = { /* create! */ }
                 )
             }
@@ -176,6 +178,8 @@ private fun AdminTeamCreatePanel(
     onFormPasswordChanged: (String) -> Unit,
     formConfirmPassword: String,
     onFormConfirmPasswordChanged: (String) -> Unit,
+    formRole: String,
+    onFormRoleChanged: (String) -> Unit,
     onCreateClick: () -> Unit
 ) {
     Column(
@@ -213,6 +217,33 @@ private fun AdminTeamCreatePanel(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
         )
+
+        // Seleção de Cargo
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text("Cargo:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = formRole == "Gestor",
+                    onClick = { onFormRoleChanged("Gestor") },
+                    colors = RadioButtonDefaults.colors(selectedColor = cor_primaria)
+                )
+                Text("Gestor", fontSize = 14.sp)
+            }
+            
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(
+                    selected = formRole == "Técnico",
+                    onClick = { onFormRoleChanged("Técnico") },
+                    colors = RadioButtonDefaults.colors(selectedColor = cor_primaria)
+                )
+                Text("Técnico", fontSize = 14.sp)
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(

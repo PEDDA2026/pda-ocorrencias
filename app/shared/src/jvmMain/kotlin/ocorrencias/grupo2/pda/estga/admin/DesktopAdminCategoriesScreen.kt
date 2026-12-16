@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
+
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
@@ -50,17 +50,7 @@ fun DesktopAdminCategoriesScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Botão "Nova Categoria"
-                Button(
-                    onClick = { viewModel.resetToCreateMode() },
-                    colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = "Nova Categoria", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Nova categoria", fontWeight = FontWeight.Bold)
-                }
+                // Botão "Nova Categoria" removido
 
                 // Lista de Categorias
                 LazyColumn(
