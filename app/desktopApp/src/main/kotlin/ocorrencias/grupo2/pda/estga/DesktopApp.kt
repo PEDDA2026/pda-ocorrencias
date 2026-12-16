@@ -27,7 +27,7 @@ fun DesktopApp(vm: DesktopViewModel) {
     val session by vm.apis.client.sessionStore.session.collectAsState()
 
     Surface(modifier = Modifier.fillMaxSize(), color = cor_fundo_feed) {
-        key(vm, destino, session?.user) {
+        key(vm, destino, session?.user?.id) {
             when (destino) {
                 DestinoDesktop.Login -> {
                     val loginViewModel = remember(vm) {
@@ -61,7 +61,13 @@ fun DesktopApp(vm: DesktopViewModel) {
                             onDispose { owner.viewModelStore.clear() }
                         }
                         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                            DesktopRouter(initialScreen, user, vm::terminarSessao)
+                            DesktopRouter(
+                                initialScreen = initialScreen,
+                                user = user,
+                                apis = vm.apis,
+                                sessionStore = vm.apis.client.sessionStore,
+                                onLogoutClick = vm::terminarSessao,
+                            )
                         }
                     }
                 }
