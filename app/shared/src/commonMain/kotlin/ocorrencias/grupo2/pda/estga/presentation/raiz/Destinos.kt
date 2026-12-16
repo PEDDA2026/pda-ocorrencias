@@ -1,5 +1,7 @@
 package ocorrencias.grupo2.pda.estga.presentation.raiz
 
+import ocorrencias.grupo2.pda.estga.users.UserRoles
+
 /** Destinos de entrada; os ecrãs concretos são fornecidos por cada plataforma. */
 sealed interface DestinoApp {
     data object Login : DestinoApp
@@ -15,8 +17,8 @@ sealed interface DestinoDesktop {
 }
 
 internal object Papeis {
-    const val CIDADAO = "CIDADAO"
-    const val TECNICO = "TECNICO"
-    const val GESTOR_ENTIDADE = "GESTOR_ENTIDADE"
-    const val GESTOR_PLATAFORMA = "GESTOR_PLATAFORMA"
+    const val CIDADAO = UserRoles.CITIZEN
+    const val TECNICO = UserRoles.TECHNICIAN
+    const val GESTOR_ENTIDADE = UserRoles.ENTITY_MANAGER
+    const val GESTOR_PLATAFORMA = UserRoles.PLATFORM_MANAGER
 }
