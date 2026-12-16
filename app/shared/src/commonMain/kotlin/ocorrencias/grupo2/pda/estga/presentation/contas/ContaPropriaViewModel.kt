@@ -13,14 +13,6 @@ import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.api.SessionStore
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 
-private val EMAIL_REGEX =
-    Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
-
-private const val MAX_NAME_LENGTH = 100
-private const val MAX_EMAIL_LENGTH = 254
-private const val MIN_PASSWORD_LENGTH = 8
-private const val MAX_PASSWORD_BYTES = 72
-
 enum class ContaPropriaCampo {
     NOME,
     EMAIL,
@@ -187,32 +179,14 @@ class ContaPropriaViewModel(
         novaPassword: String,
         confirmacao: String,
     ): String? {
-        if (nome.isEmpty()) return "O nome é obrigatório."
-        if (nome.length > MAX_NAME_LENGTH) {
-            return "O nome não pode exceder $MAX_NAME_LENGTH caracteres."
-        }
-        if (email.isEmpty() || email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.matches(email)) {
-            return "Introduz um endereço de email válido."
-        }
-
+        AccountValidation.validateProfile(nome, email)?.let { return it }
         if (wantsPasswordChange) {
-            if (passwordAtual.isEmpty()) {
-                return "Indica a password atual para alterar a password."
-            }
-            if (novaPassword.isEmpty()) {
-                return "Indica a nova password."
-            }
-            if (novaPassword.length < MIN_PASSWORD_LENGTH) {
-                return "A nova password deve ter pelo menos $MIN_PASSWORD_LENGTH caracteres."
-            }
-            if (novaPassword.encodeToByteArray().size > MAX_PASSWORD_BYTES) {
-                return "A nova password não pode exceder $MAX_PASSWORD_BYTES bytes."
-            }
-            if (novaPassword != confirmacao) {
-                return "A confirmação da password não coincide."
-            }
+            return AccountValidation.validatePasswordChange(
+                currentPassword = passwordAtual,
+                newPassword = novaPassword,
+                confirmPassword = confirmacao,
+            )
         }
-
         return null
     }
 }

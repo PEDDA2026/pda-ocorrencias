@@ -21,11 +21,15 @@ import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.notifications.NotificationPermissionButton
+import ocorrencias.grupo2.pda.estga.presentation.contas.ProfileViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoApp
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
@@ -48,8 +52,7 @@ import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapViewModel
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
 import ocorrencias.grupo2.pda.estga.screens.createLoginViewModel
-import ocorrencias.grupo2.pda.estga.screens.PerfilScreen
-import ocorrencias.grupo2.pda.estga.screens.PerfilViewModel
+import ocorrencias.grupo2.pda.estga.screens.ProfileScreen
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechIncidentDetailScreen
@@ -142,11 +145,20 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                 popUpTo("alerts") { inclusive = true }
                 launchSingleTop = true
             }
-            MainNavTab.PERFIL -> navController.navigate("perfil") {
-                popUpTo("perfil") { inclusive = true }
+            MainNavTab.PERFIL -> navController.navigate("profileGraph") {
+                popUpTo("profileGraph") { inclusive = true }
                 launchSingleTop = true
             }
         }
+    }
+    val createProfileViewModel: () -> ProfileViewModel = {
+        ProfileViewModel(
+            api = vm.apis.auth,
+            sessionStore = vm.apis.client.sessionStore,
+            onAccountDeleted = {
+                withContext(Dispatchers.IO) { vm.terminarSessao() }
+            },
+        )
     }
 
     NavHost(navController, startDestination = "incidentsFeed") {
@@ -225,30 +237,34 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                 onBackClick = { navController.popBackStack() },
             )
         }
-        composable("perfil") {
-            val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
-            PerfilScreen(
-                utilizador = sessao?.user,
-                onChangePasswordClick = { navController.navigate("changePassword") },
-                onLogoutClick = sair,
-                onDeleteAccountClick = { navController.navigate("deleteAccount") },
-                onTabSelected = handleTabSelected,
-            )
-        }
-        composable("changePassword") { entrada ->
-            ChangePasswordScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { PerfilViewModel() },
-                onBackClick = { navController.popBackStack() },
-                onPasswordChanged = { navController.popBackStack() },
-                onTabSelected = handleTabSelected,
-            )
-        }
-        composable("deleteAccount") {
-            DeleteAccountScreen(
-                onCancelClick = { navController.popBackStack() },
-                onAccountDeleted = sair,
-                onTabSelected = handleTabSelected,
-            )
+        navigation(startDestination = "perfil", route = "profileGraph") {
+            composable("perfil") { entrada ->
+                val profileEntry = remember(entrada) { navController.getBackStackEntry("profileGraph") }
+                ProfileScreen(
+                    viewModel = modeloDeEcra(modelos, profileEntry, createProfileViewModel),
+                    onChangePasswordClick = { navController.navigate("changePassword") },
+                    onLogoutClick = sair,
+                    onDeleteAccountClick = { navController.navigate("deleteAccount") },
+                    onTabSelected = handleTabSelected,
+                )
+            }
+            composable("changePassword") { entrada ->
+                val profileEntry = remember(entrada) { navController.getBackStackEntry("profileGraph") }
+                ChangePasswordScreen(
+                    viewModel = modeloDeEcra(modelos, profileEntry, createProfileViewModel),
+                    onBackClick = { navController.popBackStack() },
+                    onPasswordChanged = { navController.popBackStack() },
+                    onTabSelected = handleTabSelected,
+                )
+            }
+            composable("deleteAccount") { entrada ->
+                val profileEntry = remember(entrada) { navController.getBackStackEntry("profileGraph") }
+                DeleteAccountScreen(
+                    viewModel = modeloDeEcra(modelos, profileEntry, createProfileViewModel),
+                    onCancelClick = { navController.popBackStack() },
+                    onTabSelected = handleTabSelected,
+                )
+            }
         }
     }
     AbrirOcorrenciaPendente(raiz, navController, "incidentDetail")
