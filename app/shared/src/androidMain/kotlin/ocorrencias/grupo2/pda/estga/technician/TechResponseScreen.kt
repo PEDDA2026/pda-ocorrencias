@@ -20,9 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,36 +32,29 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ocorrencias.grupo2.pda.estga.api.PhotosApi
-import ocorrencias.grupo2.pda.estga.components.RemoteImage
+import ocorrencias.grupo2.pda.estga.photos.PhotoPickerSection
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
-import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
-import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechResponseScreen(
-    photosApi: PhotosApi = PhotosApi(),
+    viewModel: TechResponseViewModel = remember { TechResponseViewModel() },
     onBackClick: () -> Unit = {},
     onSubmitClick: () -> Unit = {},
 ) {
+    val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
-    var technicianName by rememberSaveable { mutableStateOf("João Técnico") }
-    var responseText by rememberSaveable { mutableStateOf("Olá! Obrigado pelo alerta. A nossa equipa já esteve no local e o buraco já foi arranjado. Obrigado pela colaboração!") }
 
     AppTheme {
         Scaffold(
@@ -82,8 +73,8 @@ fun TechResponseScreen(
             ) {
                 // Nome do Técnico
                 OutlinedTextField(
-                    value = technicianName,
-                    onValueChange = { technicianName = it },
+                    value = uiState.technicianName,
+                    onValueChange = viewModel::onTechnicianNameChanged,
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -97,8 +88,8 @@ fun TechResponseScreen(
 
                 // Texto da Resposta
                 OutlinedTextField(
-                    value = responseText,
-                    onValueChange = { responseText = it },
+                    value = uiState.responseText,
+                    onValueChange = viewModel::onResponseTextChanged,
                     minLines = 5,
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -110,51 +101,14 @@ fun TechResponseScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Secção de Fotos (1/6)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Fotos (1/6)",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cor_preto,
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(
-                            onClick = { },
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, cor_borda_input),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_preto),
-                        ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Câmara")
-                        }
-
-                        OutlinedButton(
-                            onClick = { },
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, cor_borda_input),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_preto),
-                        ) {
-                            Icon(Icons.Rounded.Collections, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Galeria")
-                        }
-                    }
-
-                    // Imagem preview default
-                    RemoteImage(
-                        ref = PhotosApi.DEFAULT_REF,
-                        api = photosApi,
-                        contentDescription = "Foto da resposta",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(380.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                    )
-                }
+                // Secção de Fotos
+                PhotoPickerSection(
+                    photos = uiState.photos,
+                    onPhotoAdded = viewModel::addPhoto,
+                    onPhotosAdded = viewModel::addPhotos,
+                    onRemovePhoto = viewModel::removePhotoAt,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
