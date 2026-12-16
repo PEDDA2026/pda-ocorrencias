@@ -40,7 +40,7 @@ import ocorrencias.grupo2.pda.estga.screens.AsMinhasViewModel
 import ocorrencias.grupo2.pda.estga.screens.ChangePasswordScreen
 import ocorrencias.grupo2.pda.estga.screens.ConfiguredAreasScreen
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
-import ocorrencias.grupo2.pda.estga.screens.CreateAccountViewModel
+import ocorrencias.grupo2.pda.estga.screens.createCreateAccountViewModel
 import ocorrencias.grupo2.pda.estga.screens.DeleteAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
@@ -117,9 +117,11 @@ private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra) {
         }
         composable("createAccount") { entrada ->
             CreateAccountScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { CreateAccountViewModel(vm.apis.auth) },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    createCreateAccountViewModel(vm.apis.auth, vm.apis.client.sessionStore)
+                },
                 onNavigateToLogin = { navController.popBackStack() },
-                onAccountCreated = { navController.popBackStack() },
+                onContinueAsGuest = vm::continuarComoVisitante,
             )
         }
     }
