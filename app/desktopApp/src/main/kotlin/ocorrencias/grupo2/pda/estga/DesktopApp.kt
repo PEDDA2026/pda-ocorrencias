@@ -49,7 +49,7 @@ fun DesktopApp(vm: DesktopViewModel) {
                 DestinoDesktop.Entidade, DestinoDesktop.Gestor -> {
                     session?.user?.let { user ->
                         val initialScreen = when (destino) {
-                            DestinoDesktop.Entidade -> DesktopScreen.ManagerMap
+                            DestinoDesktop.Entidade -> DesktopScreen.ManagerIncidents
                             else -> DesktopScreen.AdminIncidents
                         }
                         val owner = remember {
