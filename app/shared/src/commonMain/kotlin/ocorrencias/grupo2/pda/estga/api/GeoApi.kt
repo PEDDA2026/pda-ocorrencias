@@ -5,30 +5,41 @@ import io.ktor.client.request.parameter
 
 /**
  * Geografia: distritos, concelhos e freguesias.
- *
- * Cada task de ViewModel acrescenta aqui as funções que usa,
- * no formato `suspend fun <verbo><Objeto>(...): AppResult<T> = client.request { ... }`.
  */
 class GeoApi(
     private val client: ApiClient = ApiClient.default,
 ) {
     /**
      * A freguesia onde fica o ponto ([lat], [lon]) — `GET /geo/freguesia?lat=..&lon=..` (pública).
-     *
-     * Os ids devolvidos ([FreguesiaDto.id], `concelhoId`, `distritoId`) são as chaves da BD:
-     * servem diretamente para criar a ocorrência.
-     *
-     * Erros que interessam ao ecrã:
-     *  - `Rejected` 404 → o ponto não fica em nenhuma freguesia (mar, fora de Portugal):
-     *    pedir ao cidadão para escolher a freguesia à mão;
-     *  - `ServerFailure` 503 → o servidor não tem os limites configurados (idem, escolher à mão);
-     *  - `NoConnection` → sem ligação.
      */
     suspend fun getFreguesia(lat: Double, lon: Double): AppResult<FreguesiaDto> =
         client.request("Erro ao identificar a freguesia") {
             get("geo/freguesia") {
                 parameter("lat", lat)
                 parameter("lon", lon)
+            }
+        }
+
+    suspend fun getDistritos(): AppResult<List<DistritoDto>> =
+        client.request("Erro ao carregar a lista de distritos") {
+            get("geo/distritos")
+        }
+
+    suspend fun getConcelhos(distritoId: String? = null): AppResult<List<ConcelhoDto>> =
+        client.request("Erro ao carregar a lista de concelhos") {
+            get("geo/concelhos") {
+                if (!distritoId.isNullOrBlank()) {
+                    parameter("distritoId", distritoId)
+                }
+            }
+        }
+
+    suspend fun getFreguesias(concelhoId: String? = null): AppResult<List<FreguesiaSimpleDto>> =
+        client.request("Erro ao carregar a lista de freguesias") {
+            get("geo/freguesias") {
+                if (!concelhoId.isNullOrBlank()) {
+                    parameter("concelhoId", concelhoId)
+                }
             }
         }
 }

@@ -27,7 +27,9 @@ object IncidentMapper {
             distanceMeters = dto.distanceMeters,
             validationsCount = dto.validationsCount,
             likesCount = dto.interactionsCount,
-            minutesAgo = minutesAgo
+            minutesAgo = minutesAgo,
+            x = dto.x,
+            y = dto.y,
         )
     }
 

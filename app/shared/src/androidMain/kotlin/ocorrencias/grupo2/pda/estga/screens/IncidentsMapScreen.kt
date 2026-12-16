@@ -81,6 +81,7 @@ import kotlin.math.tan
 fun IncidentsMapScreen(
     viewModel: IncidentsMapViewModel,
     onListClick: () -> Unit = {},
+    onIncidentClick: (Int) -> Unit = {},
     onReportClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
@@ -367,6 +368,46 @@ fun IncidentsMapScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
                                 )
+                            }
+                        }
+
+                        // Renderizar marcadores (pins) de ocorrências reais no mapa
+                        uiState.incidents.forEach { item ->
+                            if (item.x != 0.0 && item.y != 0.0) {
+                                val incLatRad = item.y * PI / 180.0
+                                val incWorldX = (item.x + 180.0) / 360.0 * W
+                                val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
+
+                                val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
+                                val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+
+                                if (markerScreenX in -150f..(screenWidth + 150f) &&
+                                    markerScreenY in -150f..(screenHeight + 150f)
+                                ) {
+                                    val icon = item.categoryIcon().ifBlank { "📍" }
+                                    val pinBgColor = item.state.backgroundColor
+                                    val pinTextColor = item.state.textColor
+
+                                    Surface(
+                                        modifier = Modifier
+                                            .graphicsLayer(
+                                                translationX = markerScreenX.toFloat() - 18f,
+                                                translationY = markerScreenY.toFloat() - 18f
+                                            )
+                                            .clickable { onIncidentClick(item.id) },
+                                        shape = RoundedCornerShape(50),
+                                        color = pinBgColor,
+                                        shadowElevation = 6.dp,
+                                        border = BorderStroke(2.dp, pinTextColor),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(36.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(text = icon, fontSize = 18.sp)
+                                        }
+                                    }
+                                }
                             }
                         }
 

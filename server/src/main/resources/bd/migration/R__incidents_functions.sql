@@ -1,6 +1,9 @@
 -- Funções da área de incidentes
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
+DROP FUNCTION IF EXISTS fn_incidents_list(double precision, double precision);
+DROP FUNCTION IF EXISTS fn_incidents_list();
+
 CREATE OR REPLACE FUNCTION fn_incidents_list(
     p_user_lat double precision DEFAULT NULL,
     p_user_lon double precision DEFAULT NULL
@@ -20,7 +23,9 @@ RETURNS TABLE (
     interactions_count bigint,
     date_iso8601 text,
     is_hidden boolean,
-    photos_array text[]
+    photos_array text[],
+    x double precision,
+    y double precision
 )
 LANGUAGE sql
 AS $$
@@ -46,7 +51,9 @@ AS $$
         (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) as interactions_count,
         to_char(i.date, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
         i.is_hidden,
-        ARRAY(SELECT foto FROM incident_foto WHERE incident_id = i.id ORDER BY id) as photos_array
+        ARRAY(SELECT foto FROM incident_foto WHERE incident_id = i.id ORDER BY id) as photos_array,
+        i.x,
+        i.y
     FROM incident i
     JOIN state s ON i.state_id = s.id
     LEFT JOIN freguesia f ON i.freguesia_id = f.id
@@ -54,6 +61,7 @@ AS $$
     ORDER BY i.date DESC;
 $$;
 
+DROP FUNCTION IF EXISTS fn_incident_detail(integer);
 
 CREATE OR REPLACE FUNCTION fn_incident_detail(
     p_incident_id integer
@@ -118,6 +126,8 @@ AS $$
     WHERE i.id = p_incident_id;
 $$;
 
+DROP FUNCTION IF EXISTS fn_incident_categories(integer);
+
 CREATE OR REPLACE FUNCTION fn_incident_categories(
     p_incident_id integer
 )
@@ -134,6 +144,8 @@ AS $$
     WHERE ic.incident_id = p_incident_id;
 $$;
 
+DROP FUNCTION IF EXISTS fn_incident_assigned_technicians(integer);
+
 CREATE OR REPLACE FUNCTION fn_incident_assigned_technicians(
     p_incident_id integer
 )
@@ -149,6 +161,8 @@ AS $$
     JOIN users u ON a.assigned_technician_id = u.id
     WHERE a.incident_id = p_incident_id;
 $$;
+
+DROP FUNCTION IF EXISTS fn_incident_responses(integer);
 
 CREATE OR REPLACE FUNCTION fn_incident_responses(
     p_incident_id integer
@@ -178,6 +192,8 @@ AS $$
     WHERE r.incident_id = p_incident_id
     ORDER BY r.date ASC;
 $$;
+
+DROP FUNCTION IF EXISTS fn_incident_photos(integer);
 
 CREATE OR REPLACE FUNCTION fn_incident_photos(
     p_incident_id integer

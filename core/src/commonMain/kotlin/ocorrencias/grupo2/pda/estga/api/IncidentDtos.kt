@@ -15,7 +15,9 @@ data class IncidentSummaryDto(
     val interactionsCount: Int, // Número de upvotes/likes
     val dateIso8601: String, // Data formatada
     val isHidden: Boolean,
-    val photos: List<String> // Referências (IDs ou URLs) das fotos para a capa
+    val photos: List<String>, // Referências (IDs ou URLs) das fotos para a capa
+    val x: Double = 0.0, // Longitude
+    val y: Double = 0.0, // Latitude
 )
 
 @Serializable

@@ -54,7 +54,9 @@ suspend fun SessaoBd.listIncidents(userLat: Double? = null, userLon: Double? = n
             interactionsCount = rs.getInt("interactions_count"),
             dateIso8601 = rs.getString("date_iso8601"),
             isHidden = rs.getBoolean("is_hidden"),
-            photos = photosArray.map { it.toString() }
+            photos = photosArray.map { it.toString() },
+            x = rs.getDouble("x"),
+            y = rs.getDouble("y")
         )
     }
 

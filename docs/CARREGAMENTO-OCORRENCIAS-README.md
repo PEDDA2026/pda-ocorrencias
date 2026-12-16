@@ -56,6 +56,17 @@ File: `server/src/main/resources/bd/migration/R__incidents_functions.sql`
   - `toFeedItem(dto)`: Mapeia o DTO de síntese para o modelo visual `IncidentFeedItem`.
   - `toDomain(dto)`: Reconstrói o modelo de domínio completo `Incident`.
 
+### 2.5. Integração com as Views / ViewModels (`:app:shared`)
+- **`app/shared/src/commonMain/kotlin/ocorrencias/grupo2/pda/estga/incidents/IncidentRepository.kt`**:
+  - `ApiIncidentRepository`: Implementação real do `IncidentRepository` que consome `IncidentsApi.getIncidents(...)` e converte os DTOs em `IncidentFeedItem`.
+- **ViewModels de Android Atualizados**:
+  - `IncidentsFeedViewModel`: Carrega feed real de ocorrências via `ApiIncidentRepository()`.
+  - `IncidentsMapViewModel`: Carrega marcadores de ocorrências reais posicionadas nas coordenadas do mapa via `ApiIncidentRepository()`.
+  - `IncidentDetailViewModel`: Carrega o detalhe completo da ocorrência via `IncidentsApi.getIncident(id)`.
+  - `AsMinhasViewModel` & `TechnicianViewModel`: Lidos via `ApiIncidentRepository()`.
+- **ViewModels de Desktop Atualizados**:
+  - `DesktopManagerIncidentsViewModel` & `DesktopAdminIncidentsViewModel`: Atualizados com fallback reativo para `ApiIncidentRepository()`.
+
 ---
 
 ## 3. Problemas Detetados e Corrigidos (What Was Traced & Fixed)

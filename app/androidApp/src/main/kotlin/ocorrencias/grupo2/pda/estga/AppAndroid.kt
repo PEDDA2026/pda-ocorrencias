@@ -161,6 +161,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
             IncidentsMapScreen(
                 viewModel = modeloDeEcra(modelos, entrada) { IncidentsMapViewModel(stateRepository = estados, tilesApi = vm.apis.tiles) },
                 onListClick = { navController.popBackStack() },
+                onIncidentClick = { incidentId -> navController.navigate("incidentDetail?$ARG_OCORRENCIA=$incidentId") },
                 onReportClick = { navController.navigate("reportIncident") },
                 onTabSelected = handleTabSelected,
             )
@@ -174,7 +175,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("alerts") { entrada ->
             AlertsScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel() },
+                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
                 onSettingsClick = { navController.navigate("configuredAreas") },
                 onAlertClick = { navController.navigate("incidentDetail") },
                 onTabSelected = handleTabSelected,
@@ -183,7 +184,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         composable("configuredAreas") { entrada ->
             val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
             ConfiguredAreasScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel() },
+                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
                 onBackClick = { navController.popBackStack() },
                 onAddAreaClick = { navController.navigate("addArea") },
                 onTabSelected = handleTabSelected,
@@ -192,7 +193,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("addArea") { entrada ->
             AddAreaScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel() },
+                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
                 onBackClick = { navController.popBackStack() },
                 onAreaSaved = { navController.popBackStack() },
                 onTabSelected = handleTabSelected,

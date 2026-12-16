@@ -22,3 +22,23 @@ data class FreguesiaDto(
     val distritoId: String,
     val distritoName: String,
 )
+
+@Serializable
+data class DistritoDto(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+data class ConcelhoDto(
+    val id: String,
+    val name: String,
+    val distritoId: String,
+)
+
+@Serializable
+data class FreguesiaSimpleDto(
+    val id: String,
+    val name: String,
+    val concelhoId: String,
+)

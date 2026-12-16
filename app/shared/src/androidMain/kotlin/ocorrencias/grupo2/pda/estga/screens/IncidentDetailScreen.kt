@@ -97,13 +97,15 @@ fun IncidentDetailScreen(
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = onResponsesClick,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, cor_primaria),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_primaria),
-                    ) {
-                        Text("Respostas", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (uiState.hasResponses) {
+                        OutlinedButton(
+                            onClick = onResponsesClick,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, cor_primaria),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_primaria),
+                        ) {
+                            Text("Respostas (${uiState.responsesCount})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                     }
                 }
 

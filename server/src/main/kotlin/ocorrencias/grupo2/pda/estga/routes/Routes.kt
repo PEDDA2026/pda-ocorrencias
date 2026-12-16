@@ -54,7 +54,7 @@ fun Application.configureRoutes(
 
         // Routes that do not depend on the database
         tilesRoutes(tiles)
-        geoRoutes(freguesias)
+        geoRoutes(freguesias, bd)
         photosRoutes(
             photosStorage = photosStorage,
             photoVisibilityLookup = photoVisibilityLookup,

@@ -17,8 +17,8 @@ import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.TilesApi
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.Category
-import ocorrencias.grupo2.pda.estga.incidents.FakeIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
@@ -53,7 +53,7 @@ data class IncidentsMapState(
 
 class IncidentsMapViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
-    private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
+    private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
     private val tilesApi: TilesApi = TilesApi(),
 ) : ViewModelBase() {
 
