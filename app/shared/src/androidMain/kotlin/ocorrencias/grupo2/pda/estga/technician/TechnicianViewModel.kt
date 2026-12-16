@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import ocorrencias.grupo2.pda.estga.incidents.FakeIncidentRepository
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
@@ -20,7 +20,7 @@ data class TechnicianState(
 )
 
 class TechnicianViewModel(
-    private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
+    private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
 ) : ViewModelBase() {
     private val _uiState = MutableStateFlow(TechnicianState())
     val uiState: StateFlow<TechnicianState> = _uiState.asStateFlow()

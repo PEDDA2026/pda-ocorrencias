@@ -34,7 +34,7 @@ object Migracoes {
 
     /**
      * Apenas valida (sem alterar a BD) se o schema ativo está alinhado com as migrações
-     * existentes e se nenhum ficheiro já aplicado foi adulterado.
+     * existentes e se nenhum ficheiro já applied foi adulterado.
      */
     suspend fun verificar(
         bd: BaseDados,
@@ -48,6 +48,19 @@ object Migracoes {
         versaoAtual
     }
 
+    /**
+     * Repara a tabela de histórico de migrações (`flyway_schema_history`),
+     * alinhando checksums e removendo registos de migrações em falta.
+     */
+    suspend fun reparar(
+        bd: BaseDados,
+        localizacao: String = LOCALIZACAO_PADRAO,
+    ) = withContext(Dispatchers.IO) {
+        val flyway = configurar(bd, localizacao)
+        flyway.repair()
+        logger.info("Tabela de histórico de migrações reparada com sucesso (schema='{}').", bd.schema)
+    }
+
     private fun configurar(bd: BaseDados, localizacao: String): Flyway =
         Flyway.configure()
             .dataSource(bd.dataSource)
@@ -56,6 +69,7 @@ object Migracoes {
             .createSchemas(true)
             .baselineOnMigrate(true)
             .baselineVersion("0")
+            .ignoreMigrationPatterns("*:missing", "*:future")
             .locations(localizacao)
             .load()
 

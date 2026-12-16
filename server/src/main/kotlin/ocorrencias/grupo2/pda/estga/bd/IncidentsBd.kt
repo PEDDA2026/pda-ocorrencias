@@ -1,0 +1,160 @@
+package ocorrencias.grupo2.pda.estga.bd
+
+import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.FreguesiaDto
+import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
+import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.api.ResponseDto
+import ocorrencias.grupo2.pda.estga.api.StateDto
+
+private data class IncidentDetailBase(
+    val id: Int,
+    val title: String,
+    val description: String,
+    val x: Double,
+    val y: Double,
+    val dateIso8601: String,
+    val isHidden: Boolean,
+    val stateId: Int,
+    val stateName: String,
+    val stateTextColor: String?,
+    val stateBgColor: String?,
+    val reporterId: Int,
+    val reporterName: String,
+    val freguesiaId: String?,
+    val freguesiaName: String?,
+    val freguesiaOfficialName: String?,
+    val concelhoId: String?,
+    val concelhoName: String?,
+    val distritoId: String?,
+    val distritoName: String?,
+    val validationsCount: Int,
+    val invalidationsCount: Int,
+    val interactionsCount: Int
+)
+
+suspend fun SessaoBd.listIncidents(userLat: Double? = null, userLon: Double? = null): List<IncidentSummaryDto> =
+    chamarFuncao("fn_incidents_list", userLat, userLon) { rs ->
+        val photosArray = rs.getArray("photos_array")?.array as? Array<*> ?: emptyArray<String>()
+        IncidentSummaryDto(
+            id = rs.getInt("id"),
+            title = rs.getString("title"),
+            category = rs.getString("category") ?: "",
+            state = StateDto(
+                id = rs.getInt("state_id"),
+                state = rs.getString("state_name"),
+                textColor = rs.getString("state_text_color")?.trim(),
+                bgColor = rs.getString("state_bg_color")?.trim()
+            ),
+            freguesiaName = rs.getString("freguesia_name"),
+            concelhoName = rs.getString("concelho_name"),
+            distanceMeters = rs.getInt("distance_meters"),
+            validationsCount = rs.getInt("validations_count"),
+            interactionsCount = rs.getInt("interactions_count"),
+            dateIso8601 = rs.getString("date_iso8601"),
+            isHidden = rs.getBoolean("is_hidden"),
+            photos = photosArray.map { it.toString() },
+            x = rs.getDouble("x"),
+            y = rs.getDouble("y")
+        )
+    }
+
+suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
+    val base = chamarFuncao("fn_incident_detail", id) { rs ->
+        IncidentDetailBase(
+            id = rs.getInt("id"),
+            title = rs.getString("title"),
+            description = rs.getString("description"),
+            x = rs.getDouble("x"),
+            y = rs.getDouble("y"),
+            dateIso8601 = rs.getString("date_iso8601"),
+            isHidden = rs.getBoolean("is_hidden"),
+            stateId = rs.getInt("state_id"),
+            stateName = rs.getString("state_name"),
+            stateTextColor = rs.getString("state_text_color")?.trim(),
+            stateBgColor = rs.getString("state_bg_color")?.trim(),
+            reporterId = rs.getInt("reporter_id"),
+            reporterName = rs.getString("reporter_name"),
+            freguesiaId = rs.getString("freguesia_id"),
+            freguesiaName = rs.getString("freguesia_name"),
+            freguesiaOfficialName = rs.getString("freguesia_official_name"),
+            concelhoId = rs.getString("concelho_id"),
+            concelhoName = rs.getString("concelho_name"),
+            distritoId = rs.getString("distrito_id"),
+            distritoName = rs.getString("distrito_name"),
+            validationsCount = rs.getInt("validations_count"),
+            invalidationsCount = rs.getInt("invalidations_count"),
+            interactionsCount = rs.getInt("interactions_count")
+        )
+    }.singleOrNull() ?: return null
+
+    val categories = chamarFuncao("fn_incident_categories", id) { rs ->
+        CategoryDto(
+            id = rs.getInt("id"),
+            name = rs.getString("category"),
+            radiusMeters = rs.getInt("radius")
+        )
+    }
+
+    val technicians = chamarFuncao("fn_incident_assigned_technicians", id) { rs ->
+        AssignedTechnicianDto(
+            id = rs.getInt("id"),
+            technicianId = rs.getInt("technician_id"),
+            technicianName = rs.getString("technician_name")
+        )
+    }
+
+    val responses = chamarFuncao("fn_incident_responses", id) { rs ->
+        val photosArray = rs.getArray("photos_array")?.array as? Array<*> ?: emptyArray<String>()
+        ResponseDto(
+            id = rs.getInt("id"),
+            description = rs.getString("description"),
+            dateIso8601 = rs.getString("date_iso8601"),
+            userId = rs.getInt("user_id"),
+            userName = rs.getString("user_name"),
+            userRole = rs.getString("user_role"),
+            photos = photosArray.map { it.toString() }
+        )
+    }
+
+    val photos = chamarFuncao("fn_incident_photos", id) { rs ->
+        rs.getString("foto")
+    }
+
+    return IncidentDetailDto(
+        id = base.id,
+        title = base.title,
+        description = base.description,
+        x = base.x,
+        y = base.y,
+        dateIso8601 = base.dateIso8601,
+        isHidden = base.isHidden,
+        state = StateDto(
+            id = base.stateId,
+            state = base.stateName,
+            textColor = base.stateTextColor,
+            bgColor = base.stateBgColor
+        ),
+        reporterName = base.reporterName,
+        reporterId = base.reporterId,
+        freguesia = base.freguesiaId?.let { fId ->
+            FreguesiaDto(
+                id = fId,
+                name = base.freguesiaName ?: "",
+                officialName = base.freguesiaOfficialName ?: "",
+                concelhoId = base.concelhoId ?: "",
+                concelhoName = base.concelhoName ?: "",
+                distritoId = base.distritoId ?: "",
+                distritoName = base.distritoName ?: ""
+            )
+        },
+        photos = photos,
+        categories = categories,
+        validationsCount = base.validationsCount,
+        invalidationsCount = base.invalidationsCount,
+        interactionsCount = base.interactionsCount,
+        assignedTechnicians = technicians,
+        responses = responses
+    )
+}

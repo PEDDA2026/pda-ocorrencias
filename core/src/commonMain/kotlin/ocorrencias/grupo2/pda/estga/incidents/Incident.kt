@@ -8,7 +8,6 @@ import ocorrencias.grupo2.pda.estga.associativeClasses.Invalid
 import ocorrencias.grupo2.pda.estga.associativeClasses.Valid
 import ocorrencias.grupo2.pda.estga.places.Freguesia
 import java.util.Date
-import kotlin.time.Instant
 
 @Serializable
 class Incident(
@@ -17,7 +16,7 @@ class Incident(
     var description: String,
     var x: Double,
     var y: Double,
-    val date: Instant, // Serializes automatically as an ISO-8601 string
+    val date: kotlin.time.Instant, // Serializes automatically as an ISO-8601 string
     var isHidden: Boolean = false,
     var state: State,
     var freguesia: Freguesia? = null,

@@ -198,7 +198,7 @@ private fun AdminCategoryCreateMode(
                 colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
                 shape = RoundedCornerShape(20.dp)
             ) {
-                Icon(androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = "Salvar", modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Check, contentDescription = "Salvar", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Salvar")
             }
@@ -248,7 +248,7 @@ private fun AdminCategoryEditMode(
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.padding(end = 12.dp)
             ) {
-                Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = "Cancelar", modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Cancelar", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Cancelar")
             }
@@ -257,7 +257,7 @@ private fun AdminCategoryEditMode(
                 colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
                 shape = RoundedCornerShape(20.dp)
             ) {
-                Icon(androidx.compose.material.icons.Icons.Rounded.Check, contentDescription = "Salvar", modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Check, contentDescription = "Salvar", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Salvar")
             }

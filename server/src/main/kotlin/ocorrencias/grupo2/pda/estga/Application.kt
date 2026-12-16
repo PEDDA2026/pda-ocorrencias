@@ -85,6 +85,23 @@ fun main(args: Array<String>) {
             return
         }
 
+        "repair" -> {
+            val configBd = DbConfig.load()
+
+            BaseDados.ligar(configBd, maximoLigacoes = 2).use { bd ->
+                runBlocking {
+                    Migracoes.reparar(bd)
+                }
+
+                println(
+                    "Histórico de migrações Flyway reparado com sucesso " +
+                            "(schema='${configBd.schema}')."
+                )
+            }
+
+            return
+        }
+
         "push-teste" -> enviarPushTeste(args.drop(1))
 
         null -> iniciarServidor()
@@ -92,7 +109,7 @@ fun main(args: Array<String>) {
         else -> {
             System.err.println(
                 "Comando desconhecido: '$comando'. " +
-                        "Comandos suportados: hash-password, migrate, push-teste"
+                        "Comandos suportados: hash-password, migrate, repair, push-teste"
             )
             exitProcess(1)
         }

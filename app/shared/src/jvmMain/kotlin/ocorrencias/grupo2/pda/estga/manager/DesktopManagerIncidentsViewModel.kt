@@ -2,11 +2,15 @@ package ocorrencias.grupo2.pda.estga.manager
 
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 
 data class ManagerIncidentsState(
@@ -15,19 +19,43 @@ data class ManagerIncidentsState(
     val activeFilters: List<String> = emptyList(),
     val incidents: List<IncidentFeedItem> = emptyList(),
     val selectedIncident: IncidentFeedItem? = null,
-
-    // Contagens de estatística globais
     val countPorTratar: Int = 0,
     val countEmAnalise: Int = 0,
-    val countResolvidas: Int = 0
+    val countResolvidas: Int = 0,
+    val isLoading: Boolean = false,
 )
 
-class DesktopManagerIncidentsViewModel : ViewModel() {
+class DesktopManagerIncidentsViewModel(
+    private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
+) : ViewModel() {
     private val _uiState = MutableStateFlow(ManagerIncidentsState())
     val uiState: StateFlow<ManagerIncidentsState> = _uiState.asStateFlow()
 
     init {
-        loadMocks()
+        loadData()
+    }
+
+    fun loadData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val items = incidentRepository.getIncidentsFeed()
+            if (items.isNotEmpty()) {
+                val porTratar = items.count { it.state.dbCode == "REPORTADA" || it.state.dbCode == "TECNICO_ATRIBUIDO" }
+                val emAnalise = items.count { it.state.dbCode == "EM_ANALISE" || it.state.dbCode == "EM ANÁLISE" }
+                val resolvidas = items.count { it.state.dbCode == "FECHADA" }
+                _uiState.update {
+                    it.copy(
+                        incidents = items,
+                        countPorTratar = porTratar,
+                        countEmAnalise = emAnalise,
+                        countResolvidas = resolvidas,
+                        isLoading = false,
+                    )
+                }
+            } else {
+                loadMocks()
+            }
+        }
     }
 
     private fun loadMocks() {
@@ -57,7 +85,7 @@ class DesktopManagerIncidentsViewModel : ViewModel() {
                 distanceMeters = 0,
                 validationsCount = 0,
                 likesCount = 1,
-                minutesAgo = 1440 // 1 dia
+                minutesAgo = 1440
             ),
             IncidentFeedItem(
                 id = 3,
@@ -78,7 +106,8 @@ class DesktopManagerIncidentsViewModel : ViewModel() {
                 incidents = mocks,
                 countPorTratar = 3,
                 countEmAnalise = 1,
-                countResolvidas = 0
+                countResolvidas = 0,
+                isLoading = false,
             )
         }
     }

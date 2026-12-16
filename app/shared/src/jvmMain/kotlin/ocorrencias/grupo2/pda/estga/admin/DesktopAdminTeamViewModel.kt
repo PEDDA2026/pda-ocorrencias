@@ -22,7 +22,8 @@ data class AdminTeamState(
     val formName: String = "",
     val formEmail: String = "",
     val formPassword: String = "",
-    val formConfirmPassword: String = ""
+    val formConfirmPassword: String = "",
+    val formRole: String = "Gestor" // "Gestor" ou "Técnico"
 )
 
 class DesktopAdminTeamViewModel : ViewModel() {
@@ -66,5 +67,9 @@ class DesktopAdminTeamViewModel : ViewModel() {
 
     fun onFormConfirmPasswordChanged(newConfirmPassword: String) {
         _uiState.update { it.copy(formConfirmPassword = newConfirmPassword) }
+    }
+
+    fun onFormRoleChanged(newRole: String) {
+        _uiState.update { it.copy(formRole = newRole) }
     }
 }

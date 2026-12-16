@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class CategoryDto(
     val id: Int,
-    val name: String,
-    val radiusMeters: Int,
-)
+    val name: String = "",
+    val radiusMeters: Int = 0,
+) {
+    val category: String get() = name
+    val validationRadius: Double get() = radiusMeters.toDouble()
+}

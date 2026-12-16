@@ -13,6 +13,8 @@ data class IncidentFeedItem(
     val validationsCount: Int,
     val likesCount: Int,
     val minutesAgo: Int,
+    val x: Double = 0.0,
+    val y: Double = 0.0,
 ) {
     /**
      * Extrai o ícone até ao primeiro espaço (seguro para emojis com 2 ou 3 Chars UTF-16).

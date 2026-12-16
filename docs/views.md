@@ -56,7 +56,7 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 ### G. Portal do Técnico (`ocorrencias.grupo2.pda.estga.technician`)
 - [x] **Tarefas do Técnico** (`TechTasksScreen` + `TechnicianViewModel`): Listagem de tarefas divididas em *"Por resolver"* e *"Concluídas"*, com barra inferior do técnico.
 - [x] **Mapa do Técnico** (`TechMapScreen`): Vista cartográfica para técnicos.
-- [x] **Detalhe e Resposta do Técnico** (`TechIncidentDetailScreen` e `TechResponseScreen`): Ecrãs isolados em package dedicado para gestão de estados de ocorrência e submissão de respostas técnicas.
+- [x] **Detalhe e Resposta do Técnico** (`TechIncidentDetailScreen` e `TechResponseScreen`): Ecrãs isolados em package dedicated para gestão de estados de ocorrência e submissão de respostas técnicas.
 
 ---
 
@@ -65,7 +65,6 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 - [ ] **Integração Real com Repositórios de Produção**: Substituir implementações `Fake` restantes por chamadas reais aos endpoints do servidor Ktor e base de dados PostgreSQL para submissão de ocorrências, votos, validações e respostas.
 - [ ] **Testes Unitários e de Integração**: Expandir a cobertura de testes em `commonTest`, `androidHostTest` e `jvmTest` para todos os ViewModels e Repositórios.
 - [ ] **Expansão Desktop**: Otimizar e ligar os novos ecrãs na aplicação Desktop (`:app:desktopApp`) onde aplicável.
-<<<<<<< HEAD
 
 ---
 

@@ -24,15 +24,18 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,10 +59,12 @@ fun AddAreaScreen(
     onAreaSaved: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
+    val uiState by viewModel.uiState.collectAsState()
     val scrollState = rememberScrollState()
-    var distrito by rememberSaveable { mutableStateOf("selecionar") }
-    var concelho by rememberSaveable { mutableStateOf("todos") }
-    var freguesia by rememberSaveable { mutableStateOf("todas") }
+
+    var distritoExpanded by remember { mutableStateOf(false) }
+    var concelhoExpanded by remember { mutableStateOf(false) }
+    var freguesiaExpanded by remember { mutableStateOf(false) }
 
     AppTheme {
         Scaffold(
@@ -100,9 +105,47 @@ fun AddAreaScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AreaDropdownField("Distrito", distrito)
-                        AreaDropdownField("Concelho", concelho)
-                        AreaDropdownField("Freguesia", freguesia)
+                        // Dropdown Distrito
+                        AreaSelectDropdown(
+                            label = "Distrito",
+                            selectedText = uiState.selectedDistrito,
+                            expanded = distritoExpanded,
+                            onExpandedChange = { distritoExpanded = it },
+                            items = uiState.availableDistritos,
+                            itemLabel = { it.name },
+                            onItemSelect = {
+                                viewModel.onDistritoSelected(it)
+                                distritoExpanded = false
+                            }
+                        )
+
+                        // Dropdown Concelho
+                        AreaSelectDropdown(
+                            label = "Concelho",
+                            selectedText = uiState.selectedConcelho,
+                            expanded = concelhoExpanded,
+                            onExpandedChange = { concelhoExpanded = it },
+                            items = uiState.availableConcelhos,
+                            itemLabel = { it.name },
+                            onItemSelect = {
+                                viewModel.onConcelhoSelected(it)
+                                concelhoExpanded = false
+                            }
+                        )
+
+                        // Dropdown Freguesia
+                        AreaSelectDropdown(
+                            label = "Freguesia",
+                            selectedText = uiState.selectedFreguesia,
+                            expanded = freguesiaExpanded,
+                            onExpandedChange = { freguesiaExpanded = it },
+                            items = uiState.availableFreguesias,
+                            itemLabel = { it.name },
+                            onItemSelect = {
+                                viewModel.onFreguesiaSelected(it)
+                                freguesiaExpanded = false
+                            }
+                        )
                     }
                 }
 
@@ -129,8 +172,12 @@ fun AddAreaScreen(
 
                     Button(
                         onClick = {
-                            if (distrito != "selecionar") {
-                                viewModel.addArea(distrito, concelho, freguesia)
+                            if (uiState.selectedDistrito != "Distrito" && uiState.selectedDistrito != "selecionar") {
+                                viewModel.addArea(
+                                    uiState.selectedDistrito,
+                                    uiState.selectedConcelho,
+                                    uiState.selectedFreguesia
+                                )
                             }
                             onAreaSaved()
                         },
@@ -147,6 +194,75 @@ fun AddAreaScreen(
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> AreaSelectDropdown(
+    label: String,
+    selectedText: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    items: List<T>,
+    itemLabel: (T) -> String,
+    onItemSelect: (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = cor_texto_secundario,
+        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onExpandedChange(!expanded) },
+                shape = RoundedCornerShape(8.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, cor_borda_input),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = selectedText,
+                        fontSize = 15.sp,
+                        color = cor_preto,
+                    )
+                    Text(
+                        text = if (expanded) "▲" else "▼",
+                        fontSize = 12.sp,
+                        color = cor_texto_secundario,
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { onExpandedChange(false) },
+                modifier = Modifier.fillMaxWidth(0.85f).background(Color.White),
+            ) {
+                if (items.isEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("Sem opções disponíveis", fontSize = 14.sp, color = Color.Gray) },
+                        onClick = { onExpandedChange(false) },
+                    )
+                } else {
+                    items.forEach { item ->
+                        DropdownMenuItem(
+                            text = { Text(itemLabel(item), fontSize = 15.sp, color = cor_preto) },
+                            onClick = { onItemSelect(item) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -188,51 +304,11 @@ private fun AddAreaTopBar(
             Spacer(modifier = Modifier.width(16.dp))
 
             Text(
-                text = "Adicionar área aleta",
+                text = "Adicionar área alerta",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,
             )
-        }
-    }
-}
-
-@Composable
-private fun AreaDropdownField(
-    label: String,
-    value: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = cor_texto_secundario,
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(8.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, cor_borda_input),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = value,
-                    fontSize = 15.sp,
-                    color = cor_preto,
-                )
-                Text(
-                    text = "▼",
-                    fontSize = 12.sp,
-                    color = cor_texto_secundario,
-                )
-            }
         }
     }
 }

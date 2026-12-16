@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
-import ocorrencias.grupo2.pda.estga.incidents.FakeIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.FeedFilterType
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
@@ -25,7 +25,7 @@ data class IncidentsFeedState(
 
 class IncidentsFeedViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
-    private val incidentRepository: IncidentRepository = FakeIncidentRepository(),
+    private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
 ) : ViewModelBase() {
 
     private val _uiState = MutableStateFlow(IncidentsFeedState())
