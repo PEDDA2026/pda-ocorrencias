@@ -65,7 +65,7 @@ class IncidentMapperTest {
                 distritoName = "Aveiro"
             ),
             photos = listOf("foto1.jpg", "foto2.jpg"),
-            categories = listOf(CategoryDto(id = 1, category = "Inundação", validationRadius = 10000.0)),
+            categories = listOf(CategoryDto(id = 1, name = "Inundação", radiusMeters = 10000)),
             validationsCount = 8,
             invalidationsCount = 1,
             interactionsCount = 15,

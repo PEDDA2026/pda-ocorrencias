@@ -2,19 +2,26 @@ package ocorrencias.grupo2.pda.estga
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import ocorrencias.grupo2.pda.estga.manager.*
 import ocorrencias.grupo2.pda.estga.admin.*
+import ocorrencias.grupo2.pda.estga.api.Apis
 import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
+import ocorrencias.grupo2.pda.estga.api.SessionStore
+import ocorrencias.grupo2.pda.estga.contas.ContaPropriaSeccao
 import ocorrencias.grupo2.pda.estga.navigation.DesktopNavigator
 import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
+import ocorrencias.grupo2.pda.estga.presentation.contas.ContaPropriaViewModel
 
 @Composable
 internal fun DesktopRouter(
     initialScreen: DesktopScreen,
     user: AuthUserResponse,
+    apis: Apis,
+    sessionStore: SessionStore,
     onLogoutClick: () -> Unit,
 ) {
     val navigator = remember(initialScreen) { DesktopNavigator(initialScreen) }
@@ -51,18 +58,36 @@ internal fun DesktopRouter(
                 )
             }
             is DesktopScreen.ManagerProfile -> {
-                DesktopManagerProfileScreen(
-                    viewModel = remember(user) { DesktopManagerProfileViewModel(user.name, user.email) },
-                    onLogoutClick = onLogoutClick,
+                val contaPropriaVm = remember(user.id) {
+                    ContaPropriaViewModel(
+                        api = apis.auth,
+                        sessionStore = sessionStore,
+                        initialName = user.name,
+                        initialEmail = user.email,
+                    )
+                }
+                DisposableEffect(contaPropriaVm) {
+                    onDispose { contaPropriaVm.limpar() }
+                }
+                DesktopManagerLayout(
+                    entityName = "Gestor de Entidade",
+                    selectedTab = null,
                     onTabSelected = { tab ->
-                        when(tab) {
+                        when (tab) {
                             ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
                             ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
                             ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
                             ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
                         }
-                    }
-                )
+                    },
+                    onLogoutClick = onLogoutClick,
+                    onProfileClick = {},
+                ) {
+                    ContaPropriaSeccao(
+                        vm = contaPropriaVm,
+                        aoFechar = { navigator.goBack() },
+                    )
+                }
             }
             is DesktopScreen.ManagerTechnicians -> {
                 DesktopManagerTechniciansScreen(
@@ -184,12 +209,21 @@ internal fun DesktopRouter(
                 )
             }
             is DesktopScreen.AdminProfile -> {
-                DesktopAdminProfileScreen(
-                    viewModel = remember(user) { DesktopAdminProfileViewModel(user.name, user.email) },
-                    onLogoutClick = onLogoutClick,
-                    onProfileClick = {},
+                val contaPropriaVm = remember(user.id) {
+                    ContaPropriaViewModel(
+                        api = apis.auth,
+                        sessionStore = sessionStore,
+                        initialName = user.name,
+                        initialEmail = user.email,
+                    )
+                }
+                DisposableEffect(contaPropriaVm) {
+                    onDispose { contaPropriaVm.limpar() }
+                }
+                DesktopAdminLayout(
+                    selectedTab = null,
                     onTabSelected = { tab ->
-                        when(tab) {
+                        when (tab) {
                             AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
                             AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
                             AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
@@ -197,8 +231,14 @@ internal fun DesktopRouter(
                             AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
                         }
                     },
-                    onGoBackClick = { navigator.navigateTo(DesktopScreen.AdminIncidents) }
-                )
+                    onLogoutClick = onLogoutClick,
+                    onProfileClick = {},
+                ) {
+                    ContaPropriaSeccao(
+                        vm = contaPropriaVm,
+                        aoFechar = { navigator.goBack() },
+                    )
+                }
             }
         }
     }

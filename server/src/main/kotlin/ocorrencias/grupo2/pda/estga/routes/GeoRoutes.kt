@@ -7,7 +7,7 @@ import io.ktor.server.routing.get
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.listConcelhos
 import ocorrencias.grupo2.pda.estga.bd.listDistritos
-import ocorrencias.grupo2.pda.estga.bd.listFreguesiasSimple
+import ocorrencias.grupo2.pda.estga.bd.listFreguesias
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 
@@ -47,14 +47,14 @@ fun Route.geoRoutes(freguesias: LocalizadorFreguesias?, bd: BaseDados? = null) {
         }
 
         get("/geo/concelhos") {
-            val distritoId = call.request.queryParameters["distritoId"]
+            val distritoId = call.request.queryParameters["distritoId"] ?: ""
             val concelhos = bd.listConcelhos(distritoId)
             call.respond(concelhos)
         }
 
         get("/geo/freguesias") {
-            val concelhoId = call.request.queryParameters["concelhoId"]
-            val freguesiasList = bd.listFreguesiasSimple(concelhoId)
+            val concelhoId = call.request.queryParameters["concelhoId"] ?: ""
+            val freguesiasList = bd.listFreguesias(concelhoId)
             call.respond(freguesiasList)
         }
     }

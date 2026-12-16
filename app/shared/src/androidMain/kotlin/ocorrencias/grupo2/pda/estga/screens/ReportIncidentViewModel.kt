@@ -6,16 +6,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ocorrencias.grupo2.pda.estga.components.LocalPhoto
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.Category
 import ocorrencias.grupo2.pda.estga.incidents.StateRepository
+import ocorrencias.grupo2.pda.estga.photos.MAX_PHOTOS
+import ocorrencias.grupo2.pda.estga.photos.remainingPhotoSlots
 
 data class ReportIncidentState(
     val title: String = "",
     val description: String = "",
     val categories: List<Category> = emptyList(),
     val selectedCategoryIds: Set<Int> = emptySet(),
-    val photos: List<String> = emptyList(), // Máximo 6 fotos (URIs/caminhos)
+    val photos: List<LocalPhoto> = emptyList(),
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val submitted: Boolean = false,
@@ -64,19 +67,25 @@ class ReportIncidentViewModel(
         }
     }
 
-    fun addPhoto(photoUri: String) {
+    fun addPhoto(photo: LocalPhoto) {
+        addPhotos(listOf(photo))
+    }
+
+    fun addPhotos(newPhotos: List<LocalPhoto>) {
+        if (newPhotos.isEmpty()) return
         _uiState.update { state ->
-            if (state.photos.size < 6) {
-                state.copy(photos = state.photos + photoUri)
-            } else {
-                state
-            }
+            val slots = remainingPhotoSlots(state.photos.size, MAX_PHOTOS)
+            if (slots <= 0) state else state.copy(photos = state.photos + newPhotos.take(slots))
         }
     }
 
-    fun removePhoto(photoUri: String) {
+    fun removePhotoAt(index: Int) {
         _uiState.update { state ->
-            state.copy(photos = state.photos - photoUri)
+            if (index !in state.photos.indices) {
+                state
+            } else {
+                state.copy(photos = state.photos.filterIndexed { i, _ -> i != index })
+            }
         }
     }
 

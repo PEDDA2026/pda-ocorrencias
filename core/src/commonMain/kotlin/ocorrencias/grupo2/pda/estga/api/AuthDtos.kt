@@ -31,6 +31,18 @@ data class LoginResponse(
     val user: AuthUserResponse,
 )
 
+@Serializable
+data class UpdateProfileRequest(
+    val name: String,
+    val email: String,
+)
+
+@Serializable
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String,
+)
+
 /**
  * Mirrors server's ErroApi JSON payload: {"codigo": 409, "mensagem": "..."}
  */

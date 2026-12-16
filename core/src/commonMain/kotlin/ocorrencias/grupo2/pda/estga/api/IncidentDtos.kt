@@ -43,13 +43,6 @@ data class IncidentDetailDto(
 )
 
 @Serializable
-data class CategoryDto(
-    val id: Int,
-    val category: String,
-    val validationRadius: Double
-)
-
-@Serializable
 data class AssignedTechnicianDto(
     val id: Int,
     val technicianId: Int,

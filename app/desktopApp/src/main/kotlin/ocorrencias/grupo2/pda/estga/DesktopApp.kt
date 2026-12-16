@@ -17,7 +17,7 @@ import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DesktopViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoDesktop
 import ocorrencias.grupo2.pda.estga.screens.DesktopLoginScreen
-import ocorrencias.grupo2.pda.estga.screens.DesktopLoginViewModel
+import ocorrencias.grupo2.pda.estga.screens.createDesktopLoginViewModel
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 
 @Composable
@@ -27,11 +27,11 @@ fun DesktopApp(vm: DesktopViewModel) {
     val session by vm.apis.client.sessionStore.session.collectAsState()
 
     Surface(modifier = Modifier.fillMaxSize(), color = cor_fundo_feed) {
-        key(vm, destino, session?.user) {
+        key(vm, destino, session?.user?.id) {
             when (destino) {
                 DestinoDesktop.Login -> {
                     val loginViewModel = remember(vm) {
-                        DesktopLoginViewModel(
+                        createDesktopLoginViewModel(
                             auth = vm.apis.auth,
                             sessionStore = vm.apis.client.sessionStore,
                         )
@@ -49,7 +49,7 @@ fun DesktopApp(vm: DesktopViewModel) {
                 DestinoDesktop.Entidade, DestinoDesktop.Gestor -> {
                     session?.user?.let { user ->
                         val initialScreen = when (destino) {
-                            DestinoDesktop.Entidade -> DesktopScreen.ManagerIncidents
+                            DestinoDesktop.Entidade -> DesktopScreen.ManagerMap
                             else -> DesktopScreen.AdminIncidents
                         }
                         val owner = remember {
@@ -61,7 +61,13 @@ fun DesktopApp(vm: DesktopViewModel) {
                             onDispose { owner.viewModelStore.clear() }
                         }
                         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                            DesktopRouter(initialScreen, user, vm::terminarSessao)
+                            DesktopRouter(
+                                initialScreen = initialScreen,
+                                user = user,
+                                apis = vm.apis,
+                                sessionStore = vm.apis.client.sessionStore,
+                                onLogoutClick = vm::terminarSessao,
+                            )
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
+import ocorrencias.grupo2.pda.estga.auth.AccountService
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.configureAuthentication
@@ -19,6 +20,7 @@ import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
 import ocorrencias.grupo2.pda.estga.bd.findLoginAccount
 import ocorrencias.grupo2.pda.estga.bd.ping
+import ocorrencias.grupo2.pda.estga.bd.registerUser
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.comum.instalarErros
@@ -29,7 +31,14 @@ import ocorrencias.grupo2.pda.estga.push.FirebasePushClient
 import ocorrencias.grupo2.pda.estga.push.PushQueue
 import ocorrencias.grupo2.pda.estga.push.PushSender
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.AccountProfileRepository
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
+import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
+import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
+import ocorrencias.grupo2.pda.estga.repositories.CitizenRegistrar
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseAccountProfileRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseAlertsRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseCatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
@@ -255,6 +264,9 @@ fun Application.module(
     accountsRepository: AccountAuthLookup? = null,
     photoVisibilityLookup: PhotoVisibilityLookup? = null,
     devices: DeviceRepository? = bd?.let(::DatabaseDeviceRepository),
+    accountProfileRepository: AccountProfileRepository? = bd?.let(::DatabaseAccountProfileRepository),
+    alerts: AlertsRepository? = bd?.let(::DatabaseAlertsRepository),
+    catalog: CatalogRepository? = bd?.let(::DatabaseCatalogRepository),
 ) {
     install(CallLogging)
 
@@ -311,7 +323,21 @@ fun Application.module(
                 },
                 accountsRepository = accountsRepository,
                 jwtService = jwtService,
+                citizenRegistrar = CitizenRegistrar { name, email, passwordHash ->
+                    bd.registerUser(
+                        name = name,
+                        email = email,
+                        passwordHash = passwordHash,
+                    )
+                },
             )
+        } else {
+            null
+        }
+
+    val accountService =
+        if (jwtService != null && accountProfileRepository != null) {
+            AccountService(accountProfileRepository)
         } else {
             null
         }
@@ -326,5 +352,8 @@ fun Application.module(
         photoVisibilityLookup = photoVisibilityLookup,
         authenticationEnabled = jwtService != null,
         devices = devices,
+        accountService = accountService,
+        alerts = if (jwtService != null) alerts else null,
+        catalog = catalog,
     )
 }

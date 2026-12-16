@@ -15,8 +15,10 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.api.LoginRequest
 import ocorrencias.grupo2.pda.estga.api.LoginResponse
+import ocorrencias.grupo2.pda.estga.api.RegisterRequest
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.Roles
@@ -24,10 +26,12 @@ import ocorrencias.grupo2.pda.estga.auth.requireRole
 import ocorrencias.grupo2.pda.estga.auth.user
 import ocorrencias.grupo2.pda.estga.bd.LoginAccount
 import ocorrencias.grupo2.pda.estga.comum.ErroApi
+import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.comum.PasswordHasher
 import ocorrencias.grupo2.pda.estga.module
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.CitizenRegistrar
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,7 +52,7 @@ class AuthRoutesTest {
         audience = "incidents-app",
     )
 
-    private val loginAccounts = mapOf(
+    private val loginAccounts = mutableMapOf(
         "citizen@example.com" to LoginAccount(
             id = 1,
             name = "Test Citizen",
@@ -90,8 +94,41 @@ class AuthRoutesTest {
         ),
     )
 
+    private var nextUserId = 100
+    private var registrarCalls = 0
+
     private val accountLookup = AccountAuthLookup { accountId ->
         accounts[accountId]
+    }
+
+    private val citizenRegistrar = CitizenRegistrar { name, email, hash ->
+        registrarCalls++
+        val normalizedEmail = email.trim().lowercase()
+        if (loginAccounts.containsKey(normalizedEmail)) {
+            throw ErroNegocio(
+                HttpStatusCode.Conflict,
+                "Já existe uma conta registada com este email.",
+            )
+        }
+        val id = nextUserId++
+        loginAccounts[normalizedEmail] = LoginAccount(
+            id = id,
+            name = name,
+            email = normalizedEmail,
+            passwordHash = hash,
+        )
+        accounts[id] = AccountAuthData(
+            accountId = id,
+            role = Roles.CITIZEN,
+            entityId = null,
+            isActive = true,
+        )
+        AuthUserResponse(
+            id = id,
+            name = name,
+            email = normalizedEmail,
+            role = Roles.CITIZEN,
+        )
     }
 
     private val authService = AuthService(
@@ -100,6 +137,7 @@ class AuthRoutesTest {
         },
         accountsRepository = accountLookup,
         jwtService = jwtService,
+        citizenRegistrar = citizenRegistrar,
     )
 
     private fun loginTest(
@@ -112,7 +150,7 @@ class AuthRoutesTest {
             )
 
             routing {
-                loginRoutes(authService)
+                authRoutes(authService)
 
                 authenticate("jwt") {
                     get("/test/protected") {
@@ -401,5 +439,129 @@ class AuthRoutesTest {
         )
 
         assertEquals("CONTA_BLOQUEADA", error.codigoErro)
+    }
+
+    @Test
+    fun registerCitizenReturnsCreatedWithSessionToken() = loginTest {
+        val response = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "  Ana Silva  ",
+                        email = "  Ana.Silva@Example.PT  ",
+                        password = PASSWORD,
+                    )
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.Created, response.status)
+
+        val registration = Json.decodeFromString<LoginResponse>(
+            response.bodyAsText()
+        )
+
+        assertTrue(registration.token.isNotBlank())
+        assertEquals("Bearer", registration.tokenType)
+        assertEquals(3600L, registration.expiresIn)
+        assertEquals("Ana Silva", registration.user.name)
+        assertEquals("ana.silva@example.pt", registration.user.email)
+        assertEquals(Roles.CITIZEN, registration.user.role)
+        assertEquals(1, registrarCalls)
+
+        val protectedResponse = client.get("/test/protected") {
+            bearerAuth(registration.token)
+        }
+
+        assertEquals(HttpStatusCode.OK, protectedResponse.status)
+        assertEquals(
+            registration.user.id.toString(),
+            protectedResponse.bodyAsText(),
+        )
+    }
+
+    @Test
+    fun registerDuplicateEmailCaseInsensitiveReturnsConflict() = loginTest {
+        val first = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "Primeiro",
+                        email = "A@x.pt",
+                        password = PASSWORD,
+                    )
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.Created, first.status)
+
+        val second = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "Segundo",
+                        email = "a@x.pt",
+                        password = PASSWORD,
+                    )
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.Conflict, second.status)
+    }
+
+    @Test
+    fun registerShortPasswordReturnsBadRequestWithoutCallingProcedure() = loginTest {
+        val response = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "Ana Silva",
+                        email = "curta@x.pt",
+                        password = "1234567",
+                    )
+                )
+            )
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(0, registrarCalls)
+    }
+
+    @Test
+    fun registerInvalidNameOrEmailReturnsBadRequestWithoutCallingProcedure() = loginTest {
+        val blankName = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "   ",
+                        email = "valido@x.pt",
+                        password = PASSWORD,
+                    )
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.BadRequest, blankName.status)
+
+        val invalidEmail = client.post("/contas") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                Json.encodeToString(
+                    RegisterRequest(
+                        name = "Ana Silva",
+                        email = "email-invalido",
+                        password = PASSWORD,
+                    )
+                )
+            )
+        }
+        assertEquals(HttpStatusCode.BadRequest, invalidEmail.status)
+        assertEquals(0, registrarCalls)
     }
 }

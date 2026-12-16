@@ -92,8 +92,8 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
     val categories = chamarFuncao("fn_incident_categories", id) { rs ->
         CategoryDto(
             id = rs.getInt("id"),
-            category = rs.getString("category"),
-            validationRadius = rs.getDouble("radius")
+            name = rs.getString("category"),
+            radiusMeters = rs.getInt("radius")
         )
     }
 

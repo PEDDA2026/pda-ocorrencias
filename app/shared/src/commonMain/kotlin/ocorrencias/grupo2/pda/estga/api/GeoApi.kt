@@ -42,4 +42,19 @@ class GeoApi(
                 }
             }
         }
+
+    suspend fun listDistritos(): AppResult<List<GeoItemDto>> =
+        client.request("Erro ao carregar distritos.") {
+            get("geo/distritos")
+        }
+
+    suspend fun listConcelhos(distritoId: String): AppResult<List<GeoItemDto>> =
+        client.request("Erro ao carregar concelhos.") {
+            get("geo/distritos/$distritoId/concelhos")
+        }
+
+    suspend fun listFreguesias(concelhoId: String): AppResult<List<GeoItemDto>> =
+        client.request("Erro ao carregar freguesias.") {
+            get("geo/concelhos/$concelhoId/freguesias")
+        }
 }
