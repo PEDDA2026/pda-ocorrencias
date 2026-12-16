@@ -69,7 +69,7 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 
 ---
 
-## 4. O que está feito em Desktop (`app/shared/src/jvmMain/kotlin/ocorrencias/grupo2/pda/estga`)
+## 4. O que está feito em Desktop (`../app/shared/src/jvmMain/kotlin/ocorrencias/grupo2/pda/estga`)
 
 ### A. Autenticação Desktop
 - [x] **Login** (`DesktopLoginScreen` + `DesktopLoginViewModel`): Interface adaptada a ambiente desktop, que serve como ponto de entrada da plataforma.

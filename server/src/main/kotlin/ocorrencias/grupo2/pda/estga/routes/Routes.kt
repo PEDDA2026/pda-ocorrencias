@@ -69,6 +69,7 @@ fun Application.configureRoutes(
             )
 
             statesRoutes(bd)
+            incidentsRoutes(bd)
         }
 
         // Push notification devices (authenticated)

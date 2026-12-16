@@ -66,7 +66,8 @@ class BaseDadosTest {
             "notification_place",
             "assignedtechnician",
         )
-        val emFalta = tabelasEsperadas - tabelasExistentes
+        val tabelasEsperadasAtualizadas = tabelasEsperadas + "device"
+        val emFalta = tabelasEsperadasAtualizadas - tabelasExistentes
         assertTrue(emFalta.isEmpty(), "Tabelas em falta no schema teste após Flyway: $emFalta")
 
         val totalRoles = bd.executarSelect("SELECT COUNT(*) FROM roles") { rs -> rs.getInt(1) }.single()
