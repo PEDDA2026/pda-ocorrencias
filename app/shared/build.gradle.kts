@@ -75,6 +75,8 @@ kotlin {
             implementation(libs.compose.uiTooling)
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.exifinterface)
         }
         jvmMain.dependencies {
             implementation(libs.ktor.clientOkhttp)

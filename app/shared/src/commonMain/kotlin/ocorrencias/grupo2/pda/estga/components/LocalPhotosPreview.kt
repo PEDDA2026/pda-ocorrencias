@@ -43,15 +43,23 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 data class LocalPhoto(
     val bytes: ByteArray,
+    val mimeType: String = "image/jpeg",
     val fileName: String = "",
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is LocalPhoto) return false
-        return bytes.contentEquals(other.bytes) && fileName == other.fileName
+        return bytes.contentEquals(other.bytes) &&
+            mimeType == other.mimeType &&
+            fileName == other.fileName
     }
 
-    override fun hashCode(): Int = 31 * bytes.contentHashCode() + fileName.hashCode()
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + fileName.hashCode()
+        return result
+    }
 }
 
 class LocalPhotosPreviewComponent(

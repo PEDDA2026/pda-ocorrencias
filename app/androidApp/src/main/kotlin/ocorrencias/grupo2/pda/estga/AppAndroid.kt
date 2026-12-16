@@ -58,6 +58,7 @@ import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechIncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.technician.TechMapScreen
 import ocorrencias.grupo2.pda.estga.technician.TechResponseScreen
+import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechTasksScreen
 import ocorrencias.grupo2.pda.estga.technician.TechnicianViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -311,9 +312,9 @@ private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
                 onViewOnMapClick = { navController.navigate("techMap") },
             )
         }
-        composable("techResponse") {
+        composable("techResponse") { entrada ->
             TechResponseScreen(
-                photosApi = vm.apis.photos,
+                viewModel = modeloDeEcra(modelos, entrada) { TechResponseViewModel() },
                 onBackClick = { navController.popBackStack() },
                 onSubmitClick = { navController.popBackStack() },
             )
