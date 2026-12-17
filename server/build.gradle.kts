@@ -8,6 +8,7 @@ group = "ocorrencias.grupo2.pda.estga"
 version = "1.0.0"
 application {
     mainClass = "ocorrencias.grupo2.pda.estga.ApplicationKt"
+    applicationDefaultJvmArgs = listOf("-Xmx512m")
 }
 
 dependencies {
