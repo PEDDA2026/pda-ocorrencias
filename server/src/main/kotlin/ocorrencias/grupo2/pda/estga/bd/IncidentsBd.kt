@@ -7,6 +7,7 @@ import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.ResponseDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
+import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 
 private data class IncidentDetailBase(
     val id: Int,
@@ -34,8 +35,14 @@ private data class IncidentDetailBase(
     val interactionsCount: Int
 )
 
-suspend fun SessaoBd.listIncidents(userLat: Double? = null, userLon: Double? = null): List<IncidentSummaryDto> =
-    chamarFuncao("fn_incidents_list", userLat, userLon) { rs ->
+suspend fun SessaoBd.listIncidents(
+    scope: IncidentScope,
+    userLat: Double? = null,
+    userLon: Double? = null,
+): List<IncidentSummaryDto> {
+    val reporterId = (scope as? IncidentScope.ReportedBy)?.userId
+    val technicianId = (scope as? IncidentScope.AssignedTo)?.technicianId
+    return chamarFuncao("fn_incidents_list", userLat, userLon, reporterId, technicianId) { rs ->
         val photosArray = rs.getArray("photos_array")?.array as? Array<*> ?: emptyArray<String>()
         IncidentSummaryDto(
             id = rs.getInt("id"),
@@ -59,6 +66,7 @@ suspend fun SessaoBd.listIncidents(userLat: Double? = null, userLon: Double? = n
             y = rs.getDouble("y")
         )
     }
+}
 
 suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
     val base = chamarFuncao("fn_incident_detail", id) { rs ->

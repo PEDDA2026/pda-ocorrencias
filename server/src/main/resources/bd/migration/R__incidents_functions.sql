@@ -2,11 +2,14 @@
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
 DROP FUNCTION IF EXISTS fn_incidents_list(double precision, double precision);
+DROP FUNCTION IF EXISTS fn_incidents_list(double precision, double precision, integer, integer);
 DROP FUNCTION IF EXISTS fn_incidents_list();
 
 CREATE OR REPLACE FUNCTION fn_incidents_list(
     p_user_lat double precision DEFAULT NULL,
-    p_user_lon double precision DEFAULT NULL
+    p_user_lon double precision DEFAULT NULL,
+    p_reporter_id integer DEFAULT NULL,
+    p_technician_id integer DEFAULT NULL
 )
 RETURNS TABLE (
     id integer,
@@ -58,7 +61,12 @@ AS $$
     JOIN state s ON i.state_id = s.id
     LEFT JOIN freguesia f ON i.freguesia_id = f.id
     LEFT JOIN concelho c ON f.concelho_id = c.id
+    -- NULL = sem filtro
     WHERE NOT i.is_hidden
+      AND (p_reporter_id IS NULL OR i.reporter_user_id = p_reporter_id)
+      AND (p_technician_id IS NULL OR EXISTS (
+            SELECT 1 FROM assignedTechnician a
+            WHERE a.incident_id = i.id AND a.assigned_technician_id = p_technician_id))
     ORDER BY i.date DESC, i.id DESC;
 $$;
 

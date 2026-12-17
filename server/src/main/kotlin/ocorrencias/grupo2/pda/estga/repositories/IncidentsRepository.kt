@@ -21,7 +21,7 @@ class DatabaseIncidentsRepository(
     override suspend fun listIncidents(
         userLat: Double?,
         userLon: Double?,
-    ): List<IncidentSummaryDto> = bd.listIncidents(userLat, userLon)
+    ): List<IncidentSummaryDto> = bd.listIncidents(IncidentScope.Public, userLat, userLon)
 
     override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? =
         bd.getIncidentDetail(id)
