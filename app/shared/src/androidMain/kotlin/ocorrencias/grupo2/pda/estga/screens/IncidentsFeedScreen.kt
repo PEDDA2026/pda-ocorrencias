@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.FilterChipButton
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.incidents.FeedFilterType
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
@@ -119,27 +122,63 @@ fun IncidentsFeedScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (uiState.isLoading && uiState.incidents.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = cor_primaria)
+                if (uiState.errorMessage != null) {
+                    MessageBanner(
+                        type = MessageType.ERROR,
+                        text = uiState.errorMessage!!,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                when {
+                    uiState.isLoading && uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(bottom = 88.dp),
-                    ) {
-                        items(
-                            items = uiState.incidents,
-                            key = { it.id },
-                        ) { incident ->
-                            IncidentCard(
-                                incident = incident,
-                                onClick = { onIncidentClick(incident) },
+
+                    uiState.errorMessage != null && uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Button(onClick = { viewModel.loadFeed() }) {
+                                Text("Tentar novamente")
+                            }
+                        }
+                    }
+
+                    uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Ainda não existem ocorrências registadas.",
+                                color = cor_texto_secundario,
+                                fontSize = 14.sp,
                             )
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(bottom = 88.dp),
+                        ) {
+                            items(
+                                items = uiState.incidents,
+                                key = { it.id },
+                            ) { incident ->
+                                IncidentCard(
+                                    incident = incident,
+                                    onClick = { onIncidentClick(incident) },
+                                )
+                            }
                         }
                     }
                 }

@@ -15,7 +15,7 @@ object IncidentMapper {
     fun toFeedItem(dto: IncidentSummaryDto): IncidentFeedItem {
         val now = Clock.System.now()
         val incidentTime = Instant.parse(dto.dateIso8601)
-        val minutesAgo = (now - incidentTime).inWholeMinutes.toInt()
+        val minutesAgo = (now - incidentTime).inWholeMinutes.toInt().coerceAtLeast(0)
 
         return IncidentFeedItem(
             id = dto.id,

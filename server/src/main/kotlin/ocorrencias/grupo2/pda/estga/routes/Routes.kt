@@ -18,6 +18,7 @@ import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 
 /**
@@ -36,6 +37,7 @@ fun Application.configureRoutes(
     accountService: AccountService? = null,
     alerts: AlertsRepository? = null,
     catalog: CatalogRepository? = null,
+    incidents: IncidentsRepository? = null,
     incidentListings: IncidentListings? = null,
 ) {
     require(bd == null || authService != null) {
@@ -74,7 +76,11 @@ fun Application.configureRoutes(
             authRoutes(authService)
 
             statesRoutes(bd)
-            incidentsRoutes(bd)
+        }
+
+        // Public incidents feed and detail
+        if (incidents != null) {
+            incidentsRoutes(incidents)
         }
 
         // Authenticated self-account routes (/contas/eu)
