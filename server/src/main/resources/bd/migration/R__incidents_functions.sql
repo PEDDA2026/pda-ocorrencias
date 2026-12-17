@@ -1,20 +1,258 @@
 -- Funções da área de incidentes
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
+-- Limpar versões antigas de listagem sem paginação
 DROP FUNCTION IF EXISTS fn_incidents_list(double precision, double precision);
 DROP FUNCTION IF EXISTS fn_incidents_list(double precision, double precision, integer, integer);
 DROP FUNCTION IF EXISTS fn_incidents_list();
 
-CREATE OR REPLACE FUNCTION fn_incidents_list(
+DROP FUNCTION IF EXISTS fn_incidents_feed(text, integer, double precision, double precision, integer, boolean, text, integer, integer);
+DROP FUNCTION IF EXISTS fn_incidents_by_author(integer, integer, integer);
+DROP FUNCTION IF EXISTS fn_incidents_by_entity(integer, text, integer, integer, varchar, boolean, boolean, integer, integer);
+DROP FUNCTION IF EXISTS fn_incidents_by_technician(integer, integer, boolean, integer, integer);
+DROP FUNCTION IF EXISTS fn_entity_incident_counts(integer);
+DROP FUNCTION IF EXISTS fn_incidents_details(integer[], double precision, double precision);
+DROP FUNCTION IF EXISTS fn_incidents_categories(integer[]);
+DROP FUNCTION IF EXISTS fn_incidents_photos(integer[]);
+
+-- ---------------------------------------------------------------------
+-- Listagens paginadas (devolvem id e total via COUNT(*) OVER())
+-- Ocorrências com is_hidden = true são excluídas em TODAS as listagens.
+-- ---------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION fn_incidents_feed(
+    p_text text DEFAULT NULL,
+    p_category_id integer DEFAULT NULL,
+    p_lat double precision DEFAULT NULL,
+    p_lon double precision DEFAULT NULL,
+    p_radius_m integer DEFAULT NULL,
+    p_include_closed boolean DEFAULT true,
+    p_order text DEFAULT 'RECENT',
+    p_limit integer DEFAULT 20,
+    p_offset integer DEFAULT 0
+)
+RETURNS TABLE (
+    id integer,
+    total bigint
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        i.id,
+        count(*) OVER ()::bigint AS total
+    FROM incident i
+    JOIN state s ON i.state_id = s.id
+    WHERE NOT i.is_hidden
+      AND (
+          NULLIF(btrim(p_text), '') IS NULL
+          OR i.title ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+          OR i.description ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+      )
+      AND (
+          p_category_id IS NULL
+          OR EXISTS (
+              SELECT 1
+              FROM incident_category ic
+              WHERE ic.incident_id = i.id
+                AND ic.category_id = p_category_id
+          )
+      )
+      AND (COALESCE(p_include_closed, true) OR upper(s.state) <> 'FECHADA')
+      AND (
+          p_lat IS NULL OR p_lon IS NULL OR p_radius_m IS NULL
+          OR (
+              i.y BETWEEN p_lat - (p_radius_m::double precision / 111320.0)
+                      AND p_lat + (p_radius_m::double precision / 111320.0)
+              AND i.x BETWEEN p_lon - (p_radius_m::double precision / (111320.0 * GREATEST(cos(radians(p_lat)), 0.000001)))
+                          AND p_lon + (p_radius_m::double precision / (111320.0 * GREATEST(cos(radians(p_lat)), 0.000001)))
+              AND (6371000.0 * acos(LEAST(1.0, GREATEST(-1.0,
+                  cos(radians(p_lat)) * cos(radians(i.y)) * cos(radians(i.x) - radians(p_lon)) +
+                  sin(radians(p_lat)) * sin(radians(i.y))
+              )))) <= p_radius_m::double precision
+          )
+      )
+    ORDER BY
+        CASE
+            WHEN upper(COALESCE(p_order, 'RECENT')) = 'DISTANCE'
+                 AND p_lat IS NOT NULL AND p_lon IS NOT NULL
+            THEN 6371000.0 * acos(LEAST(1.0, GREATEST(-1.0,
+                cos(radians(p_lat)) * cos(radians(i.y)) * cos(radians(i.x) - radians(p_lon)) +
+                sin(radians(p_lat)) * sin(radians(i.y))
+            )))
+            ELSE NULL
+        END ASC NULLS LAST,
+        i.date DESC,
+        i.id DESC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 50)
+    OFFSET GREATEST(COALESCE(p_offset, 0), 0);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_incidents_by_author(
+    p_author_id integer,
+    p_limit integer DEFAULT 20,
+    p_offset integer DEFAULT 0
+)
+RETURNS TABLE (
+    id integer,
+    total bigint
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        i.id,
+        count(*) OVER ()::bigint AS total
+    FROM incident i
+    WHERE NOT i.is_hidden
+      AND i.reporter_user_id = p_author_id
+    ORDER BY i.date DESC, i.id DESC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 50)
+    OFFSET GREATEST(COALESCE(p_offset, 0), 0);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_incidents_by_entity(
+    p_entity_id integer,
+    p_text text DEFAULT NULL,
+    p_state_id integer DEFAULT NULL,
+    p_category_id integer DEFAULT NULL,
+    p_freguesia_id varchar(6) DEFAULT NULL,
+    p_without_technician boolean DEFAULT NULL,
+    p_include_closed boolean DEFAULT true,
+    p_limit integer DEFAULT 20,
+    p_offset integer DEFAULT 0
+)
+RETURNS TABLE (
+    id integer,
+    total bigint
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        i.id,
+        count(*) OVER ()::bigint AS total
+    FROM incident i
+    JOIN state s ON i.state_id = s.id
+    WHERE NOT i.is_hidden
+      AND EXISTS (
+          SELECT 1
+          FROM incident_category ic
+          JOIN area_expertise ae ON ae.category_id = ic.category_id
+          WHERE ic.incident_id = i.id
+            AND ae.entity_id = p_entity_id
+      )
+      AND EXISTS (
+          SELECT 1
+          FROM area_operation ao
+          WHERE ao.entity_id = p_entity_id
+            AND ao.freguesia_id = i.freguesia_id
+      )
+      AND (
+          NULLIF(btrim(p_text), '') IS NULL
+          OR i.title ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+          OR i.description ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+      )
+      AND (p_state_id IS NULL OR i.state_id = p_state_id)
+      AND (
+          p_category_id IS NULL
+          OR EXISTS (
+              SELECT 1
+              FROM incident_category ic
+              WHERE ic.incident_id = i.id
+                AND ic.category_id = p_category_id
+          )
+      )
+      AND (NULLIF(btrim(p_freguesia_id), '') IS NULL OR i.freguesia_id = btrim(p_freguesia_id))
+      AND (
+          p_without_technician IS NULL
+          OR (p_without_technician = true AND NOT EXISTS (
+              SELECT 1 FROM assignedTechnician a WHERE a.incident_id = i.id
+          ))
+          OR (p_without_technician = false AND EXISTS (
+              SELECT 1 FROM assignedTechnician a WHERE a.incident_id = i.id
+          ))
+      )
+      AND (COALESCE(p_include_closed, true) OR upper(s.state) <> 'FECHADA')
+    ORDER BY i.date DESC, i.id DESC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 50)
+    OFFSET GREATEST(COALESCE(p_offset, 0), 0);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_incidents_by_technician(
+    p_technician_id integer,
+    p_state_id integer DEFAULT NULL,
+    p_include_closed boolean DEFAULT true,
+    p_limit integer DEFAULT 20,
+    p_offset integer DEFAULT 0
+)
+RETURNS TABLE (
+    id integer,
+    total bigint
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        i.id,
+        count(*) OVER ()::bigint AS total
+    FROM incident i
+    JOIN state s ON i.state_id = s.id
+    WHERE NOT i.is_hidden
+      AND EXISTS (
+          SELECT 1
+          FROM assignedTechnician a
+          WHERE a.incident_id = i.id
+            AND a.assigned_technician_id = p_technician_id
+      )
+      AND (p_state_id IS NULL OR i.state_id = p_state_id)
+      AND (COALESCE(p_include_closed, true) OR upper(s.state) <> 'FECHADA')
+    ORDER BY i.date DESC, i.id DESC
+    LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 50)
+    OFFSET GREATEST(COALESCE(p_offset, 0), 0);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_entity_incident_counts(
+    p_entity_id integer
+)
+RETURNS TABLE (
+    state_name varchar(30),
+    total bigint
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        s.state AS state_name,
+        count(i.id)::bigint AS total
+    FROM state s
+    LEFT JOIN incident i
+        ON i.state_id = s.id
+       AND NOT i.is_hidden
+       AND EXISTS (
+           SELECT 1
+           FROM incident_category ic
+           JOIN area_expertise ae ON ae.category_id = ic.category_id
+           WHERE ic.incident_id = i.id
+             AND ae.entity_id = p_entity_id
+       )
+       AND EXISTS (
+           SELECT 1
+           FROM area_operation ao
+           WHERE ao.entity_id = p_entity_id
+             AND ao.freguesia_id = i.freguesia_id
+       )
+    GROUP BY s.id, s.state
+    ORDER BY s.id ASC;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Detalhes da página em lote (3 chamadas fixas para evitar N+1)
+-- ---------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION fn_incidents_details(
+    p_incident_ids integer[],
     p_user_lat double precision DEFAULT NULL,
-    p_user_lon double precision DEFAULT NULL,
-    p_reporter_id integer DEFAULT NULL,
-    p_technician_id integer DEFAULT NULL
+    p_user_lon double precision DEFAULT NULL
 )
 RETURNS TABLE (
     id integer,
     title varchar(150),
-    category varchar(100),
     state_id integer,
     state_name varchar(30),
     state_text_color char(7),
@@ -26,7 +264,6 @@ RETURNS TABLE (
     interactions_count bigint,
     date_iso8601 text,
     is_hidden boolean,
-    photos_array text[],
     x double precision,
     y double precision
 )
@@ -35,40 +272,76 @@ AS $$
     SELECT
         i.id,
         i.title,
-        (SELECT c.category FROM incident_category ic JOIN category c ON ic.category_id = c.id WHERE ic.incident_id = i.id ORDER BY c.id LIMIT 1) as category,
-        s.id as state_id,
-        s.state as state_name,
-        s.text_color as state_text_color,
-        s.bg_color as state_bg_color,
-        COALESCE(f.name, '') as freguesia_name,
-        COALESCE(c.name, '') as concelho_name,
+        s.id AS state_id,
+        s.state AS state_name,
+        s.text_color AS state_text_color,
+        s.bg_color AS state_bg_color,
+        COALESCE(f.name, '') AS freguesia_name,
+        COALESCE(c.name, '') AS concelho_name,
         CASE
             WHEN p_user_lat IS NOT NULL AND p_user_lon IS NOT NULL THEN
-                (6371000 * acos(LEAST(1.0, GREATEST(-1.0,
+                (6371000.0 * acos(LEAST(1.0, GREATEST(-1.0,
                     cos(radians(p_user_lat)) * cos(radians(i.y)) * cos(radians(i.x) - radians(p_user_lon)) +
                     sin(radians(p_user_lat)) * sin(radians(i.y))
                 ))))::integer
             ELSE 0
-        END as distance_meters,
-        (SELECT count(*) FROM valid v WHERE v.incident_id = i.id) as validations_count,
-        (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) as interactions_count,
-        to_char(i.date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
+        END AS distance_meters,
+        (SELECT count(*) FROM valid v WHERE v.incident_id = i.id) AS validations_count,
+        (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) AS interactions_count,
+        to_char(i.date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS date_iso8601,
         i.is_hidden,
-        ARRAY(SELECT foto FROM incident_foto WHERE incident_id = i.id ORDER BY id) as photos_array,
         i.x,
         i.y
     FROM incident i
     JOIN state s ON i.state_id = s.id
     LEFT JOIN freguesia f ON i.freguesia_id = f.id
     LEFT JOIN concelho c ON f.concelho_id = c.id
-    -- NULL = sem filtro
-    WHERE NOT i.is_hidden
-      AND (p_reporter_id IS NULL OR i.reporter_user_id = p_reporter_id)
-      AND (p_technician_id IS NULL OR EXISTS (
-            SELECT 1 FROM assignedTechnician a
-            WHERE a.incident_id = i.id AND a.assigned_technician_id = p_technician_id))
-    ORDER BY i.date DESC, i.id DESC;
+    WHERE i.id = ANY(p_incident_ids)
+    ORDER BY array_position(p_incident_ids, i.id);
 $$;
+
+CREATE OR REPLACE FUNCTION fn_incidents_categories(
+    p_incident_ids integer[]
+)
+RETURNS TABLE (
+    incident_id integer,
+    category_id integer,
+    category varchar(100),
+    radius integer
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        ic.incident_id,
+        c.id AS category_id,
+        c.category,
+        c.radius
+    FROM incident_category ic
+    JOIN category c ON ic.category_id = c.id
+    WHERE ic.incident_id = ANY(p_incident_ids)
+    ORDER BY ic.incident_id ASC, c.id ASC;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_incidents_photos(
+    p_incident_ids integer[]
+)
+RETURNS TABLE (
+    incident_id integer,
+    foto varchar(500)
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        ifoto.incident_id,
+        ifoto.foto
+    FROM incident_foto ifoto
+    WHERE ifoto.incident_id = ANY(p_incident_ids)
+    ORDER BY ifoto.incident_id ASC, ifoto.id ASC;
+$$;
+
+-- ---------------------------------------------------------------------
+-- Detalhe individual de uma ocorrência
+-- ---------------------------------------------------------------------
 
 DROP FUNCTION IF EXISTS fn_incident_detail(integer);
 

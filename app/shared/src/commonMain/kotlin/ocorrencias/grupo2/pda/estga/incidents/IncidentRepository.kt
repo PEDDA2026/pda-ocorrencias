@@ -26,7 +26,7 @@ class ApiIncidentRepository(
     ): AppResult<List<IncidentFeedItem>> {
         return when (val result = api.getIncidents()) {
             is AppResult.Success -> {
-                val items = result.data.map { summaryDto ->
+                val items = result.data.items.map { summaryDto ->
                     val item = IncidentMapper.toFeedItem(summaryDto)
                     val stateFromMap = statesByCode[summaryDto.state.state.trim().uppercase()]
                     if (stateFromMap != null) {

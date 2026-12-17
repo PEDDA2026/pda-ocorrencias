@@ -9,11 +9,16 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.api.Page
+import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
+import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.module
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
@@ -37,13 +42,20 @@ class IncidentsRoutesTest {
         2 to AccountAuthData(2, Roles.TECHNICIAN, 10, true),
         3 to AccountAuthData(3, Roles.ENTITY_MANAGER, 10, true),
         4 to AccountAuthData(4, Roles.PLATFORM_MANAGER, null, true),
+        5 to AccountAuthData(5, Roles.ENTITY_MANAGER, null, true),
     )
 
     private val accountLookup = AccountAuthLookup { accounts[it] }
 
-    private data class ListingCall(val scope: IncidentScope, val lat: Double?, val lon: Double?)
+    private data class ListingCall(
+        val scope: IncidentScope,
+        val filter: IncidentFilter,
+        val page: Int,
+        val pageSize: Int,
+    )
 
     private val calls = mutableListOf<ListingCall>()
+    private val countCalls = mutableListOf<Int>()
 
     private val sampleSummary = IncidentSummaryDto(
         id = 1,
@@ -83,24 +95,32 @@ class IncidentsRoutesTest {
         responses = emptyList(),
     )
 
-    private val sampleIncident = IncidentSummaryDto(
-        id = 7,
-        title = "Buraco na estrada",
-        category = "Pavimento",
-        state = StateDto(id = 1, state = "Pendente", textColor = null, bgColor = null),
-        freguesiaName = "Glória",
-        concelhoName = "Aveiro",
-        distanceMeters = 0,
-        validationsCount = 0,
-        interactionsCount = 0,
-        dateIso8601 = "2026-12-15T12:00:00.000000Z",
-        isHidden = false,
-        photos = emptyList(),
+    private val sampleCounts = listOf(
+        StateCountDto("REPORTADA", 3),
+        StateCountDto("FECHADA", 1),
     )
 
-    private val fakeListings = IncidentListings { scope, lat, lon ->
-        calls += ListingCall(scope, lat, lon)
-        listOf(sampleIncident)
+    private val fakeListings = object : IncidentListings {
+        override suspend fun list(
+            scope: IncidentScope,
+            filter: IncidentFilter,
+            page: Int,
+            pageSize: Int,
+        ): Page<IncidentSummaryDto> {
+            calls += ListingCall(scope, filter, page, pageSize)
+            return Page(
+                items = listOf(sampleSummary),
+                total = 1,
+                page = page,
+                pageSize = pageSize,
+                hasMore = false,
+            )
+        }
+
+        override suspend fun countsForEntity(entityId: Int): List<StateCountDto> {
+            countCalls += entityId
+            return sampleCounts
+        }
     }
 
     private fun incidentsTest(
@@ -127,14 +147,20 @@ class IncidentsRoutesTest {
     }
 
     @Test
-    fun `public feed endpoint returns incidents list without authentication`() {
-        var receivedLat: Double? = -1.0
-        var receivedLon: Double? = -1.0
+    fun `public feed endpoint returns paginated incidents without authentication`() {
+        var receivedFilter: IncidentFilter? = null
+        var receivedPage = 0
+        var receivedPageSize = 0
         val repo = object : IncidentsRepository {
-            override suspend fun listIncidents(userLat: Double?, userLon: Double?): List<IncidentSummaryDto> {
-                receivedLat = userLat
-                receivedLon = userLon
-                return listOf(sampleSummary)
+            override suspend fun listIncidents(
+                filter: IncidentFilter,
+                page: Int,
+                pageSize: Int,
+            ): Page<IncidentSummaryDto> {
+                receivedFilter = filter
+                receivedPage = page
+                receivedPageSize = pageSize
+                return Page(listOf(sampleSummary), total = 1, page = page, pageSize = pageSize, hasMore = false)
             }
 
             override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? = null
@@ -143,42 +169,73 @@ class IncidentsRoutesTest {
         incidentsTest(repo) {
             val response = client.get("/incidents")
             assertEquals(HttpStatusCode.OK, response.status)
-            val result = Json.decodeFromString<List<IncidentSummaryDto>>(response.bodyAsText())
-            assertEquals(listOf(sampleSummary), result)
-            assertEquals(null, receivedLat)
-            assertEquals(null, receivedLon)
+            val result = Json.decodeFromString<Page<IncidentSummaryDto>>(response.bodyAsText())
+            assertEquals(listOf(sampleSummary), result.items)
+            assertEquals(1, result.total)
+            assertEquals(IncidentFilter(), receivedFilter)
+            assertEquals(1, receivedPage)
+            assertEquals(20, receivedPageSize)
         }
     }
 
     @Test
-    fun `public feed endpoint forwards optional lat and lon query parameters`() {
-        var receivedLat: Double? = null
-        var receivedLon: Double? = null
+    fun `public feed endpoint parses filter parameters and clamps pageSize to 50`() {
+        var receivedFilter: IncidentFilter? = null
+        var receivedPage = 0
+        var receivedPageSize = 0
         val repo = object : IncidentsRepository {
-            override suspend fun listIncidents(userLat: Double?, userLon: Double?): List<IncidentSummaryDto> {
-                receivedLat = userLat
-                receivedLon = userLon
-                return emptyList()
+            override suspend fun listIncidents(
+                filter: IncidentFilter,
+                page: Int,
+                pageSize: Int,
+            ): Page<IncidentSummaryDto> {
+                receivedFilter = filter
+                receivedPage = page
+                receivedPageSize = pageSize
+                return Page(emptyList(), total = 0, page = page, pageSize = pageSize, hasMore = false)
             }
 
             override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? = null
         }
 
         incidentsTest(repo) {
-            val response = client.get("/incidents?lat=40.6305&lon=-8.6575")
+            val response = client.get("/incidents") {
+                parameter("q", "buraco")
+                parameter("categoryId", "2")
+                parameter("lat", "40.6305")
+                parameter("lon", "-8.6575")
+                parameter("radiusMeters", "1500")
+                parameter("includeClosed", "false")
+                parameter("order", "distance")
+                parameter("page", "0")
+                parameter("pageSize", "999")
+            }
             assertEquals(HttpStatusCode.OK, response.status)
-            val result = Json.decodeFromString<List<IncidentSummaryDto>>(response.bodyAsText())
-            assertEquals(emptyList(), result)
-            assertEquals(40.6305, receivedLat)
-            assertEquals(-8.6575, receivedLon)
+            assertEquals(
+                IncidentFilter(
+                    text = "buraco",
+                    categoryId = 2,
+                    lat = 40.6305,
+                    lon = -8.6575,
+                    radiusMeters = 1500,
+                    includeClosed = false,
+                    order = IncidentSortOrder.DISTANCE,
+                ),
+                receivedFilter,
+            )
+            assertEquals(1, receivedPage)
+            assertEquals(50, receivedPageSize)
         }
     }
 
     @Test
     fun `incident detail endpoint returns 200 400 and 404 appropriately`() {
         val repo = object : IncidentsRepository {
-            override suspend fun listIncidents(userLat: Double?, userLon: Double?): List<IncidentSummaryDto> =
-                emptyList()
+            override suspend fun listIncidents(
+                filter: IncidentFilter,
+                page: Int,
+                pageSize: Int,
+            ): Page<IncidentSummaryDto> = Page(emptyList(), 0, page, pageSize, false)
 
             override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? =
                 if (id == sampleDetail.id) sampleDetail else null
@@ -196,49 +253,122 @@ class IncidentsRoutesTest {
     }
 
     @Test
-    fun unauthenticatedRequestsAreRejected() = listingsTest {
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/contas/eu/ocorrencias").status)
-        assertEquals(HttpStatusCode.Unauthorized, client.get("/tecnico/tarefas").status)
+    fun `unauthenticated listing requests are rejected with 401`() = listingsTest {
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/accounts/me/incidents").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/entity/incidents").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/technician/assigned-incidents").status)
         assertTrue(calls.isEmpty())
     }
 
     @Test
-    fun onlyCitizensListTheirOwnIncidents() = listingsTest {
+    fun `only citizens can list their own incidents`() = listingsTest {
         for (userId in listOf(2, 3, 4)) {
-            val res = client.get("/contas/eu/ocorrencias") { bearerAuth(jwtService.generateToken(userId)) }
+            val res = client.get("/accounts/me/incidents") { bearerAuth(jwtService.generateToken(userId)) }
             assertEquals(HttpStatusCode.Forbidden, res.status)
         }
         assertTrue(calls.isEmpty())
     }
 
     @Test
-    fun onlyTechniciansListTheirTasks() = listingsTest {
+    fun `only entity managers with an entity can list entity incidents`() = listingsTest {
+        for (userId in listOf(1, 2, 4, 5)) {
+            val res = client.get("/entity/incidents") { bearerAuth(jwtService.generateToken(userId)) }
+            assertEquals(HttpStatusCode.Forbidden, res.status)
+        }
+        assertTrue(calls.isEmpty())
+        assertTrue(countCalls.isEmpty())
+    }
+
+    @Test
+    fun `only technicians can list their assigned incidents`() = listingsTest {
         for (userId in listOf(1, 3, 4)) {
-            val res = client.get("/tecnico/tarefas") { bearerAuth(jwtService.generateToken(userId)) }
+            val res = client.get("/technician/assigned-incidents") { bearerAuth(jwtService.generateToken(userId)) }
             assertEquals(HttpStatusCode.Forbidden, res.status)
         }
         assertTrue(calls.isEmpty())
     }
 
     @Test
-    fun citizenGetsIncidentsReportedByThemselves() = listingsTest {
-        val res = client.get("/contas/eu/ocorrencias") {
+    fun `citizen gets paginated incidents reported by themselves`() = listingsTest {
+        val res = client.get("/accounts/me/incidents") {
             bearerAuth(jwtService.generateToken(1))
             parameter("lat", "40.64")
             parameter("lon", "-8.65")
+            parameter("page", "2")
+            parameter("pageSize", "10")
         }
 
         assertEquals(HttpStatusCode.OK, res.status)
-        assertEquals(listOf(sampleIncident), Json.decodeFromString<List<IncidentSummaryDto>>(res.bodyAsText()))
-        assertEquals(listOf(ListingCall(IncidentScope.ReportedBy(1), 40.64, -8.65)), calls)
+        val body = Json.decodeFromString<Page<IncidentSummaryDto>>(res.bodyAsText())
+        assertEquals(listOf(sampleSummary), body.items)
+        assertEquals(2, body.page)
+        assertEquals(10, body.pageSize)
+        assertEquals(
+            listOf(ListingCall(IncidentScope.ReportedBy(1), IncidentFilter(lat = 40.64, lon = -8.65), 2, 10)),
+            calls,
+        )
     }
 
     @Test
-    fun technicianGetsIncidentsAssignedToThemselves() = listingsTest {
-        val res = client.get("/tecnico/tarefas") { bearerAuth(jwtService.generateToken(2)) }
+    fun `entity manager gets entity incidents page and state counts`() = listingsTest {
+        val res = client.get("/entity/incidents") {
+            bearerAuth(jwtService.generateToken(3))
+            parameter("q", "luz")
+            parameter("stateId", "1")
+            parameter("categoryId", "4")
+            parameter("freguesiaId", "010512")
+            parameter("withoutTechnician", "true")
+            parameter("includeClosed", "false")
+            parameter("page", "1")
+            parameter("pageSize", "15")
+        }
 
         assertEquals(HttpStatusCode.OK, res.status)
-        assertEquals(listOf(sampleIncident), Json.decodeFromString<List<IncidentSummaryDto>>(res.bodyAsText()))
-        assertEquals(listOf(ListingCall(IncidentScope.AssignedTo(2), null, null)), calls)
+        val body = Json.decodeFromString<EntityIncidentsPageDto>(res.bodyAsText())
+        assertEquals(listOf(sampleSummary), body.page.items)
+        assertEquals(sampleCounts, body.counts)
+        assertEquals(listOf(10), countCalls)
+        assertEquals(
+            listOf(
+                ListingCall(
+                    scope = IncidentScope.ForEntity(10),
+                    filter = IncidentFilter(
+                        text = "luz",
+                        stateId = 1,
+                        categoryId = 4,
+                        freguesiaId = "010512",
+                        withoutTechnician = true,
+                        includeClosed = false,
+                    ),
+                    page = 1,
+                    pageSize = 15,
+                )
+            ),
+            calls,
+        )
+    }
+
+    @Test
+    fun `technician gets paginated assigned incidents with filters`() = listingsTest {
+        val res = client.get("/technician/assigned-incidents") {
+            bearerAuth(jwtService.generateToken(2))
+            parameter("stateId", "2")
+            parameter("includeClosed", "false")
+        }
+
+        assertEquals(HttpStatusCode.OK, res.status)
+        val body = Json.decodeFromString<Page<IncidentSummaryDto>>(res.bodyAsText())
+        assertEquals(listOf(sampleSummary), body.items)
+        assertEquals(
+            listOf(
+                ListingCall(
+                    scope = IncidentScope.AssignedTo(2),
+                    filter = IncidentFilter(stateId = 2, includeClosed = false),
+                    page = 1,
+                    pageSize = 20,
+                )
+            ),
+            calls,
+        )
     }
 }
