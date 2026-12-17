@@ -5,9 +5,18 @@ import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.FreguesiaDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.ResponseDto
+import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
+import java.sql.ResultSet
+
+private data class IncidentPageRow(
+    val id: Int,
+    val total: Long,
+)
 
 private data class IncidentDetailBase(
     val id: Int,
@@ -32,41 +41,137 @@ private data class IncidentDetailBase(
     val distritoName: String?,
     val validationsCount: Int,
     val invalidationsCount: Int,
-    val interactionsCount: Int
+    val interactionsCount: Int,
 )
 
-suspend fun SessaoBd.listIncidents(
+private fun ResultSet.toIncidentSummary(
+    categoriesByIncident: Map<Int, List<String>>,
+    photosByIncident: Map<Int, List<String>>,
+): IncidentSummaryDto {
+    val id = getInt("id")
+    return IncidentSummaryDto(
+        id = id,
+        title = getString("title"),
+        category = categoriesByIncident[id]?.firstOrNull().orEmpty(),
+        state = StateDto(
+            id = getInt("state_id"),
+            state = getString("state_name"),
+            textColor = getString("state_text_color")?.trim(),
+            bgColor = getString("state_bg_color")?.trim(),
+        ),
+        freguesiaName = getString("freguesia_name"),
+        concelhoName = getString("concelho_name"),
+        distanceMeters = getInt("distance_meters"),
+        validationsCount = getInt("validations_count"),
+        interactionsCount = getInt("interactions_count"),
+        dateIso8601 = getString("date_iso8601"),
+        isHidden = getBoolean("is_hidden"),
+        photos = photosByIncident[id].orEmpty(),
+        x = getDouble("x"),
+        y = getDouble("y"),
+    )
+}
+
+/**
+ * Fetches a paginated list of incidents for any [IncidentScope] using a fixed number of DB calls:
+ * 1 call for IDs + total (via `COUNT(*) OVER()`), followed by 3 batch calls (categories, photos,
+ * details) when the page is non-empty.
+ */
+suspend fun SessaoBd.incidentPage(
     scope: IncidentScope,
-    userLat: Double? = null,
-    userLon: Double? = null,
-): List<IncidentSummaryDto> {
-    val reporterId = (scope as? IncidentScope.ReportedBy)?.userId
-    val technicianId = (scope as? IncidentScope.AssignedTo)?.technicianId
-    return chamarFuncao("fn_incidents_list", userLat, userLon, reporterId, technicianId) { rs ->
-        val photosArray = rs.getArray("photos_array")?.array as? Array<*> ?: emptyArray<String>()
-        IncidentSummaryDto(
-            id = rs.getInt("id"),
-            title = rs.getString("title"),
-            category = rs.getString("category") ?: "",
-            state = StateDto(
-                id = rs.getInt("state_id"),
-                state = rs.getString("state_name"),
-                textColor = rs.getString("state_text_color")?.trim(),
-                bgColor = rs.getString("state_bg_color")?.trim()
-            ),
-            freguesiaName = rs.getString("freguesia_name"),
-            concelhoName = rs.getString("concelho_name"),
-            distanceMeters = rs.getInt("distance_meters"),
-            validationsCount = rs.getInt("validations_count"),
-            interactionsCount = rs.getInt("interactions_count"),
-            dateIso8601 = rs.getString("date_iso8601"),
-            isHidden = rs.getBoolean("is_hidden"),
-            photos = photosArray.map { it.toString() },
-            x = rs.getDouble("x"),
-            y = rs.getDouble("y")
+    filter: IncidentFilter = IncidentFilter(),
+    page: Int = IncidentFilter.DEFAULT_PAGE,
+    pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
+): Page<IncidentSummaryDto> {
+    val safePage = page.coerceAtLeast(1)
+    val safePageSize = pageSize.coerceIn(1, IncidentFilter.MAX_PAGE_SIZE)
+    val offset = (safePage - 1) * safePageSize
+
+    val idRows = when (scope) {
+        IncidentScope.Public -> chamarFuncao(
+            "fn_incidents_feed",
+            filter.text,
+            filter.categoryId,
+            filter.lat,
+            filter.lon,
+            filter.radiusMeters,
+            filter.includeClosed,
+            filter.order.name,
+            safePageSize,
+            offset,
+        ) { rs -> IncidentPageRow(rs.getInt("id"), rs.getLong("total")) }
+
+        is IncidentScope.ReportedBy -> chamarFuncao(
+            "fn_incidents_by_author",
+            scope.userId,
+            safePageSize,
+            offset,
+        ) { rs -> IncidentPageRow(rs.getInt("id"), rs.getLong("total")) }
+
+        is IncidentScope.ForEntity -> chamarFuncao(
+            "fn_incidents_by_entity",
+            scope.entityId,
+            filter.text,
+            filter.stateId,
+            filter.categoryId,
+            filter.freguesiaId,
+            filter.withoutTechnician,
+            filter.includeClosed,
+            safePageSize,
+            offset,
+        ) { rs -> IncidentPageRow(rs.getInt("id"), rs.getLong("total")) }
+
+        is IncidentScope.AssignedTo -> chamarFuncao(
+            "fn_incidents_by_technician",
+            scope.technicianId,
+            filter.stateId,
+            filter.includeClosed,
+            safePageSize,
+            offset,
+        ) { rs -> IncidentPageRow(rs.getInt("id"), rs.getLong("total")) }
+    }
+
+    if (idRows.isEmpty()) {
+        return Page(
+            items = emptyList(),
+            total = 0L,
+            page = safePage,
+            pageSize = safePageSize,
+            hasMore = false,
         )
     }
+
+    val total = idRows.first().total
+    val ids = IntArray(idRows.size) { index -> idRows[index].id }
+
+    val categoriesByIncident = chamarFuncao("fn_incidents_categories", ids) { rs ->
+        rs.getInt("incident_id") to rs.getString("category")
+    }.groupBy({ it.first }, { it.second })
+
+    val photosByIncident = chamarFuncao("fn_incidents_photos", ids) { rs ->
+        rs.getInt("incident_id") to rs.getString("foto")
+    }.groupBy({ it.first }, { it.second })
+
+    val items = chamarFuncao("fn_incidents_details", ids, filter.lat, filter.lon) { rs ->
+        rs.toIncidentSummary(categoriesByIncident, photosByIncident)
+    }
+
+    return Page(
+        items = items,
+        total = total,
+        page = safePage,
+        pageSize = safePageSize,
+        hasMore = offset.toLong() + items.size < total,
+    )
 }
+
+suspend fun SessaoBd.entityIncidentCounts(entityId: Int): List<StateCountDto> =
+    chamarFuncao("fn_entity_incident_counts", entityId) { rs ->
+        StateCountDto(
+            state = rs.getString("state_name"),
+            total = rs.getLong("total"),
+        )
+    }
 
 suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
     val base = chamarFuncao("fn_incident_detail", id) { rs ->
@@ -93,7 +198,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
             distritoName = rs.getString("distrito_name"),
             validationsCount = rs.getInt("validations_count"),
             invalidationsCount = rs.getInt("invalidations_count"),
-            interactionsCount = rs.getInt("interactions_count")
+            interactionsCount = rs.getInt("interactions_count"),
         )
     }.singleOrNull() ?: return null
 
@@ -101,7 +206,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
         CategoryDto(
             id = rs.getInt("id"),
             name = rs.getString("category"),
-            radiusMeters = rs.getInt("radius")
+            radiusMeters = rs.getInt("radius"),
         )
     }
 
@@ -109,7 +214,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
         AssignedTechnicianDto(
             id = rs.getInt("id"),
             technicianId = rs.getInt("technician_id"),
-            technicianName = rs.getString("technician_name")
+            technicianName = rs.getString("technician_name"),
         )
     }
 
@@ -122,7 +227,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
             userId = rs.getInt("user_id"),
             userName = rs.getString("user_name"),
             userRole = rs.getString("user_role"),
-            photos = photosArray.map { it.toString() }
+            photos = photosArray.map { it.toString() },
         )
     }
 
@@ -142,7 +247,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
             id = base.stateId,
             state = base.stateName,
             textColor = base.stateTextColor,
-            bgColor = base.stateBgColor
+            bgColor = base.stateBgColor,
         ),
         reporterName = base.reporterName,
         reporterId = base.reporterId,
@@ -154,7 +259,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
                 concelhoId = base.concelhoId ?: "",
                 concelhoName = base.concelhoName ?: "",
                 distritoId = base.distritoId ?: "",
-                distritoName = base.distritoName ?: ""
+                distritoName = base.distritoName ?: "",
             )
         },
         photos = photos,
@@ -163,6 +268,6 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
         invalidationsCount = base.invalidationsCount,
         interactionsCount = base.interactionsCount,
         assignedTechnicians = technicians,
-        responses = responses
+        responses = responses,
     )
 }

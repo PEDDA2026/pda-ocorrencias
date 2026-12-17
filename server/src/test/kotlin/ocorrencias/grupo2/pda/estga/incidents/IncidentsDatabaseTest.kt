@@ -7,6 +7,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.DbConfig
@@ -131,9 +132,9 @@ class IncidentsDatabaseTest {
                     )
                 }
 
-                val response = client.get("/incidents")
+                val response = client.get("/incidents?pageSize=50")
                 assertEquals(HttpStatusCode.OK, response.status)
-                val incidents = Json.decodeFromString<List<IncidentSummaryDto>>(response.bodyAsText())
+                val incidents = Json.decodeFromString<Page<IncidentSummaryDto>>(response.bodyAsText()).items
 
                 assertFalse(incidents.any { it.id == hiddenId }, "Ocorrências ocultas não devem aparecer no feed.")
 

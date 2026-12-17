@@ -6,21 +6,29 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
+import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.auth.requireRole
 import ocorrencias.grupo2.pda.estga.auth.user
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
+import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 
+/**
+ * Public incident routes:
+ *
+ *   GET /incidents?q=&categoryId=&lat=&lon=&radiusMeters=&includeClosed=&order=&page=&pageSize=
+ *   GET /incidents/{id}
+ */
 fun Route.incidentsRoutes(incidents: IncidentsRepository) {
     route("/incidents") {
         get {
-            val lat = call.request.queryParameters["lat"]?.toDoubleOrNull()
-            val lon = call.request.queryParameters["lon"]?.toDoubleOrNull()
-
-            call.respond(HttpStatusCode.OK, incidents.listIncidents(lat, lon))
+            val filter = call.readIncidentFilter()
+            val (page, pageSize) = call.readPageParams()
+            call.respond(HttpStatusCode.OK, incidents.listIncidents(filter, page, pageSize))
         }
 
         get("/{id}") {
@@ -36,27 +44,76 @@ fun Route.incidentsRoutes(incidents: IncidentsRepository) {
 }
 
 /**
- * Listagens pessoais de ocorrências (PEDDA-21).
+ * Authenticated incident listing routes (PEDDA-21):
  *
- *   GET /contas/eu/ocorrencias?lat=&lon=  → 200 List<IncidentSummaryDto> (CIDADAO)
- *   GET /tecnico/tarefas?lat=&lon=        → 200 List<IncidentSummaryDto> (TECNICO)
+ *   GET /accounts/me/incidents?lat=&lon=&page=&pageSize=                                           → Page<IncidentSummaryDto> (CITIZEN)
+ *   GET /entity/incidents?q=&stateId=&categoryId=&freguesiaId=&withoutTechnician=&includeClosed=   → EntityIncidentsPageDto (ENTITY_MANAGER)
+ *   GET /technician/assigned-incidents?stateId=&includeClosed=&lat=&lon=&page=&pageSize=           → Page<IncidentSummaryDto> (TECHNICIAN)
  */
 fun Route.incidentListingsRoutes(listings: IncidentListings) {
     requireRole(Roles.CITIZEN) {
-        get("/contas/eu/ocorrencias") {
-            call.respondListing(listings, IncidentScope.ReportedBy(call.user().userId))
+        get("/accounts/me/incidents") {
+            val filter = call.readIncidentFilter()
+            val (page, pageSize) = call.readPageParams()
+            call.respond(
+                HttpStatusCode.OK,
+                listings.list(IncidentScope.ReportedBy(call.user().userId), filter, page, pageSize),
+            )
+        }
+    }
+
+    requireRole(Roles.ENTITY_MANAGER) {
+        get("/entity/incidents") {
+            val entityId = call.user().entityId
+                ?: throw ErroNegocio(HttpStatusCode.Forbidden, "Conta sem entidade associada.")
+            val filter = call.readIncidentFilter()
+            val (page, pageSize) = call.readPageParams()
+            call.respond(
+                HttpStatusCode.OK,
+                EntityIncidentsPageDto(
+                    page = listings.list(IncidentScope.ForEntity(entityId), filter, page, pageSize),
+                    counts = listings.countsForEntity(entityId),
+                ),
+            )
         }
     }
 
     requireRole(Roles.TECHNICIAN) {
-        get("/tecnico/tarefas") {
-            call.respondListing(listings, IncidentScope.AssignedTo(call.user().userId))
+        get("/technician/assigned-incidents") {
+            val filter = call.readIncidentFilter()
+            val (page, pageSize) = call.readPageParams()
+            call.respond(
+                HttpStatusCode.OK,
+                listings.list(IncidentScope.AssignedTo(call.user().userId), filter, page, pageSize),
+            )
         }
     }
 }
 
-private suspend fun ApplicationCall.respondListing(listings: IncidentListings, scope: IncidentScope) {
-    val lat = request.queryParameters["lat"]?.toDoubleOrNull()
-    val lon = request.queryParameters["lon"]?.toDoubleOrNull()
-    respond(listings.list(scope, lat, lon))
+private fun ApplicationCall.readIncidentFilter(): IncidentFilter {
+    val q = request.queryParameters
+    val order = when (q["order"]?.trim()?.uppercase()) {
+        "DISTANCE" -> IncidentSortOrder.DISTANCE
+        else -> IncidentSortOrder.RECENT
+    }
+    return IncidentFilter(
+        text = q["q"]?.takeIf { it.isNotBlank() },
+        categoryId = q["categoryId"]?.toIntOrNull(),
+        stateId = q["stateId"]?.toIntOrNull(),
+        freguesiaId = q["freguesiaId"]?.takeIf { it.isNotBlank() },
+        lat = q["lat"]?.toDoubleOrNull(),
+        lon = q["lon"]?.toDoubleOrNull(),
+        radiusMeters = q["radiusMeters"]?.toIntOrNull()?.takeIf { it >= 0 },
+        withoutTechnician = q["withoutTechnician"]?.toBooleanStrictOrNull(),
+        includeClosed = q["includeClosed"]?.toBooleanStrictOrNull() ?: true,
+        order = order,
+    )
+}
+
+private fun ApplicationCall.readPageParams(): Pair<Int, Int> {
+    val q = request.queryParameters
+    val page = (q["page"]?.toIntOrNull() ?: IncidentFilter.DEFAULT_PAGE).coerceAtLeast(1)
+    val pageSize = (q["pageSize"]?.toIntOrNull() ?: IncidentFilter.DEFAULT_PAGE_SIZE)
+        .coerceIn(1, IncidentFilter.MAX_PAGE_SIZE)
+    return page to pageSize
 }

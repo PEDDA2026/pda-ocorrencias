@@ -173,7 +173,13 @@ class BaseDados private constructor(
 
         private fun associarParametros(stmt: PreparedStatement, params: Array<out Any?>) {
             params.forEachIndexed { index, valor ->
-                stmt.setObject(index + 1, valor)
+                when (valor) {
+                    is IntArray -> stmt.setArray(
+                        index + 1,
+                        stmt.connection.createArrayOf("integer", valor.toTypedArray()),
+                    )
+                    else -> stmt.setObject(index + 1, valor)
+                }
             }
         }
     }

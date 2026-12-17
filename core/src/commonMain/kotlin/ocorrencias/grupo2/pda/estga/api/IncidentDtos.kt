@@ -59,3 +59,15 @@ data class ResponseDto(
     val userRole: String,
     val photos: List<String>
 )
+
+@Serializable
+data class StateCountDto(
+    val state: String,
+    val total: Long,
+)
+
+@Serializable
+data class EntityIncidentsPageDto(
+    val page: Page<IncidentSummaryDto>,
+    val counts: List<StateCountDto>,
+)
