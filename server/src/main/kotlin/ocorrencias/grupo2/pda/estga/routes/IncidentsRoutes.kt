@@ -1,34 +1,30 @@
 package ocorrencias.grupo2.pda.estga.routes
 
 import io.ktor.http.HttpStatusCode
-
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
-import ocorrencias.grupo2.pda.estga.bd.BaseDados
-import ocorrencias.grupo2.pda.estga.bd.getIncidentDetail
-import ocorrencias.grupo2.pda.estga.bd.listIncidents
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
+import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 
-fun Route.incidentsRoutes(bd: BaseDados) {
+fun Route.incidentsRoutes(incidents: IncidentsRepository) {
     route("/incidents") {
         get {
             val lat = call.request.queryParameters["lat"]?.toDoubleOrNull()
             val lon = call.request.queryParameters["lon"]?.toDoubleOrNull()
 
-            val incidents = bd.listIncidents(lat, lon)
-            call.respond(incidents)
+            call.respond(HttpStatusCode.OK, incidents.listIncidents(lat, lon))
         }
 
         get("/{id}") {
-            val id = call.parameters["id"]?.toIntOrNull()
+            val id = call.parameters["id"]?.toIntOrNull()?.takeIf { it > 0 }
                 ?: throw ErroNegocio(HttpStatusCode.BadRequest, "ID de ocorrência inválido.")
 
-            val incident = bd.getIncidentDetail(id)
+            val incident = incidents.getIncidentDetail(id)
                 ?: throw ErroNegocio(HttpStatusCode.NotFound, "Ocorrência não encontrada.")
 
-            call.respond(incident)
+            call.respond(HttpStatusCode.OK, incident)
         }
     }
 }

@@ -12,6 +12,7 @@ import ocorrencias.grupo2.pda.estga.api.Apis
 import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.api.SessionStore
 import ocorrencias.grupo2.pda.estga.contas.ContaPropriaSeccao
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.navigation.DesktopNavigator
 import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
 import ocorrencias.grupo2.pda.estga.presentation.contas.ContaPropriaViewModel
@@ -44,7 +45,17 @@ internal fun DesktopRouter(
                 )
             }
             is DesktopScreen.ManagerIncidents -> {
+                val managerIncidentsVm = remember(apis) {
+                    DesktopManagerIncidentsViewModel(
+                        incidentRepository = ApiIncidentRepository(apis.incidents),
+                    )
+                }
+                DisposableEffect(managerIncidentsVm) {
+                    onDispose { managerIncidentsVm.limpar() }
+                }
                 DesktopManagerIncidentsScreen(
+                    viewModel = managerIncidentsVm,
+                    photosApi = apis.photos,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
                     onTabSelected = { tab ->
@@ -118,7 +129,17 @@ internal fun DesktopRouter(
                 )
             }
             is DesktopScreen.AdminIncidents -> {
+                val adminIncidentsVm = remember(apis) {
+                    DesktopAdminIncidentsViewModel(
+                        incidentRepository = ApiIncidentRepository(apis.incidents),
+                    )
+                }
+                DisposableEffect(adminIncidentsVm) {
+                    onDispose { adminIncidentsVm.limpar() }
+                }
                 DesktopAdminIncidentsScreen(
+                    viewModel = adminIncidentsVm,
+                    photosApi = apis.photos,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
                     onTabSelected = { tab ->

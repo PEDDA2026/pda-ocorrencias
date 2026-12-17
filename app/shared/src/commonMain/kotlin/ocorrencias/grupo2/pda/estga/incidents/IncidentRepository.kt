@@ -8,6 +8,10 @@ interface IncidentRepository {
     suspend fun getIncidentsFeed(
         statesByCode: Map<String, IncidentStateUi> = emptyMap(),
     ): List<IncidentFeedItem>
+
+    suspend fun getIncidentsFeedResult(
+        statesByCode: Map<String, IncidentStateUi> = emptyMap(),
+    ): AppResult<List<IncidentFeedItem>> = AppResult.Success(getIncidentsFeed(statesByCode))
 }
 
 /**
@@ -17,12 +21,12 @@ class ApiIncidentRepository(
     private val api: IncidentsApi = IncidentsApi(ApiClient.default),
 ) : IncidentRepository {
 
-    override suspend fun getIncidentsFeed(
+    override suspend fun getIncidentsFeedResult(
         statesByCode: Map<String, IncidentStateUi>,
-    ): List<IncidentFeedItem> {
+    ): AppResult<List<IncidentFeedItem>> {
         return when (val result = api.getIncidents()) {
             is AppResult.Success -> {
-                result.data.map { summaryDto ->
+                val items = result.data.map { summaryDto ->
                     val item = IncidentMapper.toFeedItem(summaryDto)
                     val stateFromMap = statesByCode[summaryDto.state.state.trim().uppercase()]
                     if (stateFromMap != null) {
@@ -31,9 +35,17 @@ class ApiIncidentRepository(
                         item
                     }
                 }
+                AppResult.Success(items)
             }
-            else -> emptyList()
+            is AppResult.Error -> result
         }
+    }
+
+    override suspend fun getIncidentsFeed(
+        statesByCode: Map<String, IncidentStateUi>,
+    ): List<IncidentFeedItem> = when (val result = getIncidentsFeedResult(statesByCode)) {
+        is AppResult.Success -> result.data
+        is AppResult.Error -> emptyList()
     }
 }
 
