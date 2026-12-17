@@ -19,22 +19,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import ocorrencias.grupo2.pda.estga.components.IncidentCard
-import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
-import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
-import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
-import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
-import ocorrencias.grupo2.pda.estga.theme.cor_preto
+import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
-import org.jetbrains.compose.resources.painterResource
-import pdaocorrencias.app.shared.generated.resources.Res
-import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 
 @Composable
 fun DesktopManagerIncidentsScreen(
-    viewModel: DesktopManagerIncidentsViewModel = viewModel { DesktopManagerIncidentsViewModel() },
+    viewModel: DesktopManagerIncidentsViewModel,
+    photosApi: PhotosApi = PhotosApi(),
     onLogoutClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onTabSelected: (ManagerNavTab) -> Unit = {}
@@ -97,32 +94,67 @@ fun DesktopManagerIncidentsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(selected = true, onClick = {}, label = { Text("Todas (3)") }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFE0F2F1)))
-                    FilterChip(selected = false, onClick = {}, label = { Text("Em análise (1)") })
-                    FilterChip(selected = false, onClick = {}, label = { Text("Técnico atribuído (1)") })
-                    FilterChip(selected = false, onClick = {}, label = { Text("Em resolução (1)") })
+                    FilterChip(
+                        selected = true,
+                        onClick = {},
+                        label = { Text("Todas (${uiState.incidents.size})") },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFE0F2F1))
+                    )
+                    FilterChip(selected = false, onClick = {}, label = { Text("Por tratar (${uiState.countPorTratar})") })
+                    FilterChip(selected = false, onClick = {}, label = { Text("Em análise (${uiState.countEmAnalise})") })
+                    FilterChip(selected = false, onClick = {}, label = { Text("Resolvidas (${uiState.countResolvidas})") })
+                }
+
+                if (uiState.errorMessage != null) {
+                    MessageBanner(
+                        type = MessageType.ERROR,
+                        text = uiState.errorMessage!!,
+                    )
                 }
 
                 // Lista de Ocorrências
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(uiState.incidents, key = { it.id }) { incident ->
-                        val isSelected = uiState.selectedIncident?.id == incident.id
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) Color(0xFFD0F0C0) else Color.White) // Highlight verde muito claro se seleccionado
-                                .clickable { viewModel.onIncidentSelected(incident) }
-                                .padding(if (isSelected) 4.dp else 0.dp) // pequeno padding extra visual no rebordo se quisermos
+                when {
+                    uiState.isLoading && uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+
+                    uiState.errorMessage != null && uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Button(onClick = { viewModel.loadData() }) {
+                                Text("Tentar novamente")
+                            }
+                        }
+                    }
+
+                    uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Sem ocorrências para apresentar.", fontSize = 14.sp, color = Color.DarkGray)
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Reaproveitar o IncidentCard, interceptando os cliques por cima na Box
-                            IncidentCard(
-                                incident = incident,
-                                onClick = { viewModel.onIncidentSelected(incident) }
-                            )
+                            items(uiState.incidents, key = { it.id }) { incident ->
+                                val isSelected = uiState.selectedIncident?.id == incident.id
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSelected) Color(0xFFD0F0C0) else Color.White)
+                                        .clickable { viewModel.onIncidentSelected(incident) }
+                                        .padding(if (isSelected) 4.dp else 0.dp)
+                                ) {
+                                    IncidentCard(
+                                        incident = incident,
+                                        onClick = { viewModel.onIncidentSelected(incident) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -142,7 +174,7 @@ fun DesktopManagerIncidentsScreen(
                         Text("Seleciona uma ocorrência para ver os detalhes.", fontSize = 14.sp, color = Color.DarkGray)
                     }
                 } else {
-                    IncidentDetailPanel(uiState.selectedIncident!!)
+                    IncidentDetailPanel(uiState.selectedIncident!!, photosApi)
                 }
             }
         }
@@ -169,7 +201,7 @@ private fun StatusCard(title: String, count: String, countColor: Color, modifier
 
 // Reutilização ajustada do painel já feito na View de mapas
 @Composable
-private fun IncidentDetailPanel(incident: IncidentFeedItem) {
+private fun IncidentDetailPanel(incident: IncidentFeedItem, photosApi: PhotosApi) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -223,7 +255,7 @@ private fun IncidentDetailPanel(incident: IncidentFeedItem) {
 
         val imageComponent = RemoteImageComponent(
             ref = "",
-            api = PhotosApi(),
+            api = photosApi,
             contentDescription = "Foto da ocorrência"
         )
         imageComponent.Render(
@@ -234,10 +266,13 @@ private fun IncidentDetailPanel(incident: IncidentFeedItem) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text("Descrição", fontSize = 11.sp, color = Color.Gray)
+        Text("Localização", fontSize = 11.sp, color = Color.Gray)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            "Buraco no pavimento da via pública, perto do centro. Dificulta a circulação e pode causar danos nos veículos.",
+            text = listOf(incident.freguesiaName, incident.concelhoName)
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+                .ifBlank { "Sem localização registada" },
             fontSize = 13.sp,
             color = Color.DarkGray
         )

@@ -52,7 +52,7 @@ AS $$
         END as distance_meters,
         (SELECT count(*) FROM valid v WHERE v.incident_id = i.id) as validations_count,
         (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) as interactions_count,
-        to_char(i.date, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
+        to_char(i.date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
         i.is_hidden,
         ARRAY(SELECT foto FROM incident_foto WHERE incident_id = i.id ORDER BY id) as photos_array,
         i.x,
@@ -62,11 +62,12 @@ AS $$
     LEFT JOIN freguesia f ON i.freguesia_id = f.id
     LEFT JOIN concelho c ON f.concelho_id = c.id
     -- NULL = sem filtro
-    WHERE (p_reporter_id IS NULL OR i.reporter_user_id = p_reporter_id)
+    WHERE NOT i.is_hidden
+      AND (p_reporter_id IS NULL OR i.reporter_user_id = p_reporter_id)
       AND (p_technician_id IS NULL OR EXISTS (
             SELECT 1 FROM assignedTechnician a
             WHERE a.incident_id = i.id AND a.assigned_technician_id = p_technician_id))
-    ORDER BY i.date DESC;
+    ORDER BY i.date DESC, i.id DESC;
 $$;
 
 DROP FUNCTION IF EXISTS fn_incident_detail(integer);
@@ -107,7 +108,7 @@ AS $$
         i.description,
         i.x,
         i.y,
-        to_char(i.date, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
+        to_char(i.date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
         i.is_hidden,
         s.id as state_id,
         s.state as state_name,
@@ -189,7 +190,7 @@ AS $$
     SELECT
         r.id,
         r.description,
-        to_char(r.date, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
+        to_char(r.date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as date_iso8601,
         u.id as user_id,
         u.name as user_name,
         rl.role as user_role,

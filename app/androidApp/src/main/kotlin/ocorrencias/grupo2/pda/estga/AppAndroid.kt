@@ -26,6 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.notifications.NotificationPermissionButton
@@ -133,6 +134,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
     val vm = raiz.app
     val modelos = raiz.modelosDeEcra
     val estados = remember(vm) { ApiStateRepository(vm.apis.states) }
+    val ocorrencias = remember(vm) { ApiIncidentRepository(vm.apis.incidents) }
     val navController = rememberNavController()
     val handleTabSelected: (MainNavTab) -> Unit = { tab ->
         when (tab) {
@@ -167,9 +169,16 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
     NavHost(navController, startDestination = "incidentsFeed") {
         composable("incidentsFeed") { entrada ->
             IncidentsFeedScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { IncidentsFeedViewModel(stateRepository = estados) },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    IncidentsFeedViewModel(
+                        stateRepository = estados,
+                        incidentRepository = ocorrencias,
+                    )
+                },
                 onMapClick = { navController.navigate("incidentsMap") },
-                onIncidentClick = { navController.navigate("incidentDetail") },
+                onIncidentClick = { incident ->
+                    navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
+                },
                 onReportClick = { navController.navigate("reportIncident") },
                 onTabSelected = handleTabSelected,
             )

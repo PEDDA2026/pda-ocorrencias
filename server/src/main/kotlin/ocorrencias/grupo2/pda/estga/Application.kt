@@ -41,8 +41,10 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseAlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseCatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
@@ -269,6 +271,7 @@ fun Application.module(
     accountProfileRepository: AccountProfileRepository? = bd?.let(::DatabaseAccountProfileRepository),
     alerts: AlertsRepository? = bd?.let(::DatabaseAlertsRepository),
     catalog: CatalogRepository? = bd?.let(::DatabaseCatalogRepository),
+    incidents: IncidentsRepository? = bd?.let(::DatabaseIncidentsRepository),
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
 ) {
     install(CallLogging)
@@ -358,6 +361,7 @@ fun Application.module(
         accountService = accountService,
         alerts = if (jwtService != null) alerts else null,
         catalog = catalog,
+        incidents = incidents,
         incidentListings = if (jwtService != null) incidentListings else null,
     )
 }

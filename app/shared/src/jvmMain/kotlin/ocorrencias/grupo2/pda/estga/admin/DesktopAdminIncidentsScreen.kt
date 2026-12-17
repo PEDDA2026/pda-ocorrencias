@@ -19,17 +19,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import ocorrencias.grupo2.pda.estga.components.IncidentCard
-import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun DesktopAdminIncidentsScreen(
-    viewModel: DesktopAdminIncidentsViewModel = viewModel { DesktopAdminIncidentsViewModel() },
+    viewModel: DesktopAdminIncidentsViewModel,
+    photosApi: PhotosApi = PhotosApi(),
     onLogoutClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onTabSelected: (AdminNavTab) -> Unit = {}
@@ -77,25 +79,56 @@ fun DesktopAdminIncidentsScreen(
                     FilterChip(selected = false, onClick = {}, label = { Text("Localização") })
                 }
 
+                if (uiState.errorMessage != null) {
+                    MessageBanner(
+                        type = MessageType.ERROR,
+                        text = uiState.errorMessage!!,
+                    )
+                }
+
                 // Lista de Ocorrências
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(uiState.incidents, key = { it.id }) { incident ->
-                        val isSelected = uiState.selectedIncident?.id == incident.id
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) Color(0xFFD0F0C0) else Color.White)
-                                .clickable { viewModel.onIncidentSelected(incident) }
-                                .padding(if (isSelected) 4.dp else 0.dp)
+                when {
+                    uiState.isLoading && uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+
+                    uiState.errorMessage != null && uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Button(onClick = { viewModel.loadData() }) {
+                                Text("Tentar novamente")
+                            }
+                        }
+                    }
+
+                    uiState.incidents.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Sem ocorrências para apresentar.", fontSize = 14.sp, color = Color.DarkGray)
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            IncidentCard(
-                                incident = incident,
-                                onClick = { viewModel.onIncidentSelected(incident) }
-                            )
+                            items(uiState.incidents, key = { it.id }) { incident ->
+                                val isSelected = uiState.selectedIncident?.id == incident.id
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSelected) Color(0xFFD0F0C0) else Color.White)
+                                        .clickable { viewModel.onIncidentSelected(incident) }
+                                        .padding(if (isSelected) 4.dp else 0.dp)
+                                ) {
+                                    IncidentCard(
+                                        incident = incident,
+                                        onClick = { viewModel.onIncidentSelected(incident) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -117,6 +150,7 @@ fun DesktopAdminIncidentsScreen(
                 } else {
                     AdminIncidentDetailPanel(
                         incident = uiState.selectedIncident!!,
+                        photosApi = photosApi,
                         onRemoveClick = { viewModel.onRemoveIncidentClick(uiState.selectedIncident!!) }
                     )
                 }
@@ -126,7 +160,11 @@ fun DesktopAdminIncidentsScreen(
 }
 
 @Composable
-private fun AdminIncidentDetailPanel(incident: IncidentFeedItem, onRemoveClick: () -> Unit) {
+private fun AdminIncidentDetailPanel(
+    incident: IncidentFeedItem,
+    photosApi: PhotosApi,
+    onRemoveClick: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -169,7 +207,7 @@ private fun AdminIncidentDetailPanel(incident: IncidentFeedItem, onRemoveClick: 
 
             val imageComponent = RemoteImageComponent(
                 ref = "",
-                api = PhotosApi(),
+                api = photosApi,
                 contentDescription = "Foto da ocorrência"
             )
             imageComponent.Render(
@@ -180,10 +218,13 @@ private fun AdminIncidentDetailPanel(incident: IncidentFeedItem, onRemoveClick: 
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Text("Descrição", fontSize = 11.sp, color = Color.Gray)
+            Text("Localização", fontSize = 11.sp, color = Color.Gray)
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                "Buraco no pavimento da via pública, perto do centro. Dificulta a circulação e pode causar danos nos veículos.",
+                text = listOf(incident.freguesiaName, incident.concelhoName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                    .ifBlank { "Sem localização registada" },
                 fontSize = 13.sp,
                 color = Color.DarkGray
             )
