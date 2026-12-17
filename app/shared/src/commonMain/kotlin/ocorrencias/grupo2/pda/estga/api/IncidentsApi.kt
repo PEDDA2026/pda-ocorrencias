@@ -19,6 +19,26 @@ class IncidentsApi(
             }
         }
 
+    suspend fun getMyIncidents(lat: Double? = null, lon: Double? = null): AppResult<List<IncidentSummaryDto>> =
+        client.request("Erro ao carregar as minhas ocorrências") {
+            get("contas/eu/ocorrencias") {
+                if (lat != null && lon != null) {
+                    parameter("lat", lat)
+                    parameter("lon", lon)
+                }
+            }
+        }
+
+    suspend fun getTechnicianTasks(lat: Double? = null, lon: Double? = null): AppResult<List<IncidentSummaryDto>> =
+        client.request("Erro ao carregar as tarefas") {
+            get("tecnico/tarefas") {
+                if (lat != null && lon != null) {
+                    parameter("lat", lat)
+                    parameter("lon", lon)
+                }
+            }
+        }
+
     suspend fun getIncident(id: Int): AppResult<IncidentDetailDto> =
         client.request("Erro ao carregar o detalhe da ocorrência") {
             get("incidents/$id")
