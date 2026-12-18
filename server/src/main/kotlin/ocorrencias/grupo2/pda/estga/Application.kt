@@ -40,11 +40,14 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseAccountProfileRepositor
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseAlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseCatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseEntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansRepository
+import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
@@ -277,6 +280,7 @@ fun Application.module(
     incidents: IncidentsRepository? = bd?.let(::DatabaseIncidentsRepository),
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
     incidentCreator: IncidentCreator? = bd?.let(::DatabaseIncidentCreator),
+    entityTechnicians: EntityTechniciansRepository? = bd?.let(::DatabaseEntityTechniciansRepository),
 ) {
     install(CallLogging)
 
@@ -352,6 +356,13 @@ fun Application.module(
             null
         }
 
+    val entityTechniciansService =
+        if (jwtService != null && entityTechnicians != null) {
+            EntityTechniciansService(entityTechnicians)
+        } else {
+            null
+        }
+
     configureRoutes(
         bd = bd,
         versaoEsquema = versaoEsquema,
@@ -368,5 +379,6 @@ fun Application.module(
         incidents = incidents,
         incidentListings = if (jwtService != null) incidentListings else null,
         incidentCreator = if (jwtService != null) incidentCreator else null,
+        entityTechniciansService = entityTechniciansService,
     )
 }
