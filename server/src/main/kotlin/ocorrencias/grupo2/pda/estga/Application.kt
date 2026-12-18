@@ -43,6 +43,7 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
@@ -268,7 +269,7 @@ fun Application.module(
     photosStorage: PhotosStorage = PhotosStorage(),
     jwtService: JwtService? = null,
     accountsRepository: AccountAuthLookup? = null,
-    photoVisibilityLookup: PhotoVisibilityLookup? = null,
+    photoVisibilityLookup: PhotoVisibilityLookup? = bd?.let(::DatabasePhotoVisibilityLookup),
     devices: DeviceRepository? = bd?.let(::DatabaseDeviceRepository),
     accountProfileRepository: AccountProfileRepository? = bd?.let(::DatabaseAccountProfileRepository),
     alerts: AlertsRepository? = bd?.let(::DatabaseAlertsRepository),
