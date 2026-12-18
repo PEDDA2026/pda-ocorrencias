@@ -14,6 +14,7 @@ import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.ping
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
@@ -21,6 +22,7 @@ import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.ResponseCreator
 
 /**
  * Centralized registration of all application routes.
@@ -41,6 +43,8 @@ fun Application.configureRoutes(
     incidents: IncidentsRepository? = null,
     incidentListings: IncidentListings? = null,
     incidentCreator: IncidentCreator? = null,
+    responseCreator: ResponseCreator? = null,
+    publishPush: (PushEvent) -> Unit = {},
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
@@ -108,6 +112,11 @@ fun Application.configureRoutes(
         // Incident creation (authenticated)
         if (incidentCreator != null) {
             incidentCreationRoutes(incidentCreator, freguesias, photosStorage)
+        }
+
+        // Incident responses (authenticated)
+        if (responseCreator != null) {
+            responsesRoutes(responseCreator, photosStorage, publishPush)
         }
 
         // Public catalog (categories and geo cascade lists)
