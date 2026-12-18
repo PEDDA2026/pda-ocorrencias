@@ -28,6 +28,7 @@ import ocorrencias.grupo2.pda.estga.comum.configureRequestLimits
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.push.FirebasePushClient
+import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.push.PushQueue
 import ocorrencias.grupo2.pda.estga.push.PushSender
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
@@ -44,12 +45,14 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.ResponseCreator
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
 import ocorrencias.grupo2.pda.estga.routes.configureRoutes
 import org.slf4j.LoggerFactory
@@ -185,7 +188,7 @@ private fun iniciarServidor() {
     val freguesias = carregarFreguesias(config)
 
     // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
-    // As rotas que criam ocorrências ou mudam estados (PEDDA-23) recebem-na para publicar avisos.
+    // As rotas recebem-na por publishPush; por agora só a das respostas (PEDDA-88) publica avisos.
     val pushQueue = PushQueue(
         PushSender(
             devices = DatabaseDeviceRepository(bd),
@@ -212,6 +215,7 @@ private fun iniciarServidor() {
             photosStorage = photosStorage,
             jwtService = jwtService,
             accountsRepository = accountsRepository,
+            publishPush = pushQueue::publish,
         )
     }.start(wait = true)
 }
@@ -277,6 +281,8 @@ fun Application.module(
     incidents: IncidentsRepository? = bd?.let(::DatabaseIncidentsRepository),
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
     incidentCreator: IncidentCreator? = bd?.let(::DatabaseIncidentCreator),
+    responseCreator: ResponseCreator? = bd?.let(::DatabaseResponseCreator),
+    publishPush: (PushEvent) -> Unit = {},
 ) {
     install(CallLogging)
 
@@ -368,5 +374,7 @@ fun Application.module(
         incidents = incidents,
         incidentListings = if (jwtService != null) incidentListings else null,
         incidentCreator = if (jwtService != null) incidentCreator else null,
+        responseCreator = if (jwtService != null) responseCreator else null,
+        publishPush = publishPush,
     )
 }
