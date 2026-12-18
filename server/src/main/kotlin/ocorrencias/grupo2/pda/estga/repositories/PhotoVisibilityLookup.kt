@@ -1,5 +1,8 @@
 package ocorrencias.grupo2.pda.estga.repositories
 
+import ocorrencias.grupo2.pda.estga.bd.SessaoBd
+import ocorrencias.grupo2.pda.estga.bd.photoVisible
+
 /**
  * Determines whether a photograph is visible to the requesting user.
  *
@@ -12,4 +15,9 @@ fun interface PhotoVisibilityLookup {
         reference: String,
         userId: Int?,
     ): Boolean
+}
+
+class DatabasePhotoVisibilityLookup(private val bd: SessaoBd) : PhotoVisibilityLookup {
+    override suspend fun isVisible(reference: String, userId: Int?): Boolean =
+        bd.photoVisible(reference, userId)
 }
