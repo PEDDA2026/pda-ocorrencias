@@ -5,17 +5,26 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.auth.requireRole
 import ocorrencias.grupo2.pda.estga.auth.user
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
+import ocorrencias.grupo2.pda.estga.comum.receiveMultipartRequest
+import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.photos.withSavedPhotos
+import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
+import ocorrencias.grupo2.pda.estga.rules.IncidentValidation
 
 /**
  * Public incident routes:
@@ -86,6 +95,45 @@ fun Route.incidentListingsRoutes(listings: IncidentListings) {
                 HttpStatusCode.OK,
                 listings.list(IncidentScope.AssignedTo(call.user().userId), filter, page, pageSize),
             )
+        }
+    }
+}
+
+/**
+ * Authenticated incident creation route (PEDDA-23):
+ *
+ *   POST /incidents → 201 CreateIncidentResponse (CITIZEN)
+ *
+ * Multipart parts: `dados` (CreateIncidentRequest as JSON) and optional `foto0`..`foto5`.
+ * Points outside every freguesia (abroad, sea) are rejected: no entity would ever see the incident.
+ */
+fun Route.incidentCreationRoutes(
+    creator: IncidentCreator,
+    freguesias: LocalizadorFreguesias?,
+    photosStorage: PhotosStorage,
+) {
+    requireRole(Roles.CITIZEN) {
+        post("/incidents") {
+            val (data, photos) = call.receiveMultipartRequest<CreateIncidentRequest>(photosStorage)
+
+            val errors = IncidentValidation.validate(data, photos.size)
+            if (errors.isNotEmpty()) {
+                throw ErroNegocio(HttpStatusCode.BadRequest, errors.joinToString(" ") { it.message })
+            }
+
+            if (freguesias == null) {
+                throw ErroNegocio(
+                    HttpStatusCode.ServiceUnavailable,
+                    "Criação de ocorrências indisponível: o servidor não tem os limites das freguesias configurados.",
+                )
+            }
+            val freguesiaId = freguesias.procurar(lat = data.y, lon = data.x)?.id
+                ?: throw ErroNegocio(HttpStatusCode.BadRequest, "A localização tem de ficar em Portugal.")
+
+            val id = photosStorage.withSavedPhotos(photos) { refs ->
+                creator.create(call.user().userId, data, freguesiaId, refs)
+            }
+            call.respond(HttpStatusCode.Created, CreateIncidentResponse(id))
         }
     }
 }

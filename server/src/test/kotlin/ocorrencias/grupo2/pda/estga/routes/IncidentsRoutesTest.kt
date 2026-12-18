@@ -1,14 +1,23 @@
 package ocorrencias.grupo2.pda.estga.routes
 
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
@@ -17,15 +26,29 @@ import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.bd.SessaoBd
+import ocorrencias.grupo2.pda.estga.comum.ErroApi
+import ocorrencias.grupo2.pda.estga.geo.FreguesiasTeste
+import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.module
+import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
+import org.postgresql.util.PSQLException
+import org.postgresql.util.PSQLState
+import org.postgresql.util.ServerErrorMessage
+import java.nio.file.Files
+import java.sql.ResultSet
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -370,5 +393,223 @@ class IncidentsRoutesTest {
             ),
             calls,
         )
+    }
+
+    private data class CreationCall(
+        val userId: Int,
+        val request: CreateIncidentRequest,
+        val freguesiaId: String?,
+        val photos: List<String>,
+    )
+
+    private val creationCalls = mutableListOf<CreationCall>()
+
+    private val fakeCreator = IncidentCreator { userId, request, freguesiaId, photos ->
+        creationCalls += CreationCall(userId, request, freguesiaId, photos)
+        42
+    }
+
+    private val photosDir = Files.createTempDirectory("pda-incidents-test")
+
+    @AfterTest
+    fun deletePhotos() {
+        photosDir.toFile().deleteRecursively()
+    }
+
+    private fun storedPhotos(): List<String> = photosDir.toFile().list().orEmpty().toList()
+
+    /** FreguesiasTeste: this point is inside freguesia 020202; swapping x and y leaves every freguesia. */
+    private val creationRequest = CreateIncidentRequest(
+        title = "Buraco na estrada",
+        description = "Junto à passadeira.",
+        x = 2.5,
+        y = 0.5,
+        categoryIds = listOf(2, 3),
+    )
+
+    private fun jpeg(marker: Int): ByteArray =
+        byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), marker.toByte())
+
+    private fun creationTest(
+        creator: IncidentCreator = fakeCreator,
+        freguesias: LocalizadorFreguesias? = FreguesiasTeste.localizador(),
+        block: suspend ApplicationTestBuilder.() -> Unit,
+    ) = testApplication {
+        application {
+            module(
+                freguesias = freguesias,
+                photosStorage = PhotosStorage(photosDir = photosDir),
+                jwtService = jwtService,
+                accountsRepository = accountLookup,
+                incidentCreator = creator,
+            )
+        }
+        block()
+    }
+
+    /** Sends the photos in the given order; photo `i` has the content `jpeg(i)`. */
+    private suspend fun ApplicationTestBuilder.postIncident(
+        userId: Int? = 1,
+        data: String = Json.encodeToString(creationRequest),
+        photoIndexes: Iterable<Int> = listOf(0, 1),
+    ): HttpResponse = client.post("/incidents") {
+        if (userId != null) bearerAuth(jwtService.generateToken(userId))
+        setBody(
+            MultiPartFormDataContent(
+                formData {
+                    append("dados", data)
+                    for (index in photoIndexes) {
+                        append(
+                            "foto$index",
+                            jpeg(index),
+                            Headers.build {
+                                append(HttpHeaders.ContentType, "image/jpeg")
+                                append(HttpHeaders.ContentDisposition, "filename=\"foto$index.jpeg\"")
+                            },
+                        )
+                    }
+                },
+            ),
+        )
+    }
+
+    private fun assertNothingCreated(case: String) {
+        assertTrue(creationCalls.isEmpty(), case)
+        assertEquals(emptyList(), storedPhotos(), case)
+    }
+
+    private class FailingSession(private val failure: PSQLException) : SessaoBd {
+        override suspend fun <T> executarSelect(
+            sql: String,
+            vararg params: Any?,
+            mapear: (ResultSet) -> T,
+        ): List<T> = throw failure
+
+        override suspend fun chamarProcedure(procedure: String, vararg params: Any?): Unit = throw failure
+
+        override suspend fun <T> chamarFuncao(
+            funcao: String,
+            vararg params: Any?,
+            mapear: (ResultSet) -> T,
+        ): List<T> = throw failure
+    }
+
+    private fun serverError(sqlState: String, message: String) =
+        PSQLException(ServerErrorMessage("SERROR\u0000C$sqlState\u0000M$message\u0000"))
+
+    @Test
+    fun `citizen creates an incident without photos`() = creationTest {
+        val response = postIncident(photoIndexes = emptyList())
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        assertEquals(CreateIncidentResponse(42), Json.decodeFromString<CreateIncidentResponse>(response.bodyAsText()))
+        assertEquals(listOf(CreationCall(1, creationRequest, "020202", emptyList())), creationCalls)
+    }
+
+    @Test
+    fun `photos are stored and referenced in index order`() = creationTest {
+        val response = postIncident(photoIndexes = listOf(1, 0))
+
+        assertEquals(HttpStatusCode.Created, response.status)
+        val refs = creationCalls.single().photos
+        assertEquals(2, refs.size)
+        refs.forEachIndexed { index, ref ->
+            assertContentEquals(jpeg(index), Files.readAllBytes(photosDir.resolve(ref)))
+        }
+    }
+
+    @Test
+    fun `point outside every freguesia is rejected with 400`() = creationTest {
+        val swapped = creationRequest.copy(x = creationRequest.y, y = creationRequest.x)
+        val response = postIncident(data = Json.encodeToString(swapped))
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            "A localização tem de ficar em Portugal.",
+            Json.decodeFromString<ErroApi>(response.bodyAsText()).mensagem,
+        )
+        assertNothingCreated("outside every freguesia")
+    }
+
+    @Test
+    fun `only authenticated citizens can create incidents`() = creationTest {
+        val cases = mapOf(
+            null to HttpStatusCode.Unauthorized,
+            2 to HttpStatusCode.Forbidden,
+            3 to HttpStatusCode.Forbidden,
+            4 to HttpStatusCode.Forbidden,
+        )
+
+        for ((userId, status) in cases) {
+            assertEquals(status, postIncident(userId = userId).status, "user $userId")
+            assertNothingCreated("user $userId")
+        }
+    }
+
+    @Test
+    fun `invalid creation requests are rejected with 400`() = creationTest {
+        val invalidData = mapOf(
+            "missing title" to """{"x":2.5,"y":0.5,"categoryIds":[2]}""",
+            "short title" to Json.encodeToString(creationRequest.copy(title = "Oi")),
+            "no categories" to Json.encodeToString(creationRequest.copy(categoryIds = emptyList())),
+        )
+
+        for ((case, data) in invalidData) {
+            assertEquals(HttpStatusCode.BadRequest, postIncident(data = data).status, case)
+            assertNothingCreated(case)
+        }
+
+        assertEquals(HttpStatusCode.BadRequest, postIncident(photoIndexes = 0..6).status)
+        assertNothingCreated("seventh photo")
+    }
+
+    @Test
+    fun `creation without loaded freguesias returns 503`() = creationTest(freguesias = null) {
+        assertEquals(HttpStatusCode.ServiceUnavailable, postIncident().status)
+        assertNothingCreated("no freguesias")
+    }
+
+    @Test
+    fun `photos are removed when the database rejects the incident`() {
+        val serverMessage = "Mensagem do Postgres."
+        val internalError = HttpStatusCode.InternalServerError to "Erro interno do servidor."
+        val cases = mapOf(
+            "PD400" to (HttpStatusCode.BadRequest to serverMessage),
+            "PD403" to (HttpStatusCode.Forbidden to serverMessage),
+            "23503" to internalError,
+            "23505" to internalError,
+        )
+
+        for ((sqlState, expected) in cases) {
+            val (status, message) = expected
+            val session = FailingSession(serverError(sqlState, serverMessage))
+
+            creationTest(DatabaseIncidentCreator(session)) {
+                val response = postIncident()
+
+                assertEquals(status, response.status, sqlState)
+                assertEquals(message, Json.decodeFromString<ErroApi>(response.bodyAsText()).mensagem, sqlState)
+                assertEquals(emptyList(), storedPhotos(), sqlState)
+            }
+        }
+    }
+
+    @Test
+    fun `photos are kept when the database outcome is unknown`() {
+        val failures = mapOf(
+            "lost connection" to PSQLException("Ligação perdida.", PSQLState.CONNECTION_FAILURE),
+            "no SQLSTATE" to PSQLException("Sem estado.", null),
+            "server shutdown" to serverError("57P01", "terminating connection"),
+            "driver error" to PSQLException("Erro do driver.", PSQLState.NUMERIC_VALUE_OUT_OF_RANGE),
+        )
+
+        for ((case, failure) in failures) {
+            val photosBefore = storedPhotos().size
+
+            creationTest(DatabaseIncidentCreator(FailingSession(failure))) {
+                assertEquals(HttpStatusCode.InternalServerError, postIncident().status, case)
+                assertEquals(photosBefore + 2, storedPhotos().size, case)
+            }
+        }
     }
 }

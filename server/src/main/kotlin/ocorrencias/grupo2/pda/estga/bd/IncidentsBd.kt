@@ -2,6 +2,7 @@ package ocorrencias.grupo2.pda.estga.bd
 
 import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.FreguesiaDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
@@ -271,3 +272,21 @@ suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
         responses = responses,
     )
 }
+
+suspend fun SessaoBd.createIncident(
+    userId: Int,
+    request: CreateIncidentRequest,
+    freguesiaId: String?,
+    photos: List<String>,
+): Int =
+    chamarFuncao(
+        "pr_create_incident",
+        userId,
+        request.title.trim(),
+        request.description,
+        request.x,
+        request.y,
+        freguesiaId,
+        request.categoryIds.toIntArray(),
+        photos.toTypedArray(),
+    ) { rs -> rs.getInt(1) }.single()

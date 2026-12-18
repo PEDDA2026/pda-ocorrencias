@@ -17,6 +17,7 @@ import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
@@ -39,6 +40,7 @@ fun Application.configureRoutes(
     catalog: CatalogRepository? = null,
     incidents: IncidentsRepository? = null,
     incidentListings: IncidentListings? = null,
+    incidentCreator: IncidentCreator? = null,
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
@@ -101,6 +103,11 @@ fun Application.configureRoutes(
         // Personal incident listings (authenticated)
         if (incidentListings != null) {
             incidentListingsRoutes(incidentListings)
+        }
+
+        // Incident creation (authenticated)
+        if (incidentCreator != null) {
+            incidentCreationRoutes(incidentCreator, freguesias, photosStorage)
         }
 
         // Public catalog (categories and geo cascade lists)

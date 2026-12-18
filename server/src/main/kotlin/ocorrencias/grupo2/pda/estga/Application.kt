@@ -40,9 +40,11 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseAccountProfileRepositor
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseAlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseCatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
@@ -216,7 +218,7 @@ private fun iniciarServidor() {
 /**
  * Lê os polígonos das freguesias de `PDA_FREGUESIAS_FICHEIRO`.
  * Não é fatal: se faltar ou estiver estragado, o servidor
- * arranca na mesma e `GET /geo/freguesia` responde 503.
+ * arranca na mesma e `GET /geo/freguesia` e `POST /incidents` respondem 503.
  */
 private fun carregarFreguesias(
     config: Configuracao,
@@ -237,7 +239,7 @@ private fun carregarFreguesias(
     } catch (erro: Exception) {
         log.warn(
             "Sem freguesias (${erro.message}): " +
-                    "GET /geo/freguesia vai responder 503. " +
+                    "GET /geo/freguesia e POST /incidents vão responder 503. " +
                     "Gere-as com './pda limites'."
         )
 
@@ -253,7 +255,7 @@ private fun carregarFreguesias(
  *
  * - [bd] null: database-dependent routes are disabled.
  * - [tiles] null: map tile requests return 503.
- * - [freguesias] null: geographical location requests return 503.
+ * - [freguesias] null: geographical location and incident creation requests return 503.
  * - [jwtService] and [accountsRepository] must be provided together.
  * - [devices] null: push device routes are disabled.
  * - Authentication is required when database routes are enabled.
@@ -273,6 +275,7 @@ fun Application.module(
     catalog: CatalogRepository? = bd?.let(::DatabaseCatalogRepository),
     incidents: IncidentsRepository? = bd?.let(::DatabaseIncidentsRepository),
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
+    incidentCreator: IncidentCreator? = bd?.let(::DatabaseIncidentCreator),
 ) {
     install(CallLogging)
 
@@ -312,8 +315,8 @@ fun Application.module(
 
     if (freguesias == null) {
         log.info(
-            "Sem freguesias carregadas: GET /geo/freguesia " +
-                    "vai responder 503 (ver PDA_FREGUESIAS_FICHEIRO)."
+            "Sem freguesias carregadas: GET /geo/freguesia e POST /incidents " +
+                    "vão responder 503 (ver PDA_FREGUESIAS_FICHEIRO)."
         )
     }
 
@@ -363,5 +366,6 @@ fun Application.module(
         catalog = catalog,
         incidents = incidents,
         incidentListings = if (jwtService != null) incidentListings else null,
+        incidentCreator = if (jwtService != null) incidentCreator else null,
     )
 }

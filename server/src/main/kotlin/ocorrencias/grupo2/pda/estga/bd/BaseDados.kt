@@ -178,6 +178,10 @@ class BaseDados private constructor(
                         index + 1,
                         stmt.connection.createArrayOf("integer", valor.toTypedArray()),
                     )
+                    is Array<*> -> stmt.setArray(
+                        index + 1,
+                        stmt.connection.createArrayOf("text", valor),
+                    )
                     else -> stmt.setObject(index + 1, valor)
                 }
             }
