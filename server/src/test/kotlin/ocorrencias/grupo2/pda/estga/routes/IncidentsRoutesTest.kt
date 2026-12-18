@@ -519,16 +519,16 @@ class IncidentsRoutesTest {
     }
 
     @Test
-    fun `freguesia is looked up with x as longitude and may be missing`() = creationTest {
-        val cases = mapOf((2.5 to 0.5) to "020202", (0.5 to 2.5) to null)
+    fun `point outside every freguesia is rejected with 400`() = creationTest {
+        val swapped = creationRequest.copy(x = creationRequest.y, y = creationRequest.x)
+        val response = postIncident(data = Json.encodeToString(swapped))
 
-        for ((point, freguesiaId) in cases) {
-            val request = creationRequest.copy(x = point.first, y = point.second)
-            val response = postIncident(data = Json.encodeToString(request))
-
-            assertEquals(HttpStatusCode.Created, response.status, "$point")
-            assertEquals(freguesiaId, creationCalls.last().freguesiaId, "$point")
-        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals(
+            "A localização tem de ficar em Portugal.",
+            Json.decodeFromString<ErroApi>(response.bodyAsText()).mensagem,
+        )
+        assertNothingCreated("outside every freguesia")
     }
 
     @Test

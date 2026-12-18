@@ -16,7 +16,7 @@ enum class IncidentValidationError(val message: String) {
 /** Rules for creating an incident, shared by the server and the clients. */
 object IncidentValidation {
     const val TITLE_MIN_LENGTH = 5
-    const val TITLE_MAX_LENGTH = 100
+    const val TITLE_MAX_LENGTH = 150
     const val MAX_PHOTOS = 6
 
     /** Surrounding whitespace does not count. Public so the form can check it before there is a position. */

@@ -25,7 +25,7 @@ class IncidentValidationTest {
     @Test
     fun `limits match the requirements`() {
         assertEquals(5, IncidentValidation.TITLE_MIN_LENGTH)
-        assertEquals(100, IncidentValidation.TITLE_MAX_LENGTH)
+        assertEquals(150, IncidentValidation.TITLE_MAX_LENGTH)
         assertEquals(6, IncidentValidation.MAX_PHOTOS)
     }
 

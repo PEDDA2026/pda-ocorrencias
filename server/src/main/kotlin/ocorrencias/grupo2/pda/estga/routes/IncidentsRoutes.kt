@@ -105,7 +105,7 @@ fun Route.incidentListingsRoutes(listings: IncidentListings) {
  *   POST /incidents → 201 CreateIncidentResponse (CITIZEN)
  *
  * Multipart parts: `dados` (CreateIncidentRequest as JSON) and optional `foto0`..`foto5`.
- * Points outside Portugal are accepted without a freguesia.
+ * Points outside every freguesia (abroad, sea) are rejected: no entity would ever see the incident.
  */
 fun Route.incidentCreationRoutes(
     creator: IncidentCreator,
@@ -128,6 +128,7 @@ fun Route.incidentCreationRoutes(
                 )
             }
             val freguesiaId = freguesias.procurar(lat = data.y, lon = data.x)?.id
+                ?: throw ErroNegocio(HttpStatusCode.BadRequest, "A localização tem de ficar em Portugal.")
 
             val id = photosStorage.withSavedPhotos(photos) { refs ->
                 creator.create(call.user().userId, data, freguesiaId, refs)

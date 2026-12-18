@@ -37,7 +37,7 @@ BEGIN
             USING ERRCODE = 'PD403';
     END IF;
 
-    -- Só o limite da tabela; a regra dos 5 a 100 caracteres vive em IncidentValidation (core).
+    -- Só o limite da tabela; o mínimo de 5 caracteres vive em IncidentValidation (core).
     IF v_title IS NULL OR v_title = '' OR length(v_title) > 150 THEN
         RAISE EXCEPTION 'O título é obrigatório e não pode ter mais de 150 caracteres.'
             USING ERRCODE = 'PD400';
