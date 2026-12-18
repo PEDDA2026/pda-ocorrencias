@@ -838,8 +838,11 @@ cmd_server() {
     aviso "A API arranca na mesma, mas /tiles vai responder 503 até o mapa estar pronto ('./pda mapa')."
   fi
   mapa_verificar_env || true
+  info "A compilar o servidor Ktor..."
+  "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:installDist --console=plain
   info "A arrancar o servidor Ktor (porta ${PDA_PORTA:-8080}, schema '${PDA_DB_SCHEMA:-dev}')..."
-  exec "$SCRIPT_DIR/gradlew" -p "$SCRIPT_DIR" :server:run --console=plain "$@"
+  cd "$SCRIPT_DIR"
+  exec "$SCRIPT_DIR/server/build/install/server/bin/server" "$@"
 }
 
 cmd_desktop() {
