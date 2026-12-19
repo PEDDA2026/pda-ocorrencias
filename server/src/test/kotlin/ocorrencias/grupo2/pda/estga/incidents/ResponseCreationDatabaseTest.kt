@@ -1,28 +1,17 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
-import kotlinx.coroutines.runBlocking
-import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateResponseRequest
-import ocorrencias.grupo2.pda.estga.auth.Roles
-import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.CreatedResponse
-import ocorrencias.grupo2.pda.estga.bd.DbConfig
-import ocorrencias.grupo2.pda.estga.bd.Migracoes
-import ocorrencias.grupo2.pda.estga.bd.createIncident
 import ocorrencias.grupo2.pda.estga.bd.createResponse
 import ocorrencias.grupo2.pda.estga.bd.deleteAccount
-import ocorrencias.grupo2.pda.estga.bd.getIncidentDetail
 import ocorrencias.grupo2.pda.estga.bd.photoVisible
 import ocorrencias.grupo2.pda.estga.photos.PhotoOperationRolledBackException
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
-import org.junit.Assume.assumeTrue
 import org.postgresql.util.PSQLException
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 
 class ResponseCreationDatabaseTest {
 
@@ -66,7 +55,7 @@ class ResponseCreationDatabaseTest {
         }
 
         assertEquals(ids, fx.detail().responses.map { it.id })
-        val expected = Notification(
+        val expected = IncidentFixture.Notification(
             type = "INCIDENT_RESPONSE",
             message = "A sua ocorrência recebeu uma resposta.",
             incidentId = fx.incidentId,
@@ -200,176 +189,33 @@ class ResponseCreationDatabaseTest {
         assertEquals(true, fx.bd.photoVisible(photo, fx.authorId))
     }
 
-    private data class Notification(
-        val type: String,
-        val message: String,
-        val incidentId: Int,
-        val isRead: Boolean,
-    )
+    private fun withFixture(block: suspend (IncidentFixture) -> Unit) = withIncidentFixture(block)
 
-    private inner class Fixture(
-        val bd: BaseDados,
-        val unique: String,
-        val incidentId: Int,
-        val authorId: Int,
-        val technicianId: Int,
-        val colleagueId: Int,
-        val managerId: Int,
-        val otherTechnicianId: Int,
-        val otherManagerId: Int,
-        val platformManagerId: Int,
+    private suspend fun IncidentFixture.respond(
+        userId: Int,
+        description: String = "Resposta",
+        photos: List<String> = emptyList(),
+        incidentId: Int = this.incidentId,
+    ): CreatedResponse = bd.createResponse(incidentId, userId, CreateResponseRequest(description), photos)
+
+    private suspend fun IncidentFixture.responseIds(): List<Int> =
+        bd.executarSelect("SELECT id FROM response WHERE incident_id = ? ORDER BY id", incidentId) { it.getInt("id") }
+
+    private suspend fun IncidentFixture.storedPhotos(): List<String> =
+        bd.executarSelect("SELECT foto FROM response_foto WHERE foto LIKE ?", "photo-$unique-%") { it.getString("foto") }
+
+    private suspend fun IncidentFixture.assertRejected(
+        sqlState: String,
+        userId: Int,
+        description: String = "Resposta",
+        photos: List<String> = emptyList(),
+        incidentId: Int = this.incidentId,
     ) {
-        fun photo(number: Int) = "photo-$unique-$number.jpg"
-
-        fun assign(userId: Int) = assignTechnician(bd, incidentId, userId)
-
-        fun setState(state: String) = execUpdate(
-            bd,
-            "UPDATE incident SET state_id = (SELECT id FROM state WHERE state = ?) WHERE id = ?",
-            state,
-            incidentId,
-        )
-
-        fun hideIncident() = execUpdate(bd, "UPDATE incident SET is_hidden = true WHERE id = ?", incidentId)
-
-        suspend fun respond(
-            userId: Int,
-            description: String = "Resposta",
-            photos: List<String> = emptyList(),
-            incidentId: Int = this.incidentId,
-        ): CreatedResponse = bd.createResponse(incidentId, userId, CreateResponseRequest(description), photos)
-
-        suspend fun detail() = assertNotNull(bd.getIncidentDetail(incidentId))
-
-        suspend fun responseIds(): List<Int> =
-            bd.executarSelect("SELECT id FROM response WHERE incident_id = ? ORDER BY id", incidentId) { it.getInt("id") }
-
-        suspend fun storedPhotos(): List<String> =
-            bd.executarSelect("SELECT foto FROM response_foto WHERE foto LIKE ?", "photo-$unique-%") { it.getString("foto") }
-
-        suspend fun authorNotifications(): List<Notification> = bd.executarSelect(
-            "SELECT type, message, incident_id, is_read FROM notification WHERE user_id = ? ORDER BY id",
-            authorId,
-        ) { rs ->
-            Notification(
-                type = rs.getString("type"),
-                message = rs.getString("message"),
-                incidentId = rs.getInt("incident_id"),
-                isRead = rs.getBoolean("is_read"),
-            )
+        val error = assertFailsWith<PSQLException>("userId=$userId") {
+            respond(userId, description, photos, incidentId)
         }
-
-        suspend fun assertRejected(
-            sqlState: String,
-            userId: Int,
-            description: String = "Resposta",
-            photos: List<String> = emptyList(),
-            incidentId: Int = this.incidentId,
-        ) {
-            val error = assertFailsWith<PSQLException>("userId=$userId") {
-                respond(userId, description, photos, incidentId)
-            }
-            assertEquals(sqlState, error.sqlState, "userId=$userId")
-            assertEquals(emptyList(), responseIds())
-            assertEquals(emptyList(), authorNotifications())
-        }
-    }
-
-    private fun withFixture(block: suspend (Fixture) -> Unit) {
-        val baseConfig = runCatching { DbConfig.load() }.getOrNull()
-        assumeTrue("Ficheiro .env não encontrado — a ignorar testes de integração à BD.", baseConfig != null)
-
-        val testConfig = baseConfig!!.copy(schema = "teste")
-        val reachable = runCatching {
-            testConfig.openConnection().use { conn ->
-                conn.createStatement().use { it.execute("CREATE SCHEMA IF NOT EXISTS teste") }
-            }
-            true
-        }.getOrElse { false }
-        assumeTrue("BD inacessível — a ignorar testes de integração.", reachable)
-
-        BaseDados.ligar(testConfig, maximoLigacoes = 4).use { bd ->
-            runBlocking {
-                Migracoes.migrar(bd)
-                val categoryId = bd.executarSelect("SELECT id FROM category ORDER BY id LIMIT 1") { it.getInt("id") }
-                    .firstOrNull()
-                assumeTrue("É necessária pelo menos 1 categoria para o teste.", categoryId != null)
-
-                val unique = UUID.randomUUID().toString().take(8)
-                val entityIds = mutableListOf<Int>()
-                val userIds = mutableListOf<Int>()
-
-                suspend fun insertEntity(): Int = bd.executarSelect(
-                    "INSERT INTO entity (name) VALUES (?) RETURNING id",
-                    "Entidade $unique-${entityIds.size}",
-                ) { it.getInt("id") }.single().also(entityIds::add)
-
-                suspend fun insertUser(role: String, entityId: Int? = null): Int = bd.executarSelect(
-                    "INSERT INTO users (name, email, password, entity_id, role_id) " +
-                        "VALUES (?, ?, 'h', ?, (SELECT id FROM roles WHERE role = ?)) RETURNING id",
-                    "Resposta $unique",
-                    "resposta-$unique-${userIds.size}@pda.pt",
-                    entityId,
-                    role,
-                ) { it.getInt("id") }.single().also(userIds::add)
-
-                try {
-                    val entityId = insertEntity()
-                    val otherEntityId = insertEntity()
-                    val authorId = insertUser(Roles.CITIZEN)
-                    val otherTechnicianId = insertUser(Roles.TECHNICIAN, otherEntityId)
-
-                    suspend fun createIncident(): Int = bd.createIncident(
-                        userId = authorId,
-                        request = CreateIncidentRequest(
-                            title = "Ocorrência $unique",
-                            x = -8.6575,
-                            y = 40.6305,
-                            categoryIds = listOf(categoryId!!),
-                        ),
-                        freguesiaId = null,
-                        photos = emptyList(),
-                    )
-
-                    // Assigned first, so a rule that ignores the incident picks the wrong entity.
-                    assignTechnician(bd, createIncident(), otherTechnicianId)
-                    val incidentId = createIncident()
-                    block(
-                        Fixture(
-                            bd = bd,
-                            unique = unique,
-                            incidentId = incidentId,
-                            authorId = authorId,
-                            technicianId = insertUser(Roles.TECHNICIAN, entityId),
-                            colleagueId = insertUser(Roles.TECHNICIAN, entityId),
-                            managerId = insertUser(Roles.ENTITY_MANAGER, entityId),
-                            otherTechnicianId = otherTechnicianId,
-                            otherManagerId = insertUser(Roles.ENTITY_MANAGER, otherEntityId),
-                            platformManagerId = insertUser(Roles.PLATFORM_MANAGER),
-                        ),
-                    )
-                } finally {
-                    userIds.forEach { execUpdate(bd, "DELETE FROM incident WHERE reporter_user_id = ?", it) }
-                    userIds.forEach { execUpdate(bd, "DELETE FROM users WHERE id = ?", it) }
-                    entityIds.forEach { execUpdate(bd, "DELETE FROM entity WHERE id = ?", it) }
-                }
-            }
-        }
-    }
-
-    private fun assignTechnician(bd: BaseDados, incidentId: Int, userId: Int) = execUpdate(
-        bd,
-        "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
-        incidentId,
-        userId,
-    )
-
-    private fun execUpdate(bd: BaseDados, sql: String, vararg params: Any?) {
-        bd.dataSource.connection.use { conn ->
-            conn.prepareStatement(sql).use { stmt ->
-                params.forEachIndexed { index, value -> stmt.setObject(index + 1, value) }
-                stmt.executeUpdate()
-            }
-        }
+        assertEquals(sqlState, error.sqlState, "userId=$userId")
+        assertEquals(emptyList(), responseIds())
+        assertEquals(emptyList(), authorNotifications())
     }
 }
