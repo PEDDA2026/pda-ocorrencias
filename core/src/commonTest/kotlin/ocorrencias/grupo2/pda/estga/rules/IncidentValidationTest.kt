@@ -3,6 +3,7 @@ package ocorrencias.grupo2.pda.estga.rules
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
+import ocorrencias.grupo2.pda.estga.api.UpdateIncidentRequest
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,5 +146,20 @@ class IncidentValidationTest {
             request,
         )
         assertEquals("""{"id":42}""", Json.encodeToString(CreateIncidentResponse(42)))
+    }
+
+    @Test
+    fun `an edit only checks the fields that change`() {
+        val cases = mapOf(
+            UpdateIncidentRequest() to emptyList(),
+            UpdateIncidentRequest(title = "Buraco", x = -8.4, y = 40.5, categoryIds = listOf(1)) to emptyList(),
+            UpdateIncidentRequest(title = "abc") to listOf(IncidentValidationError.INVALID_TITLE),
+            UpdateIncidentRequest(categoryIds = emptyList()) to listOf(IncidentValidationError.MISSING_CATEGORY),
+            UpdateIncidentRequest(x = -8.4) to listOf(IncidentValidationError.INVALID_COORDINATES),
+            UpdateIncidentRequest(y = 40.5) to listOf(IncidentValidationError.INVALID_COORDINATES),
+            UpdateIncidentRequest(x = Double.NaN, y = 40.5) to listOf(IncidentValidationError.INVALID_COORDINATES),
+        )
+
+        for ((request, expected) in cases) assertEquals(expected, IncidentValidation.validate(request), "$request")
     }
 }

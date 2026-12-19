@@ -9,9 +9,11 @@ import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.auth.JwtService
+import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
 import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
+import ocorrencias.grupo2.pda.estga.bd.getIncidentDetail
 import ocorrencias.grupo2.pda.estga.module
 import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 import org.junit.Assume.assumeTrue
@@ -20,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IncidentsDatabaseTest {
@@ -160,6 +163,27 @@ class IncidentsDatabaseTest {
                 execUpdate(bd, "DELETE FROM incident WHERE id = ?", incidentId)
             }
             execUpdate(bd, "DELETE FROM users WHERE id = ?", userId)
+        }
+    }
+
+    @Test
+    fun `hidden incident detail is only returned to the author and the platform manager`() = withIncidentFixture { fx ->
+        val insiders = listOf(fx.authorId, fx.platformManagerId)
+        // The assigned technician and the responsible entity are outsiders too.
+        fx.assign(fx.technicianId)
+        val outsiders = listOf(null, fx.newUser(Roles.CITIZEN), fx.technicianId, fx.managerId, fx.otherManagerId)
+
+        for (userId in insiders + outsiders) {
+            assertEquals(fx.incidentId, fx.bd.getIncidentDetail(fx.incidentId, userId)?.id, "userId=$userId")
+        }
+
+        fx.hideIncident()
+
+        for (userId in insiders) {
+            assertEquals(true, fx.bd.getIncidentDetail(fx.incidentId, userId)?.isHidden, "userId=$userId")
+        }
+        for (userId in outsiders) {
+            assertNull(fx.bd.getIncidentDetail(fx.incidentId, userId), "userId=$userId")
         }
     }
 
