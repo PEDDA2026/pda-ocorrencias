@@ -1,8 +1,12 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.bd.BaseDados
+import ocorrencias.grupo2.pda.estga.bd.CreatedIncident
 import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import ocorrencias.grupo2.pda.estga.bd.Migracoes
 import ocorrencias.grupo2.pda.estga.bd.createIncident
@@ -31,9 +35,9 @@ class IncidentCreationDatabaseTest {
             ),
             freguesiaId = fx.freguesiaId,
             photos = emptyList(),
-        )
+        ).id
 
-        val detail = assertNotNull(fx.bd.getIncidentDetail(id))
+        val detail = assertNotNull(fx.bd.getIncidentDetail(id, fx.citizenId))
         assertEquals("Buraco na via", detail.title)
         assertEquals("Junto à passadeira", detail.description)
         assertEquals(-8.6575, detail.x)
@@ -50,25 +54,25 @@ class IncidentCreationDatabaseTest {
         // Not alphabetical, so sorting by name would fail the test.
         val photos = listOf(4, 1, 6, 3, 5, 2).map { fx.photo(it) }
 
-        val id = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, photos)
+        val id = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, photos).id
 
-        assertEquals(photos, fx.bd.getIncidentDetail(id)?.photos)
+        assertEquals(photos, fx.bd.getIncidentDetail(id, fx.citizenId)?.photos)
     }
 
     @Test
     fun `point outside every freguesia is accepted`() = withFixture { fx ->
-        val id = fx.bd.createIncident(fx.citizenId, fx.request(), freguesiaId = null, photos = emptyList())
+        val id = fx.bd.createIncident(fx.citizenId, fx.request(), freguesiaId = null, photos = emptyList()).id
 
-        assertNull(assertNotNull(fx.bd.getIncidentDetail(id)).freguesia)
+        assertNull(assertNotNull(fx.bd.getIncidentDetail(id, fx.citizenId)).freguesia)
     }
 
     @Test
     fun `repeated category is stored once`() = withFixture { fx ->
         val request = fx.request(categoryIds = listOf(fx.category1Id, fx.category1Id))
 
-        val id = fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, emptyList())
+        val id = fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, emptyList()).id
 
-        assertEquals(listOf(fx.category1Id), fx.bd.getIncidentDetail(id)?.categories?.map { it.id })
+        assertEquals(listOf(fx.category1Id), fx.bd.getIncidentDetail(id, fx.citizenId)?.categories?.map { it.id })
     }
 
     @Test
@@ -94,7 +98,7 @@ class IncidentCreationDatabaseTest {
     @Test
     fun `failure after the incident insert leaves nothing behind`() = withFixture { fx ->
         val usedPhoto = fx.photo(1)
-        val existingId = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, listOf(usedPhoto))
+        val existingId = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, listOf(usedPhoto)).id
 
         val error = assertFailsWith<PSQLException> {
             fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, listOf(fx.photo(2), usedPhoto))
@@ -112,6 +116,46 @@ class IncidentCreationDatabaseTest {
             fx.citizenId,
         ) { rs -> rs.getInt("incident_id") }
         assertEquals(listOf(existingId), categoryOwners)
+    }
+
+    @Test
+    fun `repeated submission returns the same incident and stores nothing`() = withFixture { fx ->
+        val request = fx.request().copy(clientId = UUID.randomUUID().toString())
+        val photo = fx.photo(1)
+
+        val first = fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, listOf(photo))
+        val second = fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, listOf(fx.photo(2)))
+
+        assertEquals(CreatedIncident(first.id), first)
+        assertEquals(CreatedIncident(first.id, isRepeated = true), second)
+        assertEquals(listOf(first.id), fx.incidentIdsOf(fx.citizenId))
+        assertEquals(listOf(photo), fx.bd.getIncidentDetail(first.id, fx.citizenId)?.photos)
+    }
+
+    @Test
+    fun `simultaneous submissions with the same id create one incident`() = withFixture { fx ->
+        val request = fx.request().copy(clientId = UUID.randomUUID().toString())
+
+        val created = coroutineScope {
+            (1..8).map { async { fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, listOf(fx.photo(it))) } }
+                .awaitAll()
+        }
+
+        assertEquals(1, created.count { !it.isRepeated })
+        assertEquals(listOf(created.first().id), created.map { it.id }.distinct())
+        assertEquals(listOf(created.first().id), fx.incidentIdsOf(fx.citizenId))
+    }
+
+    @Test
+    fun `submission id is not shared with other accounts nor revealed without permission`() = withFixture { fx ->
+        val request = fx.request().copy(clientId = UUID.randomUUID().toString())
+        val created = fx.bd.createIncident(fx.citizenId, request, fx.freguesiaId, emptyList())
+
+        fx.assertRejected("PD403", userId = fx.technicianId, request = request)
+        val withoutId = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, emptyList())
+        val otherWithoutId = fx.bd.createIncident(fx.citizenId, fx.request(), fx.freguesiaId, emptyList())
+
+        assertEquals(3, setOf(created.id, withoutId.id, otherWithoutId.id).size)
     }
 
     private class Fixture(

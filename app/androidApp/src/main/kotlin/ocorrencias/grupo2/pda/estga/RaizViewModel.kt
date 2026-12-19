@@ -11,7 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
+import ocorrencias.grupo2.pda.estga.components.LocalPhoto
+import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
+import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
+import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
+import ocorrencias.grupo2.pda.estga.users.UserRoles
+import java.io.IOException
 
 /** Recursos da app que sobrevivem à recriação da Activity, incluindo a rotação. */
 class RaizViewModel(application: Application) : AndroidViewModel(application) {
@@ -21,7 +28,11 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val pda = application as PdaApplication
-    val app = AppViewModel(pda.apis, pda.sessao)
+    val app = AppViewModel(
+        pda.apis,
+        pda.sessao,
+        sincronizar = { sessao -> pda.filaOffline.synchronize(sessao.user.id) },
+    )
     private var tarefaSair: Job? = null
     private val _erroAoSair = MutableStateFlow(false)
     internal val erroAoSair = _erroAoSair.asStateFlow()
@@ -32,6 +43,25 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch { pda.registoDispositivo.observeSession() }
         if (BuildConfig.DEBUG) Log.d(TAG, "Raiz Android criada")
+    }
+
+    internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
+        listCategories = pda.categorias::load,
+        currentLocation = LocationTracker(pda)::currentLocation,
+        createIncident = pda.apis.incidents::createIncident,
+        saveForLater = ::guardarParaDepois,
+    )
+
+    private suspend fun guardarParaDepois(pedido: CreateIncidentRequest, fotos: List<LocalPhoto>): Boolean {
+        // Só os cidadãos podem criar ocorrências: o servidor recusaria o envio de qualquer outra conta.
+        val utilizador = pda.sessao.read()?.user?.takeIf { it.role == UserRoles.CITIZEN } ?: return false
+        return try {
+            pda.filaOffline.add(utilizador.id, PendingSubmission.Incident(pedido), fotos)
+            true
+        } catch (erro: IOException) {
+            Log.w(TAG, "Ocorrência não guardada na fila", erro)
+            false
+        }
     }
 
     internal fun abrirOcorrencia(id: Int) {

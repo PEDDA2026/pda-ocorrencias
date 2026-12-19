@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.routes
 
+import io.ktor.client.request.patch
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -9,6 +10,8 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -17,6 +20,7 @@ import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
+import ocorrencias.grupo2.pda.estga.api.UpdateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
@@ -26,6 +30,7 @@ import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.bd.CreatedIncident
 import ocorrencias.grupo2.pda.estga.bd.SessaoBd
 import ocorrencias.grupo2.pda.estga.comum.ErroApi
 import ocorrencias.grupo2.pda.estga.geo.FreguesiasTeste
@@ -38,6 +43,7 @@ import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
@@ -186,7 +192,7 @@ class IncidentsRoutesTest {
                 return Page(listOf(sampleSummary), total = 1, page = page, pageSize = pageSize, hasMore = false)
             }
 
-            override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? = null
+            override suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? = null
         }
 
         incidentsTest(repo) {
@@ -218,7 +224,7 @@ class IncidentsRoutesTest {
                 return Page(emptyList(), total = 0, page = page, pageSize = pageSize, hasMore = false)
             }
 
-            override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? = null
+            override suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? = null
         }
 
         incidentsTest(repo) {
@@ -260,7 +266,7 @@ class IncidentsRoutesTest {
                 pageSize: Int,
             ): Page<IncidentSummaryDto> = Page(emptyList(), 0, page, pageSize, false)
 
-            override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? =
+            override suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? =
                 if (id == sampleDetail.id) sampleDetail else null
         }
 
@@ -272,6 +278,40 @@ class IncidentsRoutesTest {
             assertEquals(HttpStatusCode.BadRequest, client.get("/incidents/abc").status)
             assertEquals(HttpStatusCode.BadRequest, client.get("/incidents/0").status)
             assertEquals(HttpStatusCode.NotFound, client.get("/incidents/999").status)
+        }
+    }
+
+    @Test
+    fun `incident detail is read with the session when there is one`() {
+        val viewers = mutableListOf<Int?>()
+        val repo = object : IncidentsRepository {
+            override suspend fun listIncidents(
+                filter: IncidentFilter,
+                page: Int,
+                pageSize: Int,
+            ): Page<IncidentSummaryDto> = Page(emptyList(), 0, page, pageSize, false)
+
+            override suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? {
+                viewers += userId
+                return sampleDetail.takeIf { userId == 1 }
+            }
+        }
+
+        testApplication {
+            application {
+                module(incidents = repo, jwtService = jwtService, accountsRepository = accountLookup)
+            }
+
+            assertEquals(HttpStatusCode.NotFound, client.get("/incidents/1").status)
+            for ((userId, status) in mapOf(1 to HttpStatusCode.OK, 2 to HttpStatusCode.NotFound)) {
+                val response = client.get("/incidents/1") { bearerAuth(jwtService.generateToken(userId)) }
+                assertEquals(status, response.status)
+            }
+            assertEquals(listOf(null, 1, 2), viewers)
+
+            val invalidToken = client.get("/incidents/1") { bearerAuth("invalid") }
+            assertEquals(HttpStatusCode.Unauthorized, invalidToken.status)
+            assertEquals(3, viewers.size)
         }
     }
 
@@ -406,7 +446,7 @@ class IncidentsRoutesTest {
 
     private val fakeCreator = IncidentCreator { userId, request, freguesiaId, photos ->
         creationCalls += CreationCall(userId, request, freguesiaId, photos)
-        42
+        CreatedIncident(42)
     }
 
     private val photosDir = Files.createTempDirectory("pda-incidents-test")
@@ -611,5 +651,108 @@ class IncidentsRoutesTest {
                 assertEquals(photosBefore + 2, storedPhotos().size, case)
             }
         }
+    }
+
+    @Test
+    fun `repeated submission answers with the same id and keeps no photos`() {
+        val repeated = IncidentCreator { _, _, _, _ -> CreatedIncident(42, isRepeated = true) }
+
+        creationTest(repeated) {
+            val response = postIncident()
+
+            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(CreateIncidentResponse(42), Json.decodeFromString(response.bodyAsText()))
+            assertEquals(emptyList(), storedPhotos())
+        }
+    }
+
+    @Test
+    fun `invalid submission id is rejected with 400`() = creationTest {
+        val response = postIncident(data = Json.encodeToString(creationRequest.copy(clientId = "abc")))
+
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertTrue(creationCalls.isEmpty())
+        assertEquals(emptyList(), storedPhotos())
+    }
+
+    private data class EditCall(
+        val incidentId: Int,
+        val userId: Int,
+        val request: UpdateIncidentRequest,
+        val freguesiaId: String?,
+    )
+
+    private val editCalls = mutableListOf<EditCall>()
+
+    private fun editingTest(
+        freguesias: LocalizadorFreguesias? = FreguesiasTeste.localizador(),
+        block: suspend ApplicationTestBuilder.() -> Unit,
+    ) = testApplication {
+        application {
+            module(
+                freguesias = freguesias,
+                jwtService = jwtService,
+                accountsRepository = accountLookup,
+                incidentEditor = IncidentEditor { incidentId, userId, request, freguesiaId ->
+                    editCalls += EditCall(incidentId, userId, request, freguesiaId)
+                },
+            )
+        }
+        block()
+    }
+
+    private suspend fun ApplicationTestBuilder.patchIncident(
+        body: String,
+        userId: Int? = 1,
+        incidentId: String = "7",
+    ): HttpResponse = client.patch("/incidents/$incidentId") {
+        if (userId != null) bearerAuth(jwtService.generateToken(userId))
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
+
+    @Test
+    fun `edit sends only the given fields and finds the freguesia of a new position`() = editingTest {
+        assertEquals(HttpStatusCode.NoContent, patchIncident("""{"title":"Outro título"}""").status)
+        assertEquals(HttpStatusCode.NoContent, patchIncident("""{"x":2.5,"y":0.5}""").status)
+
+        assertEquals(
+            listOf(
+                EditCall(7, 1, UpdateIncidentRequest(title = "Outro título"), null),
+                EditCall(7, 1, UpdateIncidentRequest(x = 2.5, y = 0.5), "020202"),
+            ),
+            editCalls,
+        )
+    }
+
+    @Test
+    fun `invalid edits are rejected with 400`() = editingTest {
+        val bodies = listOf(
+            """{"title":"abc"}""",
+            """{"categoryIds":[]}""",
+            """{"x":2.5}""",
+            """{"y":0.5}""",
+            """{"x":500.0,"y":0.5}""",
+            """{"x":0.5,"y":2.5}""",
+            """{"description":"a\u0000b"}""",
+            "{",
+        )
+
+        for (body in bodies) assertEquals(HttpStatusCode.BadRequest, patchIncident(body).status, body)
+        assertEquals(HttpStatusCode.BadRequest, patchIncident("{}", incidentId = "abc").status)
+        assertTrue(editCalls.isEmpty())
+    }
+
+    @Test
+    fun `without freguesias only the position cannot be edited`() = editingTest(freguesias = null) {
+        assertEquals(HttpStatusCode.ServiceUnavailable, patchIncident("""{"x":2.5,"y":0.5}""").status)
+        assertEquals(HttpStatusCode.NoContent, patchIncident("""{"title":"Outro título"}""").status)
+    }
+
+    @Test
+    fun `only authenticated citizens can edit`() = editingTest {
+        assertEquals(HttpStatusCode.Unauthorized, patchIncident("{}", userId = null).status)
+        for (userId in 2..4) assertEquals(HttpStatusCode.Forbidden, patchIncident("{}", userId).status, "user $userId")
+        assertTrue(editCalls.isEmpty())
     }
 }

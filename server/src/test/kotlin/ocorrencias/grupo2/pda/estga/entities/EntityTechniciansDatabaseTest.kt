@@ -530,7 +530,7 @@ class EntityTechniciansDatabaseTest {
                 ),
                 freguesiaId = freguesiaId,
                 photos = emptyList(),
-            )
+            ).id
 
         fun assignIncident(incidentId: Int, technicianId: Int, stateName: String) {
             execUpdate(

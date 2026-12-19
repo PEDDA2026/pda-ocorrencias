@@ -15,7 +15,8 @@ interface IncidentsRepository {
         pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
     ): Page<IncidentSummaryDto>
 
-    suspend fun getIncidentDetail(id: Int): IncidentDetailDto?
+    /** Null when the incident does not exist or is hidden from [userId]; a null [userId] is an anonymous visitor. */
+    suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto?
 }
 
 class DatabaseIncidentsRepository(
@@ -27,6 +28,6 @@ class DatabaseIncidentsRepository(
         pageSize: Int,
     ): Page<IncidentSummaryDto> = bd.incidentPage(IncidentScope.Public, filter, page, pageSize)
 
-    override suspend fun getIncidentDetail(id: Int): IncidentDetailDto? =
-        bd.getIncidentDetail(id)
+    override suspend fun getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? =
+        bd.getIncidentDetail(id, userId)
 }

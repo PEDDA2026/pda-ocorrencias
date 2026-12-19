@@ -20,6 +20,7 @@ import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
@@ -46,6 +47,7 @@ fun Application.configureRoutes(
     incidents: IncidentsRepository? = null,
     incidentListings: IncidentListings? = null,
     incidentCreator: IncidentCreator? = null,
+    incidentEditor: IncidentEditor? = null,
     responseCreator: ResponseCreator? = null,
     incidentVotes: IncidentVotes? = null,
     incidentTransitions: IncidentTransitions? = null,
@@ -92,7 +94,7 @@ fun Application.configureRoutes(
 
         // Public incidents feed and detail
         if (incidents != null) {
-            incidentsRoutes(incidents)
+            incidentsRoutes(incidents, authenticationEnabled)
         }
 
         // Authenticated self-account routes (/contas/eu)
@@ -118,6 +120,11 @@ fun Application.configureRoutes(
         // Incident creation (authenticated)
         if (incidentCreator != null) {
             incidentCreationRoutes(incidentCreator, freguesias, photosStorage)
+        }
+
+        // Incident editing (authenticated)
+        if (incidentEditor != null) {
+            incidentEditingRoutes(incidentEditor, freguesias)
         }
 
         // Incident responses (authenticated)

@@ -283,4 +283,27 @@ class ResponsesRoutesTest {
             assertEquals(creationCalls.single().photos.toSet(), storedPhotos().toSet())
             assertEquals(2, storedPhotos().size)
         }
+
+    @Test
+    fun `repeated response answers with the same id, keeps no photos and sends no push`() {
+        val repeated = ResponseCreator { _, _, _, _ ->
+            CreatedResponse(id = 42, incidentAuthorId = 1, isRepeated = true)
+        }
+
+        responsesTest(repeated) {
+            val response = postResponse()
+
+            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(CreateResponseResponse(42), Json.decodeFromString(response.bodyAsText()))
+            assertNothingCreated("repeated")
+        }
+    }
+
+    @Test
+    fun `invalid submission id is rejected with 400`() = responsesTest {
+        val data = Json.encodeToString(responseRequest.copy(clientId = "abc"))
+
+        assertEquals(HttpStatusCode.BadRequest, postResponse(data = data).status)
+        assertNothingCreated("invalid id")
+    }
 }

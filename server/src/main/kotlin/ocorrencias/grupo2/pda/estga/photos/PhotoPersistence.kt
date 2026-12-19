@@ -5,6 +5,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.slf4j.LoggerFactory
+
+private val log = LoggerFactory.getLogger("PhotoPersistence")
 
 /**
  * Indicates that a business operation failed and its changes
@@ -23,9 +26,13 @@ class PhotoOperationRolledBackException(
  *
  * If the business operation outcome is unknown, photographs
  * are retained to avoid breaking committed database references.
+ *
+ * [usesPhotos] tells whether the result refers to these photographs;
+ * a repeated request does not, so they are removed.
  */
 suspend fun <T> PhotosStorage.withSavedPhotos(
     photos: List<ByteArray>,
+    usesPhotos: (T) -> Boolean = { true },
     operation: suspend (List<String>) -> T,
 ): T {
     val savedReferences = mutableListOf<String>()
@@ -43,7 +50,11 @@ suspend fun <T> PhotosStorage.withSavedPhotos(
 
         operationStarted = true
 
-        return operation(savedReferences.toList())
+        val result = operation(savedReferences.toList())
+        if (!usesPhotos(result)) {
+            deleteAll(savedReferences).forEach { log.warn("Unused photograph not removed", it) }
+        }
+        return result
 
     } catch (failure: Throwable) {
         val confirmedRollback =
@@ -57,17 +68,22 @@ suspend fun <T> PhotosStorage.withSavedPhotos(
             }
 
         if (!operationStarted || confirmedRollback) {
-            withContext(NonCancellable + Dispatchers.IO) {
-                savedReferences.asReversed().forEach { reference ->
-                    try {
-                        delete(reference)
-                    } catch (cleanupFailure: Exception) {
-                        originalFailure.addSuppressed(cleanupFailure)
-                    }
-                }
-            }
+            deleteAll(savedReferences).forEach(originalFailure::addSuppressed)
         }
 
         throw originalFailure
     }
 }
+
+/** Deletes every photograph and returns the failures. */
+private suspend fun PhotosStorage.deleteAll(references: List<String>): List<Exception> =
+    withContext(NonCancellable + Dispatchers.IO) {
+        references.asReversed().mapNotNull { reference ->
+            try {
+                delete(reference)
+                null
+            } catch (failure: Exception) {
+                failure
+            }
+        }
+    }

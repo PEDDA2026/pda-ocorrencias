@@ -2,25 +2,32 @@ package ocorrencias.grupo2.pda.estga.routes
 
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
+import ocorrencias.grupo2.pda.estga.api.UpdateIncidentRequest
 import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.auth.requireRole
 import ocorrencias.grupo2.pda.estga.auth.user
+import ocorrencias.grupo2.pda.estga.auth.userOrNull
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.comum.receiveMultipartRequest
+import ocorrencias.grupo2.pda.estga.comum.requireValidClientId
 import ocorrencias.grupo2.pda.estga.geo.LocalizadorFreguesias
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.photos.withSavedPhotos
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
@@ -31,8 +38,14 @@ import ocorrencias.grupo2.pda.estga.rules.IncidentValidation
  *
  *   GET /incidents?q=&categoryId=&lat=&lon=&radiusMeters=&includeClosed=&order=&page=&pageSize=
  *   GET /incidents/{id}
+ *
+ * The detail reads the session when there is one: a hidden incident is 404 for everyone
+ * except its author and the platform manager. An invalid token is rejected with 401, as in /photos/{ref}.
  */
-fun Route.incidentsRoutes(incidents: IncidentsRepository) {
+fun Route.incidentsRoutes(
+    incidents: IncidentsRepository,
+    authenticationEnabled: Boolean = false,
+) {
     route("/incidents") {
         get {
             val filter = call.readIncidentFilter()
@@ -40,15 +53,25 @@ fun Route.incidentsRoutes(incidents: IncidentsRepository) {
             call.respond(HttpStatusCode.OK, incidents.listIncidents(filter, page, pageSize))
         }
 
-        get("/{id}") {
-            val id = call.parameters["id"]?.toIntOrNull()?.takeIf { it > 0 }
-                ?: throw ErroNegocio(HttpStatusCode.BadRequest, "ID de ocorrência inválido.")
-
-            val incident = incidents.getIncidentDetail(id)
-                ?: throw ErroNegocio(HttpStatusCode.NotFound, "Ocorrência não encontrada.")
-
-            call.respond(HttpStatusCode.OK, incident)
+        if (authenticationEnabled) {
+            authenticate("jwt", optional = true) {
+                incidentDetailRoute(incidents)
+            }
+        } else {
+            incidentDetailRoute(incidents)
         }
+    }
+}
+
+private fun Route.incidentDetailRoute(incidents: IncidentsRepository) {
+    get("/{id}") {
+        val id = call.parameters["id"]?.toIntOrNull()?.takeIf { it > 0 }
+            ?: throw ErroNegocio(HttpStatusCode.BadRequest, "ID de ocorrência inválido.")
+
+        val incident = incidents.getIncidentDetail(id, call.userOrNull()?.userId)
+            ?: throw ErroNegocio(HttpStatusCode.NotFound, "Ocorrência não encontrada.")
+
+        call.respond(HttpStatusCode.OK, incident)
     }
 }
 
@@ -121,21 +144,61 @@ fun Route.incidentCreationRoutes(
                 throw ErroNegocio(HttpStatusCode.BadRequest, errors.joinToString(" ") { it.message })
             }
 
-            if (freguesias == null) {
-                throw ErroNegocio(
-                    HttpStatusCode.ServiceUnavailable,
-                    "Criação de ocorrências indisponível: o servidor não tem os limites das freguesias configurados.",
-                )
-            }
-            val freguesiaId = freguesias.procurar(lat = data.y, lon = data.x)?.id
-                ?: throw ErroNegocio(HttpStatusCode.BadRequest, "A localização tem de ficar em Portugal.")
+            requireValidClientId(data.clientId)
+            val freguesiaId = freguesias.requireFreguesiaId(x = data.x, y = data.y)
 
-            val id = photosStorage.withSavedPhotos(photos) { refs ->
+            val created = photosStorage.withSavedPhotos(photos, usesPhotos = { !it.isRepeated }) { refs ->
                 creator.create(call.user().userId, data, freguesiaId, refs)
             }
-            call.respond(HttpStatusCode.Created, CreateIncidentResponse(id))
+            call.respond(HttpStatusCode.Created, CreateIncidentResponse(created.id))
         }
     }
+}
+
+/**
+ * Authenticated incident editing route (PEDDA-23):
+ *
+ *   PATCH /incidents/{id} → 204 (CITIZEN, the author, while the incident is REPORTADA)
+ *
+ * Body: UpdateIncidentRequest as JSON; null fields stay as they are. Photographs cannot be edited.
+ */
+fun Route.incidentEditingRoutes(
+    editor: IncidentEditor,
+    freguesias: LocalizadorFreguesias?,
+) {
+    requireRole(Roles.CITIZEN) {
+        patch("/incidents/{id}") {
+            val id = call.parameters["id"]?.toIntOrNull()?.takeIf { it > 0 }
+                ?: throw ErroNegocio(HttpStatusCode.BadRequest, "ID de ocorrência inválido.")
+            val data = call.receive<UpdateIncidentRequest>()
+
+            val errors = IncidentValidation.validate(data)
+            if (errors.isNotEmpty()) {
+                throw ErroNegocio(HttpStatusCode.BadRequest, errors.joinToString(" ") { it.message })
+            }
+            if (listOfNotNull(data.title, data.description).any { '\u0000' in it }) {
+                throw ErroNegocio(HttpStatusCode.BadRequest, "O texto não pode conter o carácter nulo.")
+            }
+
+            val x = data.x
+            val y = data.y
+            val freguesiaId = if (x != null && y != null) freguesias.requireFreguesiaId(x, y) else null
+
+            editor.update(id, call.user().userId, data, freguesiaId)
+            call.respond(HttpStatusCode.NoContent)
+        }
+    }
+}
+
+private fun LocalizadorFreguesias?.requireFreguesiaId(x: Double, y: Double): String {
+    if (this == null) {
+        throw ErroNegocio(
+            HttpStatusCode.ServiceUnavailable,
+            "Serviço indisponível: o servidor não tem os limites das freguesias configurados.",
+        )
+    }
+    return procurar(lat = y, lon = x)?.id
+        ?: throw ErroNegocio(HttpStatusCode.BadRequest, "A localização tem de ficar em Portugal.")
 }
 
 private fun ApplicationCall.readIncidentFilter(): IncidentFilter {

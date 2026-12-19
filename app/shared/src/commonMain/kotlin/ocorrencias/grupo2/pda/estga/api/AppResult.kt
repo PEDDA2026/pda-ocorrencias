@@ -8,6 +8,8 @@ package ocorrencias.grupo2.pda.estga.api
  * - [Rejected]: o servidor recusou (4xx) — não adianta repetir; `message` vem do servidor.
  * - [ServerFailure]: erro do servidor (5xx) ou resposta inesperada — temporário, pode repetir-se.
  * - [NoConnection]: não foi possível chegar ao servidor (sem rede, timeout) — pode repetir-se.
+ *
+ * [IncidentsApi.createIncident] e [IncidentsApi.createResponse] só se repetem em segurança com o mesmo `clientId`.
  */
 sealed interface AppResult<out T> {
     data class Success<T>(val data: T) : AppResult<T>
@@ -17,11 +19,11 @@ sealed interface AppResult<out T> {
         val statusCode: Int?
     }
 
-    // TODO: quando o servidor enviar um código de erro de negócio no ErroApi
-    //  (ex.: 403 CONTA_BLOQUEADA, PEDDA-17), acrescentar aqui `errorCode: String?`.
+    /** [errorCode] distingue recusas com o mesmo estado HTTP, por exemplo `CONTA_BLOQUEADA`. */
     data class Rejected(
         override val message: String,
         override val statusCode: Int,
+        val errorCode: String? = null,
     ) : Error
 
     data class ServerFailure(

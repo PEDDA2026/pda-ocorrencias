@@ -343,10 +343,14 @@ $$;
 -- Detalhe individual de uma ocorrência
 -- ---------------------------------------------------------------------
 
+-- Uma ocorrência oculta só é devolvida ao autor e ao gestor da plataforma, como as fotografias
+-- (fn_photo_visible); p_user_id nulo é um visitante.
 DROP FUNCTION IF EXISTS fn_incident_detail(integer);
+DROP FUNCTION IF EXISTS fn_incident_detail(integer, integer);
 
 CREATE OR REPLACE FUNCTION fn_incident_detail(
-    p_incident_id integer
+    p_incident_id integer,
+    p_user_id     integer
 )
 RETURNS TABLE (
     id integer,
@@ -405,7 +409,18 @@ AS $$
     LEFT JOIN freguesia f ON i.freguesia_id = f.id
     LEFT JOIN concelho c ON f.concelho_id = c.id
     LEFT JOIN distrito d ON c.distrito_id = d.id
-    WHERE i.id = p_incident_id;
+    WHERE i.id = p_incident_id
+      AND (
+              NOT i.is_hidden
+              OR i.reporter_user_id = p_user_id
+              OR EXISTS (
+                  SELECT 1
+                    FROM users viewer
+                    INNER JOIN roles ro ON ro.id = viewer.role_id
+                   WHERE viewer.id = p_user_id
+                     AND ro.role = 'GESTOR_PLATAFORMA'
+              )
+          );
 $$;
 
 DROP FUNCTION IF EXISTS fn_incident_categories(integer);

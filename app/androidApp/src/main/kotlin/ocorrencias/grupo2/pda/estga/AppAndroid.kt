@@ -55,7 +55,6 @@ import ocorrencias.grupo2.pda.estga.screens.LoginScreen
 import ocorrencias.grupo2.pda.estga.screens.createLoginViewModel
 import ocorrencias.grupo2.pda.estga.screens.ProfileScreen
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
-import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechIncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.technician.TechMapScreen
 import ocorrencias.grupo2.pda.estga.technician.TechResponseScreen
@@ -194,7 +193,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("reportIncident") { entrada ->
             ReportIncidentScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { ReportIncidentViewModel(estados) },
+                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarReportIncidentViewModel() },
                 onBackClick = { navController.popBackStack() },
                 onReportSubmitted = { navController.popBackStack() },
             )
@@ -287,7 +286,6 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
 private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
     val vm = raiz.app
     val modelos = raiz.modelosDeEcra
-    val estados = remember(vm) { ApiStateRepository(vm.apis.states) }
     val navController = rememberNavController()
     NavHost(navController, startDestination = "techTasks") {
         composable("techTasks") { entrada ->
@@ -308,7 +306,7 @@ private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("techReport") { entrada ->
             ReportIncidentScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { ReportIncidentViewModel(estados) },
+                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarReportIncidentViewModel() },
                 onBackClick = { navController.popBackStack() },
                 onReportSubmitted = { navController.popBackStack() },
             )

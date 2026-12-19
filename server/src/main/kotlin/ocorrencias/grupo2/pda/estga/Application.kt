@@ -43,6 +43,7 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseCatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseEntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentVotes
@@ -53,6 +54,7 @@ import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
+import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
 import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
@@ -288,6 +290,7 @@ fun Application.module(
     incidents: IncidentsRepository? = bd?.let(::DatabaseIncidentsRepository),
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
     incidentCreator: IncidentCreator? = bd?.let(::DatabaseIncidentCreator),
+    incidentEditor: IncidentEditor? = bd?.let(::DatabaseIncidentEditor),
     responseCreator: ResponseCreator? = bd?.let(::DatabaseResponseCreator),
     incidentVotes: IncidentVotes? = bd?.let(::DatabaseIncidentVotes),
     incidentTransitions: IncidentTransitions? = bd?.let(::DatabaseIncidentTransitions),
@@ -391,6 +394,7 @@ fun Application.module(
         incidents = incidents,
         incidentListings = if (jwtService != null) incidentListings else null,
         incidentCreator = if (jwtService != null) incidentCreator else null,
+        incidentEditor = if (jwtService != null) incidentEditor else null,
         responseCreator = if (jwtService != null) responseCreator else null,
         incidentVotes = if (jwtService != null) incidentVotes else null,
         incidentTransitions = if (jwtService != null) incidentTransitions else null,

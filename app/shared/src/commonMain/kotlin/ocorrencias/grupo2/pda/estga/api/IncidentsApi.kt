@@ -1,10 +1,24 @@
 package ocorrencias.grupo2.pda.estga.api
 
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import ocorrencias.grupo2.pda.estga.components.LocalPhoto
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
+import ocorrencias.grupo2.pda.estga.rules.IncidentValidation
+import ocorrencias.grupo2.pda.estga.rules.IncidentValidationError
 
 /**
  * Ocorrências e respetivo catálogo de categorias.
@@ -69,10 +83,78 @@ class IncidentsApi(
             get("incidents/$id")
         }
 
+    /**
+     * Cria uma ocorrência com até [IncidentValidation.MAX_PHOTOS] fotografias.
+     *
+     * O pedido é feito uma só vez. Com [AppResult.NoConnection] ou [AppResult.ServerFailure] a ocorrência
+     * pode ter sido criada na mesma: só se pode repetir com o mesmo [CreateIncidentRequest.clientId],
+     * que faz o servidor devolver a ocorrência já criada.
+     */
+    suspend fun createIncident(
+        request: CreateIncidentRequest,
+        photos: List<LocalPhoto> = emptyList(),
+    ): AppResult<CreateIncidentResponse> =
+        postWithPhotos("incidents", request, photos, "Erro ao criar a ocorrência")
+
+    /** Edita uma ocorrência do próprio, enquanto está REPORTADA. Só mudam os campos não nulos de [request]. */
+    suspend fun updateIncident(id: Int, request: UpdateIncidentRequest): AppResult<Unit> =
+        client.request("Erro ao editar a ocorrência") {
+            patch("incidents/$id") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+        }
+
+    /** Responde à ocorrência [incidentId]. As fotografias e a repetição seguem as regras de [createIncident]. */
+    suspend fun createResponse(
+        incidentId: Int,
+        request: CreateResponseRequest,
+        photos: List<LocalPhoto> = emptyList(),
+    ): AppResult<CreateResponseResponse> =
+        postWithPhotos("incidents/$incidentId/responses", request, photos, "Erro ao enviar a resposta")
+
     suspend fun listCategories(): AppResult<List<CategoryDto>> =
         client.request("Erro ao carregar categorias.") {
             get("categorias")
         }
+
+    private suspend inline fun <reified B, reified T> postWithPhotos(
+        path: String,
+        data: B,
+        photos: List<LocalPhoto>,
+        fallbackMessage: String,
+    ): AppResult<T> {
+        if (photos.size > IncidentValidation.MAX_PHOTOS) {
+            return AppResult.Rejected(
+                message = IncidentValidationError.TOO_MANY_PHOTOS.message,
+                statusCode = HttpStatusCode.BadRequest.value,
+            )
+        }
+
+        val parts = formData {
+            append("dados", ApiClient.json.encodeToString(data))
+            photos.forEachIndexed { index, photo ->
+                append(
+                    "foto$index",
+                    photo.bytes,
+                    Headers.build {
+                        append(HttpHeaders.ContentType, photo.mimeType)
+                        append(HttpHeaders.ContentDisposition, "filename=\"foto$index\"")
+                    },
+                )
+            }
+        }
+        return client.request(fallbackMessage) {
+            post(path) {
+                timeout {
+                    requestTimeoutMillis = UPLOAD_TIMEOUT_MS
+                    // Também limita a espera pela resposta enquanto a rede ainda escoa as fotografias.
+                    socketTimeoutMillis = UPLOAD_TIMEOUT_MS
+                }
+                setBody(MultiPartFormDataContent(parts))
+            }
+        }
+    }
 
     private fun HttpRequestBuilder.applyFilter(filter: IncidentFilter) {
         filter.text?.takeIf { it.isNotBlank() }?.let { parameter("q", it) }
@@ -96,5 +178,10 @@ class IncidentsApi(
     private fun HttpRequestBuilder.applyPagination(page: Int, pageSize: Int) {
         parameter("page", page.coerceAtLeast(1))
         parameter("pageSize", pageSize.coerceIn(1, IncidentFilter.MAX_PAGE_SIZE))
+    }
+
+    private companion object {
+        // Seis fotografias numa ligação móvel lenta não cabem nos 15 s dos outros pedidos.
+        const val UPLOAD_TIMEOUT_MS = 120_000L
     }
 }

@@ -22,84 +22,34 @@ data class Transition(
  * Single source of truth for allowed incident state transitions, expressed as data.
  *
  * Uses the canonical `state.state` and `roles.role` values stored in PostgreSQL
- * ([IncidentStates] and [UserRoles]):
- * - Entity managers can transition an incident from any state to any other state
- *   (selecting a technician whenever moving to `TÉCNICO ATRIBUÍDO`).
- * - Assigned technicians can move between `TÉCNICO ATRIBUÍDO`, `EM ANÁLISE`, and `FECHADA`
- *   (forward to `EM ANÁLISE` / `FECHADA`, and reverse `FECHADA` -> `EM ANÁLISE` and
- *   `EM ANÁLISE` -> `TÉCNICO ATRIBUÍDO`), never to or from `REPORTADA`.
- * - Citizens and platform managers do not perform state transitions.
+ * ([IncidentStates] and [UserRoles]) and mirrors `pr_transition_incident`, which also checks
+ * that the technician is assigned and that the entity is responsible for the incident:
+ * - `REPORTADA` -> `TÉCNICO ATRIBUÍDO`: entity manager, who selects the technician.
+ * - `TÉCNICO ATRIBUÍDO` -> `EM ANÁLISE`: technician.
+ * - `EM ANÁLISE` -> `FECHADA`: entity manager.
+ *
+ * No state can be skipped or undone, and no other role changes states.
  */
 object StateMachine {
     val EDITABLE_STATES: Set<String> = setOf(IncidentStates.REPORTED)
     val CLOSED_STATES: Set<String> = setOf(IncidentStates.CLOSED)
 
     val transitions: List<Transition> = listOf(
-        // Entity manager: can transition to any other state.
         Transition(
-            from = setOf(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.IN_ANALYSIS,
-                IncidentStates.CLOSED,
-            ),
-            to = IncidentStates.REPORTED,
-            role = UserRoles.ENTITY_MANAGER,
-            requirement = TransitionRequirement.NONE,
-        ),
-        Transition(
-            from = setOf(
-                IncidentStates.REPORTED,
-                IncidentStates.IN_ANALYSIS,
-                IncidentStates.CLOSED,
-            ),
+            from = setOf(IncidentStates.REPORTED),
             to = IncidentStates.ASSIGNED_TECHNICIAN,
             role = UserRoles.ENTITY_MANAGER,
             requirement = TransitionRequirement.SELECT_TECHNICIAN,
         ),
         Transition(
-            from = setOf(
-                IncidentStates.REPORTED,
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.CLOSED,
-            ),
+            from = setOf(IncidentStates.ASSIGNED_TECHNICIAN),
             to = IncidentStates.IN_ANALYSIS,
-            role = UserRoles.ENTITY_MANAGER,
-            requirement = TransitionRequirement.NONE,
+            role = UserRoles.TECHNICIAN,
         ),
-        Transition(
-            from = setOf(
-                IncidentStates.REPORTED,
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.IN_ANALYSIS,
-            ),
-            to = IncidentStates.CLOSED,
-            role = UserRoles.ENTITY_MANAGER,
-            requirement = TransitionRequirement.NONE,
-        ),
-        // Technician: operates only among ASSIGNED_TECHNICIAN, IN_ANALYSIS, and CLOSED.
         Transition(
             from = setOf(IncidentStates.IN_ANALYSIS),
-            to = IncidentStates.ASSIGNED_TECHNICIAN,
-            role = UserRoles.TECHNICIAN,
-            requirement = TransitionRequirement.NONE,
-        ),
-        Transition(
-            from = setOf(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.CLOSED,
-            ),
-            to = IncidentStates.IN_ANALYSIS,
-            role = UserRoles.TECHNICIAN,
-            requirement = TransitionRequirement.NONE,
-        ),
-        Transition(
-            from = setOf(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.IN_ANALYSIS,
-            ),
             to = IncidentStates.CLOSED,
-            role = UserRoles.TECHNICIAN,
-            requirement = TransitionRequirement.NONE,
+            role = UserRoles.ENTITY_MANAGER,
         ),
     )
 

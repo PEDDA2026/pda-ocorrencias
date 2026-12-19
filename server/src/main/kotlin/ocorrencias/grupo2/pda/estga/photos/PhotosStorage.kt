@@ -5,6 +5,7 @@ import io.ktor.http.HttpStatusCode
 import ocorrencias.grupo2.pda.estga.comum.Configuracao
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -30,8 +31,13 @@ data class LoadedPhoto(
     }
 }
 
+/**
+ * Stores photographs in [photosDir]. Photographs missing there are also looked up in [legacyDir],
+ * where they were stored before each schema had its own folder; nothing is written or deleted in it.
+ */
 class PhotosStorage(
     val photosDir: Path = Path.of(DEFAULT_PHOTOS_DIR),
+    private val legacyDir: Path? = null,
     private val defaultPhotoResource: String = DEFAULT_PHOTO_RESOURCE,
     private val maxSizeBytes: Int = DEFAULT_MAX_SIZE_BYTES,
 ) {
@@ -107,15 +113,7 @@ class PhotosStorage(
     }
 
     fun load(ref: String): LoadedPhoto? {
-        val candidate = resolveSafePath(ref) ?: return null
-
-        if (!Files.isRegularFile(
-                candidate,
-                java.nio.file.LinkOption.NOFOLLOW_LINKS,
-            )
-        ) {
-            return null
-        }
+        val candidate = findPhoto(ref) ?: return null
 
         val bytes = Files.readAllBytes(candidate)
 
@@ -138,10 +136,7 @@ class PhotosStorage(
             return loadDefault()
         }
 
-        val candidate = resolveSafePath(trimmed) ?: return loadDefault()
-        if (!Files.isRegularFile(candidate)) {
-            return loadDefault()
-        }
+        val candidate = findPhoto(trimmed) ?: return loadDefault()
 
         val bytes = runCatching { Files.readAllBytes(candidate) }.getOrNull()
             ?.takeIf { it.isNotEmpty() }
@@ -174,11 +169,16 @@ class PhotosStorage(
         return Files.deleteIfExists(target)
     }
 
-    private fun resolveSafePath(fileName: String): Path? {
+    private fun findPhoto(ref: String): Path? =
+        listOfNotNull(photosDir, legacyDir)
+            .mapNotNull { resolveSafePath(ref, it) }
+            .firstOrNull { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+
+    private fun resolveSafePath(fileName: String, dir: Path = photosDir): Path? {
         if (!SAFE_FILENAME_REGEX.matches(fileName) || fileName.contains("..")) {
             return null
         }
-        val base = photosDir.toAbsolutePath().normalize()
+        val base = dir.toAbsolutePath().normalize()
         val resolved = base.resolve(fileName).normalize()
         if (resolved.parent != base) {
             return null
@@ -243,9 +243,13 @@ class PhotosStorage(
         private val SAFE_FILENAME_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
         private val CONTENT_TYPE_WEBP = ContentType("image", "webp")
 
+        /** Each database schema has its own folder, so test and demo photographs never mix. */
         fun fromConfig(config: Configuracao): PhotosStorage {
-            val dir = config.fotosDir?.takeIf { it.isNotBlank() } ?: DEFAULT_PHOTOS_DIR
-            return PhotosStorage(photosDir = Path.of(dir)).also { it.ensureDirectory() }
+            val root = Path.of(config.fotosDir?.takeIf { it.isNotBlank() } ?: DEFAULT_PHOTOS_DIR)
+            return PhotosStorage(
+                photosDir = root.resolve(config.bd.schema),
+                legacyDir = root,
+            ).also { it.ensureDirectory() }
         }
     }
 }

@@ -85,7 +85,7 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 | `PDA_TEST_SCHEMA` | Não | `dev` | Schema reposto por `reset` |
 | `PDA_DEMO_SCHEMA` | Não | `pda_demo` | Schema reposto por `reset-demo` |
 | `PDA_PORTA` | Não | `8080` | Porta HTTP do servidor (`server`, `android`, `ip`) |
-| `PDA_FOTOS_DIR` | Não | `./fotos` | Pasta local de fotos |
+| `PDA_FOTOS_DIR` | Não | `server/src/main/resources/photos/users` | Pasta local de fotos, com uma subpasta por schema (ver [Fotografias](#fotografias)) |
 | `PDA_TILES_INTERNO_URL` | Não | — (sem ela `/tiles` dá 503) | Endereço interno do contentor de tiles: `http://127.0.0.1:8081/styles/pda` (ver [Mapa](#mapa-tiles)) |
 | `PDA_FREGUESIAS_FICHEIRO` | Não | — (sem ela `/geo/freguesia` dá 503) | Polígonos das freguesias: `mapa/dados/freguesias.geojsonl` (ver [Freguesia de um ponto](#freguesia-de-um-ponto)) |
 | `PDA_FIREBASE_CHAVE` | Não | — (sem ela não se enviam notificações) | Chave da conta de serviço do Firebase: `secrets/firebase.json`, **nunca no git** (ver [`secrets/README.md`](./secrets/README.md)) |
@@ -101,6 +101,26 @@ Por exemplo, para testar com um servidor da rede local:
 ```
 
 ---
+
+## Fotografias
+
+Cada schema (`PDA_DB_SCHEMA`) guarda as suas fotografias numa subpasta de `PDA_FOTOS_DIR`, para que os dados de teste e de demonstração não se misturem com os outros. Na BD fica só o nome do ficheiro.
+
+```text
+<PDA_FOTOS_DIR>/
+├── dev/          # fotografias do schema dev
+├── pda_demo/     # fotografias do schema pda_demo
+└── *.jpeg, …     # anteriores a esta estrutura: só leitura, o servidor não as altera nem apaga
+```
+
+**Cópia de segurança:** a BD e as fotografias só fazem sentido juntas. Faz primeiro a da BD e logo a seguir a da pasta: assim todas as fotografias referidas na cópia da BD existem na cópia da pasta, salvo as apagadas entre as duas. Para uma cópia exata, para o servidor antes.
+
+```bash
+pg_dump --schema=dev --format=custom --file=pda-dev.dump "<ligação à BD>"
+tar -czf pda-fotos.tar.gz -C "<PDA_FOTOS_DIR>" .
+```
+
+Para repor, usa as duas cópias do mesmo momento e mantém o nome do schema, que é também o da subpasta.
 
 ## Mapa (tiles)
 

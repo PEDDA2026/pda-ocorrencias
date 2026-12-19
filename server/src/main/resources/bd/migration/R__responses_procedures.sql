@@ -17,17 +17,22 @@ AS $$
      LIMIT 1;
 $$;
 
+DROP FUNCTION IF EXISTS pr_create_response(integer, integer, text, text[]);
+
 -- Grava a resposta com as suas fotos, notifica o autor e devolve os dois ids.
+-- Com is_repeated, o envio p_client_id já tinha sido recebido: nada é gravado e ninguém é notificado.
 -- Não altera o estado da ocorrência; a função corre inteira ou nada fica gravado.
 CREATE OR REPLACE FUNCTION pr_create_response(
     p_incident_id integer,
     p_user_id     integer,
     p_description text,
-    p_photos      text[]
+    p_photos      text[],
+    p_client_id   uuid
 )
 RETURNS TABLE (
     response_id integer,
-    author_id   integer
+    author_id   integer,
+    is_repeated boolean
 )
 LANGUAGE plpgsql
 AS $$
@@ -39,6 +44,7 @@ DECLARE
     v_author_id          integer;
     v_responsible_entity integer;
     v_response_id        integer;
+    v_repeated_incident  integer;
 BEGIN
     SELECT r.role, u.entity_id INTO v_role, v_entity_id
       FROM users u
@@ -104,14 +110,32 @@ BEGIN
         END IF;
     END IF;
 
+    INSERT INTO response (incident_id, user_id, description, client_id)
+    VALUES (p_incident_id, p_user_id, v_description, p_client_id)
+    ON CONFLICT (user_id, client_id) DO NOTHING
+    RETURNING response.id INTO v_response_id;
+
+    -- Um envio repetido devolve a resposta que já criou, mesmo que a ocorrência tenha sido fechada entretanto.
+    IF v_response_id IS NULL THEN
+        SELECT r.id, r.incident_id INTO v_response_id, v_repeated_incident
+          FROM response r
+         WHERE r.user_id = p_user_id
+           AND r.client_id = p_client_id;
+
+        IF v_repeated_incident <> p_incident_id THEN
+            RAISE EXCEPTION 'Este envio já foi usado noutra ocorrência.'
+                USING ERRCODE = 'PD409';
+        END IF;
+
+        RETURN QUERY SELECT v_response_id, v_author_id, true;
+        RETURN;
+    END IF;
+
+    -- Só agora, para não recusar um envio repetido; a exceção desfaz a resposta acabada de inserir.
     IF EXISTS (SELECT 1 FROM state s WHERE s.id = v_state_id AND s.state = 'FECHADA') THEN
         RAISE EXCEPTION 'A ocorrência está fechada e não aceita respostas.'
             USING ERRCODE = 'PD409';
     END IF;
-
-    INSERT INTO response (incident_id, user_id, description)
-    VALUES (p_incident_id, p_user_id, v_description)
-    RETURNING response.id INTO v_response_id;
 
     INSERT INTO response_foto (response_id, foto)
     SELECT v_response_id, p.foto
@@ -126,6 +150,6 @@ BEGIN
        AND NOT u.is_deleted
        FOR SHARE;
 
-    RETURN QUERY SELECT v_response_id, v_author_id;
+    RETURN QUERY SELECT v_response_id, v_author_id, false;
 END;
 $$;
