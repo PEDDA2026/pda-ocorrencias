@@ -10,9 +10,17 @@ import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.ResponseDto
 import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
+import ocorrencias.grupo2.pda.estga.api.UpdateIncidentRequest
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import java.sql.ResultSet
+import java.util.UUID
+
+/** A stored incident; [isRepeated] when an earlier request with the same client id had already created it. */
+data class CreatedIncident(
+    val id: Int,
+    val isRepeated: Boolean = false,
+)
 
 private data class IncidentPageRow(
     val id: Int,
@@ -174,8 +182,8 @@ suspend fun SessaoBd.entityIncidentCounts(entityId: Int): List<StateCountDto> =
         )
     }
 
-suspend fun SessaoBd.getIncidentDetail(id: Int): IncidentDetailDto? {
-    val base = chamarFuncao("fn_incident_detail", id) { rs ->
+suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto? {
+    val base = chamarFuncao("fn_incident_detail", id, userId) { rs ->
         IncidentDetailBase(
             id = rs.getInt("id"),
             title = rs.getString("title"),
@@ -278,7 +286,7 @@ suspend fun SessaoBd.createIncident(
     request: CreateIncidentRequest,
     freguesiaId: String?,
     photos: List<String>,
-): Int =
+): CreatedIncident =
     chamarFuncao(
         "pr_create_incident",
         userId,
@@ -289,4 +297,27 @@ suspend fun SessaoBd.createIncident(
         freguesiaId,
         request.categoryIds.toIntArray(),
         photos.toTypedArray(),
-    ) { rs -> rs.getInt(1) }.single()
+        request.clientId?.let(UUID::fromString),
+    ) { rs ->
+        CreatedIncident(
+            id = rs.getInt("incident_id"),
+            isRepeated = rs.getBoolean("is_repeated"),
+        )
+    }.single()
+
+suspend fun SessaoBd.updateIncident(
+    incidentId: Int,
+    userId: Int,
+    request: UpdateIncidentRequest,
+    freguesiaId: String?,
+) = chamarProcedure(
+    "pr_update_incident",
+    incidentId,
+    userId,
+    request.title?.trim(),
+    request.description,
+    request.x,
+    request.y,
+    freguesiaId,
+    request.categoryIds?.toIntArray(),
+)

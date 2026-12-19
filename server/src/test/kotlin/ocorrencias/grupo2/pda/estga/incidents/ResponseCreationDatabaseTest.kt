@@ -1,5 +1,8 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import ocorrencias.grupo2.pda.estga.api.CreateResponseRequest
 import ocorrencias.grupo2.pda.estga.bd.CreatedResponse
 import ocorrencias.grupo2.pda.estga.bd.createResponse
@@ -8,6 +11,7 @@ import ocorrencias.grupo2.pda.estga.bd.photoVisible
 import ocorrencias.grupo2.pda.estga.photos.PhotoOperationRolledBackException
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
 import org.postgresql.util.PSQLException
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -189,6 +193,62 @@ class ResponseCreationDatabaseTest {
         assertEquals(true, fx.bd.photoVisible(photo, fx.authorId))
     }
 
+    @Test
+    fun `repeated response returns the same id and notifies once`() = withFixture { fx ->
+        fx.assign(fx.technicianId)
+        val clientId = UUID.randomUUID().toString()
+        val first = fx.respond(fx.technicianId, photos = listOf(fx.photo(1)), clientId = clientId)
+
+        // Closed in the meantime: the submission had already been accepted.
+        fx.setState("FECHADA")
+        val second = fx.respond(fx.technicianId, photos = listOf(fx.photo(2)), clientId = clientId)
+
+        assertEquals(CreatedResponse(first.id, fx.authorId), first)
+        assertEquals(CreatedResponse(first.id, fx.authorId, isRepeated = true), second)
+        assertEquals(listOf(first.id), fx.responseIds())
+        assertEquals(listOf(fx.photo(1)), fx.storedPhotos())
+        assertEquals(1, fx.authorNotifications().size)
+
+        assertEquals("PD403", assertFailsWith<PSQLException> { fx.respond(fx.colleagueId, clientId = clientId) }.sqlState)
+        assertEquals("PD409", assertFailsWith<PSQLException> { fx.respond(fx.technicianId) }.sqlState)
+    }
+
+    @Test
+    fun `simultaneous responses with the same id create one`() = withFixture { fx ->
+        fx.assign(fx.technicianId)
+        val clientId = UUID.randomUUID().toString()
+
+        val created = coroutineScope {
+            (1..8).map { async { fx.respond(fx.technicianId, photos = listOf(fx.photo(it)), clientId = clientId) } }
+                .awaitAll()
+        }
+
+        assertEquals(1, created.count { !it.isRepeated })
+        assertEquals(created.map { it.id }.distinct(), fx.responseIds())
+        assertEquals(1, fx.storedPhotos().size)
+        assertEquals(1, fx.authorNotifications().size)
+    }
+
+    @Test
+    fun `response id used on another incident is a conflict`() = withFixture { fx ->
+        fx.assign(fx.technicianId)
+        val clientId = UUID.randomUUID().toString()
+        val first = fx.respond(fx.technicianId, clientId = clientId)
+        val otherIncidentId = fx.newIncident()
+        fx.update(
+            "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
+            otherIncidentId,
+            fx.technicianId,
+        )
+
+        val error = assertFailsWith<PSQLException> {
+            fx.respond(fx.technicianId, incidentId = otherIncidentId, clientId = clientId)
+        }
+
+        assertEquals("PD409", error.sqlState)
+        assertEquals(listOf(first.id), fx.responseIds())
+    }
+
     private fun withFixture(block: suspend (IncidentFixture) -> Unit) = withIncidentFixture(block)
 
     private suspend fun IncidentFixture.respond(
@@ -196,7 +256,8 @@ class ResponseCreationDatabaseTest {
         description: String = "Resposta",
         photos: List<String> = emptyList(),
         incidentId: Int = this.incidentId,
-    ): CreatedResponse = bd.createResponse(incidentId, userId, CreateResponseRequest(description), photos)
+        clientId: String? = null,
+    ): CreatedResponse = bd.createResponse(incidentId, userId, CreateResponseRequest(description, clientId), photos)
 
     private suspend fun IncidentFixture.responseIds(): List<Int> =
         bd.executarSelect("SELECT id FROM response WHERE incident_id = ? ORDER BY id", incidentId) { it.getInt("id") }

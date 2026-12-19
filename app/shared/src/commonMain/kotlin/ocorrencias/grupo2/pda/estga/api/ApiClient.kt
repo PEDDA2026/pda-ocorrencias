@@ -6,6 +6,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
@@ -17,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.defaultServerBaseUrl
+import ocorrencias.grupo2.pda.estga.getPlatform
 
 /**
  * Cliente HTTP partilhado por todas as classes `*Api`.
@@ -33,6 +35,7 @@ class ApiClient(
     val sessionStore: SessionStore = InMemorySessionStore(),
 ) {
     private val serverUrl = Url(baseUrl.trimEnd('/') + "/")
+    private val platformId = getPlatform().apiId
 
     @PublishedApi
     internal val httpClient: HttpClient = HttpClient {
@@ -49,7 +52,10 @@ class ApiClient(
             val sameServer = url.host.isEmpty() ||
                 (url.host == serverUrl.host && url.protocol == serverUrl.protocol && url.port == serverUrl.port)
             url(baseUrl.trimEnd('/') + "/")
-            if (sameServer) sessionStore.read()?.let { bearerAuth(it.token) }
+            if (sameServer) {
+                header(PLATFORM_HEADER, platformId)
+                sessionStore.read()?.let { bearerAuth(it.token) }
+            }
         }
     }
 
@@ -107,7 +113,7 @@ class ApiClient(
                 }
             }
         }
-        return errorFromStatus(status, error?.mensagem, fallbackMessage)
+        return errorFromStatus(status, error?.mensagem, fallbackMessage, error?.codigoErro)
     }
 
     /** Fecha o motor HTTP quando o proprietário das APIs termina. */
@@ -116,6 +122,9 @@ class ApiClient(
     }
 
     companion object {
+        /** Plataforma que faz o pedido: `android` ou `desktop`. */
+        const val PLATFORM_HEADER = "X-PDA-Plataforma"
+
         val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
@@ -131,10 +140,12 @@ internal fun errorFromStatus(
     status: Int,
     serverMessage: String?,
     fallbackMessage: String,
+    errorCode: String? = null,
 ): AppResult.Error = when (status) {
     in 400..499 -> AppResult.Rejected(
         message = serverMessage?.takeIf { it.isNotBlank() } ?: "$fallbackMessage (HTTP $status)",
         statusCode = status,
+        errorCode = errorCode,
     )
     else -> AppResult.ServerFailure(statusCode = status)
 }

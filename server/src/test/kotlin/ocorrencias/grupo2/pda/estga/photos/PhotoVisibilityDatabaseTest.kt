@@ -150,7 +150,7 @@ class PhotoVisibilityDatabaseTest {
                         ),
                         freguesiaId = null,
                         photos = photos,
-                    )
+                    ).id
 
                     // This and the second response photo misalign ids across tables, so a wrong join fails.
                     createIncident(otherCitizenId, photos = emptyList())

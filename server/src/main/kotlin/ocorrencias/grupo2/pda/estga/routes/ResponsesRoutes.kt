@@ -12,6 +12,7 @@ import ocorrencias.grupo2.pda.estga.auth.requireRole
 import ocorrencias.grupo2.pda.estga.auth.user
 import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.comum.receiveMultipartRequest
+import ocorrencias.grupo2.pda.estga.comum.requireValidClientId
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.photos.withSavedPhotos
 import ocorrencias.grupo2.pda.estga.push.PushEvent
@@ -40,20 +41,24 @@ fun Route.responsesRoutes(
                 throw ErroNegocio(HttpStatusCode.BadRequest, "O texto da resposta é obrigatório.")
             }
 
-            val created = photosStorage.withSavedPhotos(photos) { refs ->
+            requireValidClientId(data.clientId)
+
+            val created = photosStorage.withSavedPhotos(photos, usesPhotos = { !it.isRepeated }) { refs ->
                 creator.create(incidentId, call.user().userId, data, refs)
             }
 
-            try {
-                publishPush(
-                    PushEvent(
-                        userIds = listOf(created.incidentAuthorId),
-                        incidentId = incidentId,
-                        text = "A sua ocorrência recebeu uma resposta.",
-                    ),
-                )
-            } catch (erro: Exception) {
-                call.application.log.error("Push da resposta ${created.id} não publicado", erro)
+            if (!created.isRepeated) {
+                try {
+                    publishPush(
+                        PushEvent(
+                            userIds = listOf(created.incidentAuthorId),
+                            incidentId = incidentId,
+                            text = "A sua ocorrência recebeu uma resposta.",
+                        ),
+                    )
+                } catch (erro: Exception) {
+                    call.application.log.error("Push da resposta ${created.id} não publicado", erro)
+                }
             }
 
             call.respond(HttpStatusCode.Created, CreateResponseResponse(created.id))

@@ -5,9 +5,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
-import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
-import ocorrencias.grupo2.pda.estga.incidents.StateRepository
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import kotlin.test.AfterTest
@@ -17,10 +16,6 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotoSelectionViewModelTest {
-
-    private val fakeStateRepository = object : StateRepository {
-        override suspend fun getStates(): List<IncidentStateUi> = emptyList()
-    }
 
     @BeforeTest
     fun setUp() {
@@ -40,7 +35,12 @@ class PhotoSelectionViewModelTest {
 
     @Test
     fun reportIncidentViewModelAllowsFivePlusOneAndBlocksSeventh() {
-        val viewModel = ReportIncidentViewModel(stateRepository = fakeStateRepository)
+        val viewModel = ReportIncidentViewModel(
+            listCategories = { AppResult.Success(emptyList()) },
+            currentLocation = { null },
+            createIncident = { _, _ -> AppResult.NoConnection() },
+            saveForLater = { _, _ -> false },
+        )
         try {
             viewModel.addPhotos((1..5).map(::fakePhoto))
             assertEquals(5, viewModel.uiState.value.photos.size)

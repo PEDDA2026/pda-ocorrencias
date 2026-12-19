@@ -6,12 +6,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
+import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
-import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.Category
-import ocorrencias.grupo2.pda.estga.incidents.StateRepository
+import ocorrencias.grupo2.pda.estga.incidents.UserLocation
 import ocorrencias.grupo2.pda.estga.photos.MAX_PHOTOS
 import ocorrencias.grupo2.pda.estga.photos.remainingPhotoSlots
+import ocorrencias.grupo2.pda.estga.rules.IncidentValidation
+import java.util.UUID
 
 data class ReportIncidentState(
     val title: String = "",
@@ -22,12 +27,23 @@ data class ReportIncidentState(
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val submitted: Boolean = false,
+    val savedForLater: Boolean = false,
     val errorMessage: String? = null,
 )
 
+/**
+ * Formulário de reportar. [saveForLater] guarda o pedido para envio posterior e devolve `false`
+ * se não o conseguir guardar.
+ */
 class ReportIncidentViewModel(
-    private val stateRepository: StateRepository = ApiStateRepository(),
+    private val listCategories: suspend () -> AppResult<List<CategoryDto>>,
+    private val currentLocation: suspend () -> UserLocation?,
+    private val createIncident: suspend (CreateIncidentRequest, List<LocalPhoto>) -> AppResult<CreateIncidentResponse>,
+    private val saveForLater: suspend (CreateIncidentRequest, List<LocalPhoto>) -> Boolean,
 ) : ViewModelBase() {
+
+    // O mesmo em todas as tentativas deste formulário e na fila, para o servidor não criar duplicados.
+    private val clientId = UUID.randomUUID().toString()
 
     private val _uiState = MutableStateFlow(ReportIncidentState())
     val uiState: StateFlow<ReportIncidentState> = _uiState.asStateFlow()
@@ -39,12 +55,14 @@ class ReportIncidentViewModel(
     fun loadCategories() {
         scope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val states = stateRepository.getStates()
-            // Carregar categorias simuladas ou da BD conforme disponivel
-            val categories = listOf(
-                Category(id = 1, category = "🔥 Nome da categoria", validationRadius = 1000.0),
-            )
-            _uiState.update { it.copy(categories = categories, isLoading = false) }
+            when (val result = listCategories()) {
+                is AppResult.Success -> {
+                    val categories = result.data.map { Category(it.id, it.category, it.validationRadius) }
+                    _uiState.update { it.copy(categories = categories, isLoading = false) }
+                }
+                is AppResult.Error ->
+                    _uiState.update { it.copy(errorMessage = result.message, isLoading = false) }
+            }
         }
     }
 
@@ -92,10 +110,48 @@ class ReportIncidentViewModel(
     fun reportIncident() {
         if (_uiState.value.isSubmitting || _uiState.value.submitted) return
         scope.launch {
-            _uiState.update { it.copy(isSubmitting = true) }
-            // Simular submissão
-            kotlinx.coroutines.delay(1000)
-            _uiState.update { it.copy(isSubmitting = false, submitted = true) }
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+            val outcome = submit()
+            _uiState.update {
+                it.copy(
+                    isSubmitting = false,
+                    submitted = outcome !is Outcome.Failed,
+                    savedForLater = outcome is Outcome.SavedForLater,
+                    errorMessage = (outcome as? Outcome.Failed)?.message,
+                )
+            }
         }
+    }
+
+    private suspend fun submit(): Outcome {
+        val state = _uiState.value
+        val draft = CreateIncidentRequest(
+            title = state.title.trim(),
+            description = state.description.trim(),
+            x = 0.0,
+            y = 0.0,
+            categoryIds = state.selectedCategoryIds.toList(),
+            clientId = clientId,
+        )
+        // Antes da localização, que pode demorar: 0,0 é uma posição válida e só aqui é usada.
+        val errors = IncidentValidation.validate(draft, state.photos.size)
+        if (errors.isNotEmpty()) return Outcome.Failed(errors.joinToString(" ") { it.message })
+
+        val location = currentLocation()
+            ?: return Outcome.Failed("Localização indisponível. Confirma se está ativa e autorizada e tenta novamente.")
+        val request = draft.copy(x = location.longitude, y = location.latitude)
+
+        return when (val result = createIncident(request, state.photos)) {
+            is AppResult.Success -> Outcome.Sent
+            is AppResult.NoConnection ->
+                if (saveForLater(request, state.photos)) Outcome.SavedForLater else Outcome.Failed(result.message)
+            is AppResult.Error -> Outcome.Failed(result.message)
+        }
+    }
+
+    private sealed interface Outcome {
+        data object Sent : Outcome
+        data object SavedForLater : Outcome
+        data class Failed(val message: String) : Outcome
     }
 }

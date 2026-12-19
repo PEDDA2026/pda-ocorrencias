@@ -27,6 +27,7 @@ internal class IncidentFixture(
     val entityId: Int,
     val otherEntityId: Int,
     private val insertUser: suspend (String, Int?) -> Int,
+    private val insertIncident: suspend () -> Int,
 ) {
     data class Notification(
         val type: String,
@@ -36,6 +37,8 @@ internal class IncidentFixture(
     )
 
     suspend fun newUser(role: String, entityId: Int? = null): Int = insertUser(role, entityId)
+
+    suspend fun newIncident(): Int = insertIncident()
 
     fun update(sql: String, vararg params: Any?) = execUpdate(bd, sql, *params)
 
@@ -52,7 +55,7 @@ internal class IncidentFixture(
 
     fun hideIncident() = execUpdate(bd, "UPDATE incident SET is_hidden = true WHERE id = ?", incidentId)
 
-    suspend fun detail() = assertNotNull(bd.getIncidentDetail(incidentId))
+    suspend fun detail() = assertNotNull(bd.getIncidentDetail(incidentId, authorId))
 
     suspend fun authorNotifications(): List<Notification> = bd.executarSelect(
         "SELECT type, message, incident_id, is_read FROM notification WHERE user_id = ? ORDER BY id",
@@ -121,7 +124,7 @@ internal fun withIncidentFixture(block: suspend (IncidentFixture) -> Unit) {
                     ),
                     freguesiaId = null,
                     photos = emptyList(),
-                )
+                ).id
 
                 // Assigned first, so a rule that ignores the incident picks the wrong entity.
                 assignTechnician(bd, createIncident(), otherTechnicianId)
@@ -141,6 +144,7 @@ internal fun withIncidentFixture(block: suspend (IncidentFixture) -> Unit) {
                         entityId = entityId,
                         otherEntityId = otherEntityId,
                         insertUser = ::insertUser,
+                        insertIncident = ::createIncident,
                     ),
                 )
             } finally {

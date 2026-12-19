@@ -9,6 +9,7 @@ data class CreateIncidentRequest(
     val x: Double, // Longitude, as in IncidentSummaryDto and the incident table
     val y: Double, // Latitude
     val categoryIds: List<Int>,
+    val clientId: String? = null, // UUID chosen by the client: sending it again returns the same incident
 )
 
 @Serializable
