@@ -21,6 +21,8 @@ import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
+import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.repositories.ResponseCreator
@@ -45,6 +47,8 @@ fun Application.configureRoutes(
     incidentListings: IncidentListings? = null,
     incidentCreator: IncidentCreator? = null,
     responseCreator: ResponseCreator? = null,
+    incidentVotes: IncidentVotes? = null,
+    incidentTransitions: IncidentTransitions? = null,
     publishPush: (PushEvent) -> Unit = {},
     entityTechniciansService: EntityTechniciansService? = null,
 ) {
@@ -119,6 +123,16 @@ fun Application.configureRoutes(
         // Incident responses (authenticated)
         if (responseCreator != null) {
             responsesRoutes(responseCreator, photosStorage, publishPush)
+        }
+
+        // Incident confirmations and relevance (authenticated)
+        if (incidentVotes != null) {
+            votesRoutes(incidentVotes)
+        }
+
+        // Incident state changes (authenticated)
+        if (incidentTransitions != null) {
+            transitionsRoutes(incidentTransitions, publishPush)
         }
 
         // Public catalog (categories and geo cascade lists)

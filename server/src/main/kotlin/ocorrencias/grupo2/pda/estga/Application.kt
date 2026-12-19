@@ -44,6 +44,8 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseDeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseEntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentTransitions
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
@@ -52,6 +54,8 @@ import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
+import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
@@ -191,7 +195,7 @@ private fun iniciarServidor() {
     val freguesias = carregarFreguesias(config)
 
     // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
-    // As rotas recebem-na por publishPush; por agora só a das respostas (PEDDA-88) publica avisos.
+    // As rotas recebem-na por publishPush; publicam avisos as respostas (PEDDA-88) e as mudanças de estado (PEDDA-86).
     val pushQueue = PushQueue(
         PushSender(
             devices = DatabaseDeviceRepository(bd),
@@ -285,6 +289,8 @@ fun Application.module(
     incidentListings: IncidentListings? = bd?.let(::DatabaseIncidentListings),
     incidentCreator: IncidentCreator? = bd?.let(::DatabaseIncidentCreator),
     responseCreator: ResponseCreator? = bd?.let(::DatabaseResponseCreator),
+    incidentVotes: IncidentVotes? = bd?.let(::DatabaseIncidentVotes),
+    incidentTransitions: IncidentTransitions? = bd?.let(::DatabaseIncidentTransitions),
     publishPush: (PushEvent) -> Unit = {},
     entityTechnicians: EntityTechniciansRepository? = bd?.let(::DatabaseEntityTechniciansRepository),
 ) {
@@ -386,6 +392,8 @@ fun Application.module(
         incidentListings = if (jwtService != null) incidentListings else null,
         incidentCreator = if (jwtService != null) incidentCreator else null,
         responseCreator = if (jwtService != null) responseCreator else null,
+        incidentVotes = if (jwtService != null) incidentVotes else null,
+        incidentTransitions = if (jwtService != null) incidentTransitions else null,
         publishPush = publishPush,
         entityTechniciansService = entityTechniciansService,
     )
