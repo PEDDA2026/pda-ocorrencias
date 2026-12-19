@@ -11,6 +11,7 @@ import ocorrencias.grupo2.pda.estga.bd.photoVisible
 import ocorrencias.grupo2.pda.estga.photos.PhotoOperationRolledBackException
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
 import org.postgresql.util.PSQLException
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
