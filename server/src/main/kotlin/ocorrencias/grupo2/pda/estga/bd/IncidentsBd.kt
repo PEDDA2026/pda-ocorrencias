@@ -151,7 +151,25 @@ suspend fun SessaoBd.incidentPage(
     }
 
     val total = idRows.first().total
-    val ids = IntArray(idRows.size) { index -> idRows[index].id }
+    val items = incidentSummaries(idRows.map { it.id }, filter.lat, filter.lon)
+
+    return Page(
+        items = items,
+        total = total,
+        page = safePage,
+        pageSize = safePageSize,
+        hasMore = offset.toLong() + items.size < total,
+    )
+}
+
+/** Summaries of the given incidents, in the same order. Does not filter: hidden incidents are returned too. */
+internal suspend fun SessaoBd.incidentSummaries(
+    incidentIds: List<Int>,
+    lat: Double? = null,
+    lon: Double? = null,
+): List<IncidentSummaryDto> {
+    if (incidentIds.isEmpty()) return emptyList()
+    val ids = incidentIds.toIntArray()
 
     val categoriesByIncident = chamarFuncao("fn_incidents_categories", ids) { rs ->
         rs.getInt("incident_id") to rs.getString("category")
@@ -161,17 +179,9 @@ suspend fun SessaoBd.incidentPage(
         rs.getInt("incident_id") to rs.getString("foto")
     }.groupBy({ it.first }, { it.second })
 
-    val items = chamarFuncao("fn_incidents_details", ids, filter.lat, filter.lon) { rs ->
+    return chamarFuncao("fn_incidents_details", ids, lat, lon) { rs ->
         rs.toIncidentSummary(categoriesByIncident, photosByIncident)
     }
-
-    return Page(
-        items = items,
-        total = total,
-        page = safePage,
-        pageSize = safePageSize,
-        hasMore = offset.toLong() + items.size < total,
-    )
 }
 
 suspend fun SessaoBd.entityIncidentCounts(entityId: Int): List<StateCountDto> =
