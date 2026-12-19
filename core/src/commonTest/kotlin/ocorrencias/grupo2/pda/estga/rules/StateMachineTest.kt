@@ -8,154 +8,38 @@ import ocorrencias.grupo2.pda.estga.users.UserRoles
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StateMachineTest {
 
     @Test
-    fun `entity manager can transition from any state to any other state`() {
-        IncidentStates.ALL.forEach { from ->
-            val expectedTargets = IncidentStates.ALL - from
-            val allowed = StateMachine.allowedTransitions(from, UserRoles.ENTITY_MANAGER)
-
-            assertEquals(expectedTargets, allowed.map { it.to }.toSet())
-            expectedTargets.forEach { to ->
-                val transition = StateMachine.findTransition(from, to, UserRoles.ENTITY_MANAGER)
-                assertNotNull(transition, "Expected entity manager transition $from -> $to")
-                val expectedRequirement = if (to == IncidentStates.ASSIGNED_TECHNICIAN) {
-                    TransitionRequirement.SELECT_TECHNICIAN
-                } else {
-                    TransitionRequirement.NONE
-                }
-                assertEquals(expectedRequirement, transition.requirement)
-                assertTrue(StateMachine.isValid(from, to, UserRoles.ENTITY_MANAGER))
-            }
-        }
-    }
-
-    @Test
-    fun `technician can move forward from assigned technician to in analysis or closed`() {
-        val allowed = StateMachine.allowedTransitions(
-            state = IncidentStates.ASSIGNED_TECHNICIAN,
-            role = UserRoles.TECHNICIAN,
+    fun `only the three forward transitions are allowed and each belongs to one role`() {
+        val expected = mapOf(
+            Triple(IncidentStates.REPORTED, IncidentStates.ASSIGNED_TECHNICIAN, UserRoles.ENTITY_MANAGER) to
+                TransitionRequirement.SELECT_TECHNICIAN,
+            Triple(IncidentStates.ASSIGNED_TECHNICIAN, IncidentStates.IN_ANALYSIS, UserRoles.TECHNICIAN) to
+                TransitionRequirement.NONE,
+            Triple(IncidentStates.IN_ANALYSIS, IncidentStates.CLOSED, UserRoles.ENTITY_MANAGER) to
+                TransitionRequirement.NONE,
         )
 
-        assertEquals(
-            listOf(IncidentStates.IN_ANALYSIS, IncidentStates.CLOSED),
-            allowed.map { it.to },
-        )
-        assertTrue(allowed.all { it.requirement == TransitionRequirement.NONE })
-        assertTrue(
-            StateMachine.isValid(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.IN_ANALYSIS,
-                UserRoles.TECHNICIAN,
-            )
-        )
-        assertTrue(
-            StateMachine.isValid(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.CLOSED,
-                UserRoles.TECHNICIAN,
-            )
-        )
-    }
+        for (role in UserRoles.ALL) {
+            for (from in IncidentStates.ALL) {
+                val targets = expected.keys.filter { it.first == from && it.third == role }.map { it.second }
+                assertEquals(targets, StateMachine.allowedTransitions(from, role).map { it.to }, "$from as $role")
 
-    @Test
-    fun `technician can move from in analysis to assigned technician or closed`() {
-        val allowed = StateMachine.allowedTransitions(
-            state = IncidentStates.IN_ANALYSIS,
-            role = UserRoles.TECHNICIAN,
-        )
-
-        assertEquals(
-            listOf(IncidentStates.ASSIGNED_TECHNICIAN, IncidentStates.CLOSED),
-            allowed.map { it.to },
-        )
-        assertTrue(allowed.all { it.requirement == TransitionRequirement.NONE })
-        assertTrue(
-            StateMachine.isValid(
-                IncidentStates.IN_ANALYSIS,
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                UserRoles.TECHNICIAN,
-            )
-        )
-        assertTrue(
-            StateMachine.isValid(
-                IncidentStates.IN_ANALYSIS,
-                IncidentStates.CLOSED,
-                UserRoles.TECHNICIAN,
-            )
-        )
-    }
-
-    @Test
-    fun `technician can reopen closed incident back to in analysis only`() {
-        val allowed = StateMachine.allowedTransitions(
-            state = IncidentStates.CLOSED,
-            role = UserRoles.TECHNICIAN,
-        )
-
-        assertEquals(listOf(IncidentStates.IN_ANALYSIS), allowed.map { it.to })
-        assertEquals(TransitionRequirement.NONE, allowed.single().requirement)
-        assertTrue(
-            StateMachine.isValid(
-                IncidentStates.CLOSED,
-                IncidentStates.IN_ANALYSIS,
-                UserRoles.TECHNICIAN,
-            )
-        )
-    }
-
-    @Test
-    fun `technician cannot transition from or to reported or skip closed to assigned technician`() {
-        // Technician cannot act on unassigned reported incidents.
-        assertTrue(
-            StateMachine.allowedTransitions(IncidentStates.REPORTED, UserRoles.TECHNICIAN).isEmpty()
-        )
-        IncidentStates.ALL.forEach { target ->
-            assertFalse(StateMachine.isValid(IncidentStates.REPORTED, target, UserRoles.TECHNICIAN))
-        }
-
-        // Technician cannot undo assignment back to REPORTED from any state.
-        IncidentStates.ALL.forEach { source ->
-            assertFalse(StateMachine.isValid(source, IncidentStates.REPORTED, UserRoles.TECHNICIAN))
-        }
-
-        // From CLOSED, technician only goes back to IN_ANALYSIS, not directly to ASSIGNED_TECHNICIAN.
-        assertFalse(
-            StateMachine.isValid(
-                IncidentStates.CLOSED,
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                UserRoles.TECHNICIAN,
-            )
-        )
-    }
-
-    @Test
-    fun `citizen and platform manager cannot perform any state transition`() {
-        val restrictedRoles = listOf(UserRoles.CITIZEN, UserRoles.PLATFORM_MANAGER)
-
-        restrictedRoles.forEach { role ->
-            IncidentStates.ALL.forEach { from ->
-                assertTrue(StateMachine.allowedTransitions(from, role).isEmpty())
-                IncidentStates.ALL.forEach { to ->
-                    assertFalse(StateMachine.isValid(from, to, role))
+                for (to in IncidentStates.ALL) {
+                    val requirement = expected[Triple(from, to, role)]
+                    assertEquals(requirement, StateMachine.findTransition(from, to, role)?.requirement, "$from -> $to as $role")
+                    assertEquals(requirement != null, StateMachine.isValid(from, to, role), "$from -> $to as $role")
                 }
             }
         }
     }
 
     @Test
-    fun `self transitions and unknown states or roles are rejected`() {
-        UserRoles.ALL.forEach { role ->
-            IncidentStates.ALL.forEach { state ->
-                assertFalse(StateMachine.isValid(state, state, role))
-            }
-        }
-
+    fun `unknown states or roles are rejected`() {
         assertTrue(StateMachine.allowedTransitions("DESCONHECIDO", UserRoles.ENTITY_MANAGER).isEmpty())
         assertTrue(StateMachine.allowedTransitions(IncidentStates.REPORTED, "DESCONHECIDO").isEmpty())
         assertNull(StateMachine.findTransition("", IncidentStates.CLOSED, UserRoles.ENTITY_MANAGER))
@@ -173,7 +57,7 @@ class StateMachineTest {
         )
         assertEquals(
             listOf(IncidentStates.IN_ANALYSIS),
-            StateMachine.allowedTransitions(" fechada ", "tecnico").map { it.to },
+            StateMachine.allowedTransitions(" técnico atribuído ", "tecnico").map { it.to },
         )
     }
 
@@ -187,19 +71,15 @@ class StateMachineTest {
         val technician = Role(3, UserRoles.TECHNICIAN)
 
         assertTrue(StateMachine.isValid(reported, assigned, entityManager))
+        assertTrue(StateMachine.isValid(inAnalysisDto, closedDto, entityManager))
+        assertFalse(StateMachine.isValid(inAnalysisDto, closedDto, technician))
         assertEquals(
-            setOf(
-                IncidentStates.ASSIGNED_TECHNICIAN,
-                IncidentStates.IN_ANALYSIS,
-                IncidentStates.CLOSED,
-            ),
-            StateMachine.allowedTransitions(reported, entityManager).map { it.to }.toSet(),
+            listOf(IncidentStates.ASSIGNED_TECHNICIAN),
+            StateMachine.allowedTransitions(reported, entityManager).map { it.to },
         )
-        assertTrue(StateMachine.isValid(inAnalysisDto, closedDto, technician))
-        assertTrue(StateMachine.isValid(closedDto, inAnalysisDto, technician))
         assertEquals(
-            listOf(IncidentStates.IN_ANALYSIS),
-            StateMachine.allowedTransitions(closedDto, technician).map { it.to },
+            listOf(IncidentStates.CLOSED),
+            StateMachine.allowedTransitions(inAnalysisDto, entityManager).map { it.to },
         )
     }
 
