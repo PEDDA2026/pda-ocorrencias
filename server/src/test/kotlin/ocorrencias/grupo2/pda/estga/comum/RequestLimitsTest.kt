@@ -53,6 +53,7 @@ class RequestLimitsTest {
                         totalBytes += bytesRead
                     }
 
+                    channel.closedCause?.let { throw it }
                     call.respondText(totalBytes.toString())
                 }
             }

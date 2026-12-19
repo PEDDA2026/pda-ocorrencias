@@ -7,19 +7,30 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.PartData
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
 import io.ktor.server.response.respond
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import ocorrencias.grupo2.pda.estga.module
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.photos.withSavedPhotos
+import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 
 class MultipartRequestTest {
 
@@ -62,6 +73,33 @@ class MultipartRequestTest {
                 "description": "Test description"
             }
         """.trimIndent()
+
+        const val BOUNDARY = "test-boundary"
+        const val MULTIPART_CONTENT_TYPE = "multipart/form-data; boundary=$BOUNDARY"
+        const val RAW_PHOTO_BYTES = 20_000
+
+        val bodyUntilPhoto = (
+            "--$BOUNDARY\r\n" +
+                "Content-Disposition: form-data; name=\"dados\"\r\n\r\n" +
+                "$validJson\r\n" +
+                "--$BOUNDARY\r\n" +
+                "Content-Disposition: form-data; name=\"foto0\"; filename=\"a.jpeg\"\r\n" +
+                "Content-Type: image/jpeg\r\n\r\n"
+        ).encodeToByteArray()
+
+        val completeBody = bodyUntilPhoto +
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) +
+            ByteArray(RAW_PHOTO_BYTES - 3) +
+            "\r\n--$BOUNDARY--".encodeToByteArray()
+
+        /** Where each upload is cut, with the number of bytes that still get through. */
+        val cutPoints = mapOf(
+            "inside the photo" to bodyUntilPhoto.size + 10_000,
+            "inside dados" to 100,
+            "inside the photo headers" to bodyUntilPhoto.size - 20,
+            "after the photo" to bodyUntilPhoto.size + RAW_PHOTO_BYTES,
+            "inside the final boundary" to completeBody.size - 2,
+        )
     }
 
     private fun jpegBytes(size: Int = 16): ByteArray =
@@ -461,5 +499,182 @@ class MultipartRequestTest {
         Files.list(tempDir).use { files ->
             assertEquals(0L, files.count())
         }
+    }
+
+    // --------------------------------------------------
+    // Incomplete requests
+    // --------------------------------------------------
+
+    private class RawBody(
+        private val bytes: ByteArray,
+        override val contentLength: Long?,
+    ) : OutgoingContent.WriteChannelContent() {
+        override val contentType = ContentType.parse(MULTIPART_CONTENT_TYPE)
+
+        override suspend fun writeTo(channel: ByteWriteChannel) {
+            channel.writeFully(bytes)
+        }
+    }
+
+    private suspend fun ApplicationTestBuilder.sendRaw(
+        bytes: ByteArray,
+        withContentLength: Boolean,
+    ): HttpResponse =
+        client.post(ENDPOINT) {
+            setBody(RawBody(bytes, bytes.size.toLong().takeIf { withContentLength }))
+        }
+
+    @Test
+    fun completeRequestIsAcceptedWithAndWithoutContentLength() = multipartTest {
+        for (withContentLength in listOf(true, false)) {
+            for (ending in listOf("", "\r\n", "\r\nepilogue")) {
+                val result = decodeResponse(
+                    sendRaw(completeBody + ending.encodeToByteArray(), withContentLength),
+                )
+
+                assertEquals(listOf(RAW_PHOTO_BYTES), result.photoSizes)
+            }
+        }
+    }
+
+    @Test
+    fun bodyWithoutFinalBoundaryIsRejected() = multipartTest {
+        for (withContentLength in listOf(true, false)) {
+            for ((cut, size) in cutPoints) {
+                val response = sendRaw(completeBody.copyOf(size), withContentLength)
+                val case = "$cut, Content-Length: $withContentLength"
+
+                assertEquals(HttpStatusCode.BadRequest, response.status, case)
+                assertContains(response.bodyAsText(), "O pedido chegou incompleto", message = case)
+            }
+        }
+    }
+
+    @Test
+    fun oversizedBodyWithoutContentLengthIsStillTooLarge() = multipartTest {
+        val padding = ByteArray(MAX_MULTIPART_REQUEST_BYTES.toInt())
+        val oversizedDados = bodyUntilPhoto.copyOf(100) + padding
+
+        for (body in listOf(oversizedDados, completeBody + padding)) {
+            assertEquals(
+                HttpStatusCode.PayloadTooLarge,
+                sendRaw(body, withContentLength = false).status,
+            )
+        }
+    }
+
+    // The test engine never drops a connection, so these go through Netty and a raw socket.
+    @Test
+    fun droppedChunkedUploadIsRejectedAndSavesNothing() = nettyTest { port, outcomes ->
+        for ((cut, size) in cutPoints) {
+            for (insideChunk in listOf(true, false)) {
+                val case = "$cut, inside a chunk: $insideChunk"
+                val sent = completeBody.copyOf(size)
+
+                Socket("127.0.0.1", port).use { socket ->
+                    val declaredSize = if (insideChunk) completeBody.size else sent.size
+                    socket.getOutputStream().write(
+                        chunkedHead(declaredSize) + sent + (if (insideChunk) "" else "\r\n").encodeToByteArray(),
+                    )
+                }
+
+                val error = withTimeout(10.seconds) { outcomes.receive() }.exceptionOrNull()
+
+                assertEquals(
+                    HttpStatusCode.BadRequest,
+                    assertIs<ErroNegocio>(error, case).codigoHttp,
+                    case,
+                )
+                assertEquals(0, savedFiles(), case)
+            }
+        }
+    }
+
+    @Test
+    fun completeChunkedUploadIsAccepted() = nettyTest { port, outcomes ->
+        Socket("127.0.0.1", port).use { socket ->
+            socket.getOutputStream().write(
+                chunkedHead(completeBody.size) + completeBody + "\r\n0\r\n\r\n".encodeToByteArray(),
+            )
+
+            val request = withTimeout(10.seconds) { outcomes.receive() }.getOrThrow()
+
+            assertEquals(listOf(RAW_PHOTO_BYTES), request.photos.map { it.size })
+            assertEquals(1, savedFiles())
+        }
+    }
+
+    private fun savedFiles(): Int = tempDir.toFile().list().orEmpty().size
+
+    private fun chunkedHead(chunkSize: Int): ByteArray =
+        (
+            "POST $ENDPOINT HTTP/1.1\r\n" +
+                "Host: 127.0.0.1\r\n" +
+                "Content-Type: $MULTIPART_CONTENT_TYPE\r\n" +
+                "Transfer-Encoding: chunked\r\n\r\n" +
+                "${chunkSize.toString(16)}\r\n"
+        ).encodeToByteArray()
+
+    /** Saves the photos like the real routes do, and reports how each request ended. */
+    private fun nettyTest(
+        block: suspend (port: Int, outcomes: Channel<Result<MultipartRequest<TestRequest>>>) -> Unit,
+    ) = runBlocking {
+        val outcomes = Channel<Result<MultipartRequest<TestRequest>>>(Channel.UNLIMITED)
+
+        val server = embeddedServer(Netty, port = 0, host = "127.0.0.1") {
+            module(photosStorage = storage)
+
+            routing {
+                post(ENDPOINT) {
+                    val outcome = runCatching {
+                        call.receiveMultipartRequest<TestRequest>(photosStorage = storage)
+                            .also { storage.withSavedPhotos(it.photos) {} }
+                    }
+                    outcomes.send(outcome)
+                    outcome.getOrThrow()
+                    call.respond(HttpStatusCode.OK)
+                }
+            }
+        }.start()
+
+        try {
+            block(server.engine.resolvedConnectors().first().port, outcomes)
+        } finally {
+            server.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+        }
+    }
+
+    // --------------------------------------------------
+    // Null characters (PostgreSQL text cannot store them)
+    // --------------------------------------------------
+
+    @Test
+    fun nullCharacterInAnyTextFieldIsRejected() = multipartTest {
+        val nullCharacters = listOf("\u0000", "\\u0000", "\\\\\\u0000")
+
+        for (nullCharacter in nullCharacters) {
+            val bodies = listOf(
+                """{"title":"a${nullCharacter}b","description":"ok"}""",
+                """{"title":"ok","description":"$nullCharacter"}""",
+            )
+
+            for (body in bodies) {
+                val response = sendMultipart(formData { append("dados", body) })
+
+                assertEquals(HttpStatusCode.BadRequest, response.status, body)
+                assertContains(response.bodyAsText(), "carácter nulo", message = body)
+            }
+        }
+    }
+
+    @Test
+    fun escapedBackslashBeforeU0000IsPlainText() = multipartTest {
+        val response = sendMultipart(
+            formData {
+                append("dados", """{"title":"C:\\u0000","description":"ok"}""")
+            },
+        )
+
+        assertEquals("C:\\u0000", decodeResponse(response).title)
     }
 }

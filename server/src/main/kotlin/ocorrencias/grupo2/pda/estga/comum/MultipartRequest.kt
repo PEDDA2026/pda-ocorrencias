@@ -1,12 +1,21 @@
 package ocorrencias.grupo2.pda.estga.comum
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.cio.CIOMultipartDataBase
 import io.ktor.http.content.*
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.request.contentLength
 import io.ktor.server.request.contentType
-import io.ktor.server.request.receiveMultipart
+import io.ktor.server.request.header
+import io.ktor.server.request.receiveChannel
 import io.ktor.utils.io.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.io.IOException
+import kotlinx.io.bytestring.encodeToByteString
 import kotlinx.io.readByteArray
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
@@ -25,6 +34,9 @@ private const val MAX_PHOTO_BYTES = PhotosStorage.DEFAULT_MAX_SIZE_BYTES
 private const val MAX_TOTAL_PHOTO_BYTES = MAX_PHOTOS * MAX_PHOTO_BYTES
 
 private val PHOTO_FIELD_REGEX = Regex("^foto[0-5]$")
+
+// A raw null character, or its JSON escape when the backslash is not itself escaped.
+private val NULL_CHARACTER_REGEX = Regex("""\x00|(?<!\\)(?:\\\\)*+\\u0000""")
 
 suspend inline fun <reified T> ApplicationCall.receiveMultipartRequest(
     photosStorage: PhotosStorage,
@@ -53,11 +65,7 @@ suspend fun <T> ApplicationCall.receiveMultipartRequest(
 
     val photos = sortedMapOf<Int, ByteArray>()
 
-    val multipart = receiveMultipart(
-    formFieldLimit = MAX_MULTIPART_REQUEST_BYTES,
-)
-
-    multipart.forEachPart { part ->
+    forEachPartOfCompleteBody { part ->
         try {
             when (part) {
                 is PartData.FormItem -> {
@@ -154,6 +162,13 @@ suspend fun <T> ApplicationCall.receiveMultipartRequest(
             "O campo dados é obrigatório.",
         )
 
+    if (NULL_CHARACTER_REGEX.containsMatchIn(rawJson)) {
+        throw ErroNegocio(
+            HttpStatusCode.BadRequest,
+            "O texto não pode conter o carácter nulo.",
+        )
+    }
+
     val data = try {
         json.decodeFromString(serializer, rawJson)
     } catch (exception: SerializationException) {
@@ -167,4 +182,52 @@ suspend fun <T> ApplicationCall.receiveMultipartRequest(
         data = data,
         photos = photos.values.toList(),
     )
+}
+
+/**
+ * Like `receiveMultipart().forEachPart`, but fails with 400 when the body ends before the final boundary.
+ *
+ * Ktor takes any end of the body as the end of the last part. A chunked upload whose connection drops
+ * would then be accepted with its last photo truncated.
+ */
+@OptIn(InternalAPI::class)
+private suspend fun ApplicationCall.forEachPartOfCompleteBody(
+    onPart: suspend (PartData) -> Unit,
+) {
+    val boundary = request.contentType().parameter("boundary")
+        ?: throw ErroNegocio(
+            HttpStatusCode.BadRequest,
+            "O pedido multipart não indica o boundary.",
+        )
+    val finalBoundary = "\r\n--$boundary--".encodeToByteString()
+    val body = receiveChannel()
+    var complete = false
+
+    try {
+        coroutineScope {
+            // Unconfined, like Ktor's own parser: releasing a part may block this thread until the part is read.
+            val checkedBody = writer(Dispatchers.Unconfined) {
+                body.readUntil(finalBoundary, channel)
+                complete = true
+                channel.writeFully(finalBoundary.toByteArray())
+                body.copyTo(channel)
+            }.channel
+
+            CIOMultipartDataBase(
+                coroutineContext = coroutineContext + Dispatchers.Unconfined,
+                channel = checkedBody,
+                contentType = request.header(HttpHeaders.ContentType).orEmpty(),
+                contentLength = request.contentLength(),
+                formFieldLimit = MAX_MULTIPART_REQUEST_BYTES,
+            ).forEachPart(onPart)
+        }
+    } catch (exception: PayloadTooLargeException) {
+        throw exception
+    } catch (exception: IOException) {
+        if (complete) throw exception
+        throw ErroNegocio(
+            HttpStatusCode.BadRequest,
+            "O pedido chegou incompleto. Tente novamente.",
+        )
+    }
 }
