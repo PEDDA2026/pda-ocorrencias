@@ -45,10 +45,15 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseEntityTechniciansReposi
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentModeration
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentsRepository
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseManagementCategories
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseManagementEntities
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseManagementUsers
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.DatabasePlatformManagers
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansRepository
@@ -56,11 +61,16 @@ import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentModeration
 import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
 import ocorrencias.grupo2.pda.estga.repositories.LoginAccountLookup
+import ocorrencias.grupo2.pda.estga.repositories.ManagementCategories
+import ocorrencias.grupo2.pda.estga.repositories.ManagementEntities
+import ocorrencias.grupo2.pda.estga.repositories.ManagementUsers
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.PlatformManagers
 import ocorrencias.grupo2.pda.estga.repositories.ResponseCreator
 import ocorrencias.grupo2.pda.estga.routes.OrigemTiles
 import ocorrencias.grupo2.pda.estga.routes.configureRoutes
@@ -197,7 +207,7 @@ private fun iniciarServidor() {
     val freguesias = carregarFreguesias(config)
 
     // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
-    // As rotas recebem-na por publishPush; publicam avisos as respostas (PEDDA-88) e as mudanças de estado (PEDDA-86).
+    // As rotas recebem-na por publishPush; publicam avisos as respostas (PEDDA-88), as mudanças de estado (PEDDA-86) e as remoções (PEDDA-80).
     val pushQueue = PushQueue(
         PushSender(
             devices = DatabaseDeviceRepository(bd),
@@ -225,6 +235,7 @@ private fun iniciarServidor() {
             jwtService = jwtService,
             accountsRepository = accountsRepository,
             publishPush = pushQueue::publish,
+            flaggedInvalidations = config.limiteInvalidacoes,
         )
     }.start(wait = true)
 }
@@ -296,6 +307,12 @@ fun Application.module(
     incidentTransitions: IncidentTransitions? = bd?.let(::DatabaseIncidentTransitions),
     publishPush: (PushEvent) -> Unit = {},
     entityTechnicians: EntityTechniciansRepository? = bd?.let(::DatabaseEntityTechniciansRepository),
+    managementCategories: ManagementCategories? = bd?.let(::DatabaseManagementCategories),
+    platformManagers: PlatformManagers? = bd?.let(::DatabasePlatformManagers),
+    managementUsers: ManagementUsers? = bd?.let(::DatabaseManagementUsers),
+    flaggedInvalidations: Int = Configuracao.LIMITE_INVALIDACOES_OMISSAO,
+    incidentModeration: IncidentModeration? = bd?.let { DatabaseIncidentModeration(it, flaggedInvalidations) },
+    managementEntities: ManagementEntities? = bd?.let(::DatabaseManagementEntities),
 ) {
     install(CallLogging)
 
@@ -400,5 +417,10 @@ fun Application.module(
         incidentTransitions = if (jwtService != null) incidentTransitions else null,
         publishPush = publishPush,
         entityTechniciansService = entityTechniciansService,
+        managementCategories = if (jwtService != null) managementCategories else null,
+        platformManagers = if (jwtService != null) platformManagers else null,
+        managementUsers = if (jwtService != null) managementUsers else null,
+        incidentModeration = if (jwtService != null) incidentModeration else null,
+        managementEntities = if (jwtService != null) managementEntities else null,
     )
 }

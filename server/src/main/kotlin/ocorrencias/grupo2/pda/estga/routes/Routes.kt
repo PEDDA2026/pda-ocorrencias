@@ -22,10 +22,15 @@ import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
+import ocorrencias.grupo2.pda.estga.repositories.IncidentModeration
 import ocorrencias.grupo2.pda.estga.repositories.IncidentTransitions
 import ocorrencias.grupo2.pda.estga.repositories.IncidentVotes
 import ocorrencias.grupo2.pda.estga.repositories.IncidentsRepository
+import ocorrencias.grupo2.pda.estga.repositories.ManagementCategories
+import ocorrencias.grupo2.pda.estga.repositories.ManagementEntities
+import ocorrencias.grupo2.pda.estga.repositories.ManagementUsers
 import ocorrencias.grupo2.pda.estga.repositories.PhotoVisibilityLookup
+import ocorrencias.grupo2.pda.estga.repositories.PlatformManagers
 import ocorrencias.grupo2.pda.estga.repositories.ResponseCreator
 
 /**
@@ -53,6 +58,11 @@ fun Application.configureRoutes(
     incidentTransitions: IncidentTransitions? = null,
     publishPush: (PushEvent) -> Unit = {},
     entityTechniciansService: EntityTechniciansService? = null,
+    managementCategories: ManagementCategories? = null,
+    platformManagers: PlatformManagers? = null,
+    managementUsers: ManagementUsers? = null,
+    incidentModeration: IncidentModeration? = null,
+    managementEntities: ManagementEntities? = null,
 ) {
     require(bd == null || authService != null) {
         "Authentication service is required when database routes are enabled."
@@ -150,6 +160,31 @@ fun Application.configureRoutes(
         // Entity technician management (ENTITY_MANAGER only)
         if (entityTechniciansService != null) {
             entityTechniciansRoutes(entityTechniciansService)
+        }
+
+        // Category management (PLATFORM_MANAGER only)
+        if (managementCategories != null) {
+            managementCategoriesRoutes(managementCategories)
+        }
+
+        // Platform manager accounts (PLATFORM_MANAGER only)
+        if (platformManagers != null) {
+            platformManagersRoutes(platformManagers)
+        }
+
+        // Account management (PLATFORM_MANAGER only)
+        if (managementUsers != null) {
+            managementUsersRoutes(managementUsers)
+        }
+
+        // Incident moderation (PLATFORM_MANAGER only)
+        if (incidentModeration != null) {
+            incidentModerationRoutes(incidentModeration, publishPush)
+        }
+
+        // Entity and team management (PLATFORM_MANAGER only)
+        if (managementEntities != null) {
+            managementEntitiesRoutes(managementEntities)
         }
     }
 }
