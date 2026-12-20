@@ -47,6 +47,9 @@ suspend fun SessaoBd.notifications(
             message = rs.getString("message"),
             isRead = rs.getBoolean("is_read"),
             createdAt = rs.getObject("created_at", OffsetDateTime::class.java).toInstant().toString(),
+            incidentTitle = rs.getString("incident_title"),
+            freguesiaName = rs.getString("freguesia_name"),
+            concelhoName = rs.getString("concelho_name"),
         )
     }
 

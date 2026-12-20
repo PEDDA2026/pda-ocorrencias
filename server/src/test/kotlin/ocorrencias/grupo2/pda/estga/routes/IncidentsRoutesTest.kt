@@ -39,6 +39,7 @@ import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.module
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
+import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthData
 import ocorrencias.grupo2.pda.estga.repositories.AccountAuthLookup
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseIncidentCreator
@@ -443,11 +444,14 @@ class IncidentsRoutesTest {
     )
 
     private val creationCalls = mutableListOf<CreationCall>()
+    private val pushes = mutableListOf<PushEvent>()
 
     private val fakeCreator = IncidentCreator { userId, request, freguesiaId, photos ->
         creationCalls += CreationCall(userId, request, freguesiaId, photos)
-        CreatedIncident(42)
+        CreatedIncident(42, notifiedUserIds = listOf(7, 9))
     }
+
+    private val expectedPush = PushEvent(listOf(7, 9), 42, "Nova ocorrência numa área que segues.")
 
     private val photosDir = Files.createTempDirectory("pda-incidents-test")
 
@@ -473,6 +477,7 @@ class IncidentsRoutesTest {
     private fun creationTest(
         creator: IncidentCreator = fakeCreator,
         freguesias: LocalizadorFreguesias? = FreguesiasTeste.localizador(),
+        publishPush: (PushEvent) -> Unit = { pushes += it },
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
         application {
@@ -482,6 +487,7 @@ class IncidentsRoutesTest {
                 jwtService = jwtService,
                 accountsRepository = accountLookup,
                 incidentCreator = creator,
+                publishPush = publishPush,
             )
         }
         block()
@@ -516,6 +522,7 @@ class IncidentsRoutesTest {
     private fun assertNothingCreated(case: String) {
         assertTrue(creationCalls.isEmpty(), case)
         assertEquals(emptyList(), storedPhotos(), case)
+        assertTrue(pushes.isEmpty(), case)
     }
 
     private class FailingSession(private val failure: PSQLException) : SessaoBd {
@@ -538,13 +545,32 @@ class IncidentsRoutesTest {
         PSQLException(ServerErrorMessage("SERROR\u0000C$sqlState\u0000M$message\u0000"))
 
     @Test
-    fun `citizen creates an incident without photos`() = creationTest {
+    fun `citizen creates an incident without photos and the followers are notified`() = creationTest {
         val response = postIncident(photoIndexes = emptyList())
 
         assertEquals(HttpStatusCode.Created, response.status)
         assertEquals(CreateIncidentResponse(42), Json.decodeFromString<CreateIncidentResponse>(response.bodyAsText()))
         assertEquals(listOf(CreationCall(1, creationRequest, "020202", emptyList())), creationCalls)
+        assertEquals(listOf(expectedPush), pushes)
     }
+
+    @Test
+    fun `no push is sent when nobody follows the freguesia`() =
+        creationTest(creator = { _, _, _, _ -> CreatedIncident(42) }) {
+            assertEquals(HttpStatusCode.Created, postIncident().status)
+            assertTrue(pushes.isEmpty())
+        }
+
+    @Test
+    fun `push failure does not fail the creation nor remove its photos`() =
+        creationTest(publishPush = { throw IllegalStateException("Push indisponível.") }) {
+            val response = postIncident()
+
+            assertEquals(HttpStatusCode.Created, response.status)
+            assertEquals(CreateIncidentResponse(42), Json.decodeFromString(response.bodyAsText()))
+            assertEquals(creationCalls.single().photos.toSet(), storedPhotos().toSet())
+            assertEquals(2, storedPhotos().size)
+        }
 
     @Test
     fun `photos are stored and referenced in index order`() = creationTest {
@@ -610,7 +636,7 @@ class IncidentsRoutesTest {
     }
 
     @Test
-    fun `photos are removed when the database rejects the incident`() {
+    fun `database rejections remove the photos and send no push`() {
         val serverMessage = "Mensagem do Postgres."
         val internalError = HttpStatusCode.InternalServerError to "Erro interno do servidor."
         val cases = mapOf(
@@ -630,12 +656,13 @@ class IncidentsRoutesTest {
                 assertEquals(status, response.status, sqlState)
                 assertEquals(message, Json.decodeFromString<ErroApi>(response.bodyAsText()).mensagem, sqlState)
                 assertEquals(emptyList(), storedPhotos(), sqlState)
+                assertTrue(pushes.isEmpty(), sqlState)
             }
         }
     }
 
     @Test
-    fun `photos are kept when the database outcome is unknown`() {
+    fun `photos are kept and no push is sent when the database outcome is unknown`() {
         val failures = mapOf(
             "lost connection" to PSQLException("Ligação perdida.", PSQLState.CONNECTION_FAILURE),
             "no SQLSTATE" to PSQLException("Sem estado.", null),
@@ -649,13 +676,16 @@ class IncidentsRoutesTest {
             creationTest(DatabaseIncidentCreator(FailingSession(failure))) {
                 assertEquals(HttpStatusCode.InternalServerError, postIncident().status, case)
                 assertEquals(photosBefore + 2, storedPhotos().size, case)
+                assertTrue(pushes.isEmpty(), case)
             }
         }
     }
 
     @Test
-    fun `repeated submission answers with the same id and keeps no photos`() {
-        val repeated = IncidentCreator { _, _, _, _ -> CreatedIncident(42, isRepeated = true) }
+    fun `repeated submission answers with the same id, keeps no photos and sends no push`() {
+        val repeated = IncidentCreator { _, _, _, _ ->
+            CreatedIncident(42, isRepeated = true, notifiedUserIds = listOf(7))
+        }
 
         creationTest(repeated) {
             val response = postIncident()
@@ -663,6 +693,7 @@ class IncidentsRoutesTest {
             assertEquals(HttpStatusCode.Created, response.status)
             assertEquals(CreateIncidentResponse(42), Json.decodeFromString(response.bodyAsText()))
             assertEquals(emptyList(), storedPhotos())
+            assertTrue(pushes.isEmpty())
         }
     }
 

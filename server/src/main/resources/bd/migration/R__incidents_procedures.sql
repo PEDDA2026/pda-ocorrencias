@@ -54,9 +54,14 @@ $$;
 DROP FUNCTION IF EXISTS pr_create_incident(
     integer, varchar, text, double precision, double precision, varchar, integer[], text[]
 );
+DROP FUNCTION IF EXISTS pr_create_incident(
+    integer, varchar, text, double precision, double precision, varchar, integer[], text[], uuid
+);
 
--- Cria uma ocorrência com as suas categorias e fotos e devolve o id.
--- Com is_repeated, o envio p_client_id já tinha sido recebido: nada é gravado, nem as fotos novas.
+-- Cria uma ocorrência com as suas categorias e fotos, notifica quem segue a freguesia e devolve o id
+-- e as contas notificadas.
+-- Com is_repeated, o envio p_client_id já tinha sido recebido: nada é gravado, nem as fotos novas,
+-- e ninguém é notificado.
 -- x é longitude e y latitude; a função corre inteira ou nada fica gravado.
 CREATE OR REPLACE FUNCTION pr_create_incident(
     p_user_id      integer,
@@ -70,8 +75,9 @@ CREATE OR REPLACE FUNCTION pr_create_incident(
     p_client_id    uuid
 )
 RETURNS TABLE (
-    incident_id integer,
-    is_repeated boolean
+    incident_id       integer,
+    is_repeated       boolean,
+    notified_user_ids integer[]
 )
 LANGUAGE plpgsql
 AS $$
@@ -103,7 +109,7 @@ BEGIN
        AND i.client_id = p_client_id;
 
     IF FOUND THEN
-        RETURN QUERY SELECT v_incident_id, true;
+        RETURN QUERY SELECT v_incident_id, true, '{}'::integer[];
         RETURN;
     END IF;
 
@@ -132,7 +138,7 @@ BEGIN
     -- O mesmo envio foi gravado por um pedido simultâneo.
     IF v_incident_id IS NULL THEN
         RETURN QUERY
-        SELECT i.id, true
+        SELECT i.id, true, '{}'::integer[]
           FROM incident i
          WHERE i.reporter_user_id = p_user_id
            AND i.client_id = p_client_id;
@@ -147,7 +153,7 @@ BEGIN
       FROM unnest(p_photos) WITH ORDINALITY AS p(foto, ordinality)
      ORDER BY p.ordinality;
 
-    RETURN QUERY SELECT v_incident_id, false;
+    RETURN QUERY SELECT v_incident_id, false, pr_notify_area(v_incident_id);
 END;
 $$;
 

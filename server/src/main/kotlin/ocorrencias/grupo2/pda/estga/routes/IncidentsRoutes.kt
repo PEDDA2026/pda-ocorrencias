@@ -2,6 +2,7 @@ package ocorrencias.grupo2.pda.estga.routes
 
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.log
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -26,6 +27,7 @@ import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.photos.PhotosStorage
 import ocorrencias.grupo2.pda.estga.photos.withSavedPhotos
+import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
 import ocorrencias.grupo2.pda.estga.repositories.IncidentListings
@@ -129,11 +131,13 @@ fun Route.incidentListingsRoutes(listings: IncidentListings) {
  *
  * Multipart parts: `dados` (CreateIncidentRequest as JSON) and optional `foto0`..`foto5`.
  * Points outside every freguesia (abroad, sea) are rejected: no entity would ever see the incident.
+ * The accounts that follow the freguesia are notified by push; a push failure never fails the request.
  */
 fun Route.incidentCreationRoutes(
     creator: IncidentCreator,
     freguesias: LocalizadorFreguesias?,
     photosStorage: PhotosStorage,
+    publishPush: (PushEvent) -> Unit,
 ) {
     requireRole(Roles.CITIZEN) {
         post("/incidents") {
@@ -150,6 +154,21 @@ fun Route.incidentCreationRoutes(
             val created = photosStorage.withSavedPhotos(photos, usesPhotos = { !it.isRepeated }) { refs ->
                 creator.create(call.user().userId, data, freguesiaId, refs)
             }
+
+            if (!created.isRepeated && created.notifiedUserIds.isNotEmpty()) {
+                try {
+                    publishPush(
+                        PushEvent(
+                            userIds = created.notifiedUserIds,
+                            incidentId = created.id,
+                            text = "Nova ocorrência numa área que segues.",
+                        ),
+                    )
+                } catch (erro: Exception) {
+                    call.application.log.error("Push da ocorrência ${created.id} não publicado", erro)
+                }
+            }
+
             call.respond(HttpStatusCode.Created, CreateIncidentResponse(created.id))
         }
     }

@@ -249,7 +249,6 @@ class IncidentsListingsDatabaseTest {
             stateId = fx.reportedStateId,
             categoryIds = listOf(fx.category1Id),
             freguesiaId = fx.freguesia2Id,
-            technicianIds = listOf(fx.tech2Id),
             minutesAgo = 3,
         )
         // Wrong category for entity1 (freguesia1 OK, category3 NOT in entity1 expertise)
