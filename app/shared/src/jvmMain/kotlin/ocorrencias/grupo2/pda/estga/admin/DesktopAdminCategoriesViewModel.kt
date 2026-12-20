@@ -1,64 +1,98 @@
 package ocorrencias.grupo2.pda.estga.admin
 
-import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-
-data class AdminCategoryItem(
-    val id: Int,
-    val nameWithIcon: String,
-    val description: String,
-    val radiusKm: Double
-)
+import kotlinx.coroutines.launch
+import ocorrencias.grupo2.pda.estga.api.AdminApi
+import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.SaveCategoryRequest
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 
 sealed class AdminCategoriesRightPanelState {
     data object Create : AdminCategoriesRightPanelState()
-    data class Edit(val category: AdminCategoryItem) : AdminCategoriesRightPanelState()
+    data class Edit(val category: CategoryDto) : AdminCategoriesRightPanelState()
 }
 
 data class AdminCategoriesState(
-    val categories: List<AdminCategoryItem> = emptyList(),
+    val categories: List<CategoryDto> = emptyList(),
     val rightPanelState: AdminCategoriesRightPanelState = AdminCategoriesRightPanelState.Create,
-
-    // Formulário (Data Binding)
     val formName: String = "",
-    val formDescription: String = "",
-    val formRadiusKm: String = ""
+    val formRadiusMeters: String = "",
+    val isLoading: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null,
+    val actionMessage: String? = null,
 )
 
-class DesktopAdminCategoriesViewModel : ViewModel() {
+class DesktopAdminCategoriesViewModel(
+    private val listCategories: suspend () -> AppResult<List<CategoryDto>>,
+    private val createCategory: suspend (SaveCategoryRequest) -> AppResult<CategoryDto>,
+    private val updateCategory: suspend (Int, SaveCategoryRequest) -> AppResult<CategoryDto>,
+    dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+) : ViewModelBase(dispatcher) {
+    constructor(
+        adminApi: AdminApi = AdminApi(),
+        dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    ) : this(
+        listCategories = adminApi::listCategories,
+        createCategory = adminApi::createCategory,
+        updateCategory = adminApi::updateCategory,
+        dispatcher = dispatcher,
+    )
+
+    private var loadJob: Job? = null
     private val _uiState = MutableStateFlow(AdminCategoriesState())
     val uiState: StateFlow<AdminCategoriesState> = _uiState.asStateFlow()
 
     init {
-        loadMocks()
+        loadCategories()
     }
 
-    private fun loadMocks() {
-        val mocks = listOf(
-            AdminCategoryItem(1, "💥 Acidente", "Colisões e despistes.", 1.0),
-            AdminCategoryItem(2, "🕳️ Buraco na via pública", "Danos graves no piso que coloquem viaturas e peões em risco.", 1.0),
-            AdminCategoryItem(3, "🌫️ Condições Adversas", "Gelo na pista, neve, ou nevoeiro denso que comprometa gravemente a visibilidade.", 5.0),
-            AdminCategoryItem(4, "⛰️ Deslizamento de Terras", "Derrocadas, barreiras que cederam.", 5.0),
-            AdminCategoryItem(5, "🚧 Estrada Cortada", "Vias totalmente bloqueadas ou com trânsito alternado/condicionado.", 1.0),
-            AdminCategoryItem(6, "🔥 Incêndio", "Florestal, urbano ou viatura a arder.", 15.0),
-            AdminCategoryItem(7, "🌊 Inundação", "Lençóis de água perigosos, ribeiras que transbordaram ou estradas submersas.", 10.0),
-            AdminCategoryItem(8, "🏗️ Obras na Via", "Trabalhos mal sinalizados, valas abertas ou desvios perigosos.", 5.0),
-            AdminCategoryItem(9, "⚠️ Perigo na Via", "Animais soltos, destroços, derramamento de óleo, ou carga caída na estrada.", 1.0)
-        )
-
-        _uiState.update { it.copy(categories = mocks) }
+    fun loadCategories() {
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val result = listCategories()) {
+                is AppResult.Success -> {
+                    val items = result.data
+                    _uiState.update { current ->
+                        val updatedPanel = when (val panel = current.rightPanelState) {
+                            is AdminCategoriesRightPanelState.Edit -> {
+                                items.firstOrNull { it.id == panel.category.id }
+                                    ?.let { AdminCategoriesRightPanelState.Edit(it) }
+                                    ?: AdminCategoriesRightPanelState.Create
+                            }
+                            AdminCategoriesRightPanelState.Create -> AdminCategoriesRightPanelState.Create
+                        }
+                        current.copy(
+                            categories = items,
+                            rightPanelState = updatedPanel,
+                            isLoading = false,
+                            errorMessage = null,
+                        )
+                    }
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isLoading = false, errorMessage = result.message) }
+                }
+            }
+        }
     }
 
-    fun onCategorySelected(category: AdminCategoryItem) {
+    fun onCategorySelected(category: CategoryDto) {
         _uiState.update {
             it.copy(
                 rightPanelState = AdminCategoriesRightPanelState.Edit(category),
-                formName = category.nameWithIcon,
-                formDescription = category.description,
-                formRadiusKm = category.radiusKm.toString()
+                formName = category.category,
+                formRadiusMeters = category.radiusMeters.toString(),
+                errorMessage = null,
+                actionMessage = null,
             )
         }
     }
@@ -68,21 +102,80 @@ class DesktopAdminCategoriesViewModel : ViewModel() {
             it.copy(
                 rightPanelState = AdminCategoriesRightPanelState.Create,
                 formName = "",
-                formDescription = "",
-                formRadiusKm = ""
+                formRadiusMeters = "",
+                errorMessage = null,
+                actionMessage = null,
             )
         }
     }
 
     fun onFormNameChanged(newName: String) {
-        _uiState.update { it.copy(formName = newName) }
+        _uiState.update { it.copy(formName = newName, errorMessage = null, actionMessage = null) }
     }
 
-    fun onFormDescriptionChanged(newDesc: String) {
-        _uiState.update { it.copy(formDescription = newDesc) }
+    fun onFormRadiusMetersChanged(newRadius: String) {
+        _uiState.update { it.copy(formRadiusMeters = newRadius, errorMessage = null, actionMessage = null) }
     }
 
-    fun onFormRadiusChanged(newRadius: String) {
-        _uiState.update { it.copy(formRadiusKm = newRadius) }
+    fun saveCategory() {
+        val state = _uiState.value
+        if (state.isSubmitting) return
+
+        val name = state.formName.trim()
+        val radiusMeters = state.formRadiusMeters.trim().toIntOrNull()
+        if (name.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Indica o nome da categoria.") }
+            return
+        }
+        if (radiusMeters == null || radiusMeters !in MIN_RADIUS_METERS..MAX_RADIUS_METERS) {
+            _uiState.update {
+                it.copy(errorMessage = "O raio tem de estar entre $MIN_RADIUS_METERS e $MAX_RADIUS_METERS metros.")
+            }
+            return
+        }
+
+        val request = SaveCategoryRequest(name = name, radiusMeters = radiusMeters)
+        val editing = (state.rightPanelState as? AdminCategoriesRightPanelState.Edit)?.category
+
+        scope.launch {
+            _uiState.update { it.copy(isSubmitting = true, errorMessage = null, actionMessage = null) }
+            val result = if (editing == null) {
+                createCategory(request)
+            } else {
+                updateCategory(editing.id, request)
+            }
+            when (result) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            rightPanelState = if (editing == null) AdminCategoriesRightPanelState.Create else AdminCategoriesRightPanelState.Edit(result.data),
+                            formName = if (editing == null) "" else result.data.category,
+                            formRadiusMeters = if (editing == null) "" else result.data.radiusMeters.toString(),
+                            actionMessage = if (editing == null) "Categoria criada com sucesso." else "Categoria atualizada com sucesso.",
+                            errorMessage = null,
+                        )
+                    }
+                    loadCategories()
+                }
+                is AppResult.Error -> {
+                    _uiState.update { it.copy(isSubmitting = false, errorMessage = result.message) }
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val MIN_RADIUS_METERS = 100
+        const val MAX_RADIUS_METERS = 100_000
+
+        fun formatRadius(radiusMeters: Int): String =
+            if (radiusMeters >= 1000 && radiusMeters % 1000 == 0) {
+                "${radiusMeters / 1000} km"
+            } else if (radiusMeters >= 1000) {
+                String.format(java.util.Locale.ROOT, "%.1f km", radiusMeters / 1000.0)
+            } else {
+                "$radiusMeters m"
+            }
     }
 }
