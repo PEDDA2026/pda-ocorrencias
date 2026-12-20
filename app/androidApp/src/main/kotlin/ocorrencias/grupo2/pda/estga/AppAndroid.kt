@@ -44,7 +44,6 @@ import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.createCreateAccountViewModel
 import ocorrencias.grupo2.pda.estga.screens.DeleteAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailScreen
-import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentResponseScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentResponseViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
@@ -182,9 +181,26 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                 onTabSelected = handleTabSelected,
             )
         }
-        composable("incidentsMap") { entrada ->
+        composable(
+            route = "incidentsMap?$ARG_OCORRENCIA={$ARG_OCORRENCIA}&$ARG_LAT={$ARG_LAT}&$ARG_LON={$ARG_LON}",
+            arguments = argumentosMapa,
+        ) { entrada ->
+            val focusedId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+            val focusedLat = entrada.arguments?.getString(ARG_LAT)?.toDoubleOrNull()
+            val focusedLon = entrada.arguments?.getString(ARG_LON)?.toDoubleOrNull()
+            val hasFocus = focusedLat != null && focusedLon != null
             IncidentsMapScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { IncidentsMapViewModel(stateRepository = estados, tilesApi = vm.apis.tiles) },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    IncidentsMapViewModel(
+                        stateRepository = estados,
+                        incidentRepository = ocorrencias,
+                        tilesApi = vm.apis.tiles,
+                        initialLat = focusedLat ?: IncidentsMapViewModel.DEFAULT_LAT,
+                        initialLon = focusedLon ?: IncidentsMapViewModel.DEFAULT_LON,
+                        initialZoom = if (hasFocus) IncidentsMapViewModel.FOCUSED_ZOOM else IncidentsMapViewModel.DEFAULT_ZOOM,
+                        focusedIncidentId = focusedId,
+                    )
+                },
                 onListClick = { navController.popBackStack() },
                 onIncidentClick = { incidentId -> navController.navigate("incidentDetail?$ARG_OCORRENCIA=$incidentId") },
                 onReportClick = { navController.navigate("reportIncident") },
@@ -226,8 +242,15 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("asMinhas") { entrada ->
             AsMinhasScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AsMinhasViewModel(stateRepository = estados) },
-                onIncidentClick = { navController.navigate("incidentDetail") },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    AsMinhasViewModel(
+                        stateRepository = estados,
+                        incidentRepository = ocorrencias,
+                    )
+                },
+                onIncidentClick = { incident ->
+                    navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
+                },
                 onReportClick = { navController.navigate("reportIncident") },
                 onTabSelected = handleTabSelected,
             )
@@ -235,10 +258,12 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         composable("incidentDetail?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
             val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
             IncidentDetailScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { IncidentDetailViewModel(id) },
+                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarIncidentDetailViewModel(id) },
                 photosApi = vm.apis.photos,
                 onBackClick = { navController.popBackStack() },
-                onViewOnMapClick = { navController.navigate("incidentsMap") },
+                onViewOnMapClick = { incidentId, lat, lon ->
+                    navController.navigate("incidentsMap?$ARG_OCORRENCIA=$incidentId&$ARG_LAT=$lat&$ARG_LON=$lon")
+                },
                 onResponsesClick = { navController.navigate("incidentResponse") },
             )
         }
@@ -332,11 +357,30 @@ private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
 }
 
 private const val ARG_OCORRENCIA = "ocorrenciaId"
+private const val ARG_LAT = "lat"
+private const val ARG_LON = "lon"
 
 private val argumentoOcorrencia = listOf(navArgument(ARG_OCORRENCIA) {
     type = NavType.IntType
     defaultValue = 0
 })
+
+private val argumentosMapa = listOf(
+    navArgument(ARG_OCORRENCIA) {
+        type = NavType.IntType
+        defaultValue = 0
+    },
+    navArgument(ARG_LAT) {
+        type = NavType.StringType
+        nullable = true
+        defaultValue = null
+    },
+    navArgument(ARG_LON) {
+        type = NavType.StringType
+        nullable = true
+        defaultValue = null
+    },
+)
 
 @Composable
 private fun AbrirOcorrenciaPendente(raiz: RaizViewModel, navController: NavHostController, rota: String) {

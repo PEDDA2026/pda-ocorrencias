@@ -371,45 +371,50 @@ fun IncidentsMapScreen(
                             }
                         }
 
-                        // Renderizar marcadores (pins) de ocorrências reais no mapa
-                        uiState.incidents.forEach { item ->
-                            if (item.x != 0.0 && item.y != 0.0) {
-                                val incLatRad = item.y * PI / 180.0
-                                val incWorldX = (item.x + 180.0) / 360.0 * W
-                                val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
+                        // Renderizar marcadores (pins) de ocorrências reais no mapa (focado por cima)
+                        uiState.incidents
+                            .sortedBy { it.id == uiState.focusedIncidentId }
+                            .forEach { item ->
+                                if (item.x != 0.0 && item.y != 0.0) {
+                                    val incLatRad = item.y * PI / 180.0
+                                    val incWorldX = (item.x + 180.0) / 360.0 * W
+                                    val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
 
-                                val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                                val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+                                    val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
+                                    val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
 
-                                if (markerScreenX in -150f..(screenWidth + 150f) &&
-                                    markerScreenY in -150f..(screenHeight + 150f)
-                                ) {
-                                    val icon = item.categoryIcon().ifBlank { "📍" }
-                                    val pinBgColor = item.state.backgroundColor
-                                    val pinTextColor = item.state.textColor
-
-                                    Surface(
-                                        modifier = Modifier
-                                            .graphicsLayer(
-                                                translationX = markerScreenX.toFloat() - 18f,
-                                                translationY = markerScreenY.toFloat() - 18f
-                                            )
-                                            .clickable { onIncidentClick(item.id) },
-                                        shape = RoundedCornerShape(50),
-                                        color = pinBgColor,
-                                        shadowElevation = 6.dp,
-                                        border = BorderStroke(2.dp, pinTextColor),
+                                    if (markerScreenX in -150f..(screenWidth + 150f) &&
+                                        markerScreenY in -150f..(screenHeight + 150f)
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(36.dp),
-                                            contentAlignment = Alignment.Center,
+                                        val isFocused = item.id == uiState.focusedIncidentId
+                                        val icon = item.categoryIcon().ifBlank { "📍" }
+                                        val pinBgColor = item.state.backgroundColor
+                                        val pinBorderColor = if (isFocused) cor_primaria else item.state.textColor
+                                        val pinSize = if (isFocused) 44.dp else 36.dp
+                                        val halfPinPx = if (isFocused) 22f else 18f
+
+                                        Surface(
+                                            modifier = Modifier
+                                                .graphicsLayer(
+                                                    translationX = markerScreenX.toFloat() - halfPinPx,
+                                                    translationY = markerScreenY.toFloat() - halfPinPx,
+                                                )
+                                                .clickable { onIncidentClick(item.id) },
+                                            shape = RoundedCornerShape(50),
+                                            color = pinBgColor,
+                                            shadowElevation = if (isFocused) 10.dp else 6.dp,
+                                            border = BorderStroke(if (isFocused) 3.dp else 2.dp, pinBorderColor),
                                         ) {
-                                            Text(text = icon, fontSize = 18.sp)
+                                            Box(
+                                                modifier = Modifier.size(pinSize),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(text = icon, fontSize = if (isFocused) 22.sp else 18.sp)
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
                         // Marcador georreferenciado da localização atual do dispositivo no mapa
                         val userLoc = uiState.userLocation

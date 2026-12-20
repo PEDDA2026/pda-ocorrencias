@@ -39,9 +39,10 @@ data class IncidentsMapState(
     val incidents: List<IncidentFeedItem> = emptyList(),
     val selectedRadiusKm: Int = 10, // Opções: 1, 5, 10, 25, 50
     val availableRadii: List<Int> = listOf(1, 5, 10, 25, 50),
-    val currentLat: Double = 40.6303, // Aveiro (ou GPS do dispositivo)
-    val currentLon: Double = -8.6575,
-    val zoom: Int = 13,
+    val currentLat: Double = IncidentsMapViewModel.DEFAULT_LAT,
+    val currentLon: Double = IncidentsMapViewModel.DEFAULT_LON,
+    val zoom: Int = IncidentsMapViewModel.DEFAULT_ZOOM,
+    val focusedIncidentId: Int? = null,
     val centerTileX: Int = 0,
     val centerTileY: Int = 0,
     val tiles: Map<Pair<Int, Int>, ImageBitmap> = emptyMap(),
@@ -55,11 +56,22 @@ class IncidentsMapViewModel(
     private val stateRepository: StateRepository = ApiStateRepository(),
     private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
     private val tilesApi: TilesApi = TilesApi(),
+    initialLat: Double = DEFAULT_LAT,
+    initialLon: Double = DEFAULT_LON,
+    initialZoom: Int = DEFAULT_ZOOM,
+    focusedIncidentId: Int? = null,
 ) : ViewModelBase() {
 
     private var tilesJob: Job? = null
     private var tilesZoom = -1 // zoom dos tiles que estão no estado
-    private val _uiState = MutableStateFlow(IncidentsMapState())
+    private val _uiState = MutableStateFlow(
+        IncidentsMapState(
+            currentLat = initialLat.coerceIn(-90.0, 90.0),
+            currentLon = initialLon.coerceIn(-180.0, 180.0),
+            zoom = initialZoom.coerceIn(0, 18),
+            focusedIncidentId = focusedIncidentId,
+        ),
+    )
     val uiState: StateFlow<IncidentsMapState> = _uiState.asStateFlow()
 
     init {
@@ -201,8 +213,13 @@ class IncidentsMapViewModel(
         _uiState.update { it.copy(selectedTab = tab) }
     }
 
-    private companion object {
+    companion object {
+        const val DEFAULT_LAT = 40.6303
+        const val DEFAULT_LON = -8.6575
+        const val DEFAULT_ZOOM = 13
+        const val FOCUSED_ZOOM = 16
+
         /** O OkHttp, por omissão, só faz 5 pedidos ao mesmo tempo ao mesmo servidor. */
-        const val PEDIDOS_EM_PARALELO = 5
+        private const val PEDIDOS_EM_PARALELO = 5
     }
 }

@@ -1,5 +1,8 @@
 package ocorrencias.grupo2.pda.estga.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -34,16 +38,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.RemoteImage
+import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -56,10 +67,38 @@ fun IncidentDetailScreen(
     viewModel: IncidentDetailViewModel,
     photosApi: PhotosApi = PhotosApi(),
     onBackClick: () -> Unit = {},
-    onViewOnMapClick: () -> Unit = {},
+    onViewOnMapClick: (incidentId: Int, lat: Double, lon: Double) -> Unit = { _, _, _ -> },
     onResponsesClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val tracker = remember(context) { LocationTracker(context.applicationContext) }
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val action = pendingAction
+        pendingAction = null
+        if (action != null) {
+            action()
+        } else {
+            viewModel.refreshDistance()
+        }
+    }
+
+    fun triggerWithLocation(action: () -> Unit) {
+        if (tracker.hasPermission()) {
+            action()
+        } else {
+            pendingAction = action
+            permissions.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
     val scrollState = rememberScrollState()
     val photoScrollState = rememberScrollState()
 
@@ -78,23 +117,29 @@ fun IncidentDetailScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Badge REPORTADA e Botão Respostas
+                uiState.errorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
+
+                // Badge estado e Botão Respostas
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFFFFECB3),
-                    ) {
-                        Text(
-                            text = uiState.stateLabel,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF8F6B00),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        )
+                    if (uiState.stateLabel.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFFFFECB3),
+                        ) {
+                            Text(
+                                text = uiState.stateLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF8F6B00),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
                     }
 
                     if (uiState.hasResponses) {
@@ -109,7 +154,14 @@ fun IncidentDetailScreen(
                     }
                 }
 
-                uiState.incidentId?.let { Text("Ocorrência #$it · Dados de exemplo") }
+                uiState.incidentId?.let {
+                    Text(
+                        text = "Ocorrência #$it",
+                        fontSize = 12.sp,
+                        color = cor_texto_secundario,
+                    )
+                }
+
                 // Título
                 Text(
                     text = uiState.title,
@@ -129,34 +181,44 @@ fun IncidentDetailScreen(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = cor_preto,
+                        modifier = Modifier.weight(1f),
                     )
+                    val mapId = uiState.incidentId
+                    val mapLat = uiState.incidentLat
+                    val mapLon = uiState.incidentLon
                     Text(
                         text = "Ver no mapa >",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = cor_primaria,
-                        modifier = Modifier.clickable(onClick = onViewOnMapClick),
+                        modifier = Modifier.clickable(enabled = mapId != null && mapLat != null && mapLon != null) {
+                            if (mapId != null && mapLat != null && mapLon != null) {
+                                onViewOnMapClick(mapId, mapLat, mapLon)
+                            }
+                        },
                     )
                 }
 
-                // Carrossel horizontal de fotos (até 6 imagens default)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(photoScrollState)
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    uiState.photoRefs.forEach { photoRef ->
-                        RemoteImage(
-                            ref = photoRef,
-                            api = photosApi,
-                            contentDescription = "Foto da ocorrência",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(280.dp, 220.dp)
-                                .clip(RoundedCornerShape(16.dp)),
-                        )
+                // Carrossel horizontal de fotos
+                if (uiState.photoRefs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(photoScrollState)
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        uiState.photoRefs.forEach { photoRef ->
+                            RemoteImage(
+                                ref = photoRef,
+                                api = photosApi,
+                                contentDescription = "Foto da ocorrência",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(280.dp, 220.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                            )
+                        }
                     }
                 }
 
@@ -214,7 +276,7 @@ fun IncidentDetailScreen(
                     )
                 }
 
-                // Validações
+                // Validações e Muito relevante
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Validações",
@@ -230,21 +292,39 @@ fun IncidentDetailScreen(
 
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, cor_borda_input),
-                        modifier = Modifier.clickable { },
+                        color = if (uiState.userInteracted) Color(0xFFFFF3E0) else Color.White,
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.userInteracted) Color(0xFFF57C00) else cor_borda_input,
+                        ),
+                        modifier = Modifier.clickable(enabled = uiState.canInteract) {
+                            viewModel.toggleRelevant()
+                        },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Rounded.ThumbUp, contentDescription = null, tint = Color(0xFFF57C00), modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Rounded.ThumbUp,
+                                contentDescription = null,
+                                tint = if (uiState.canInteract || uiState.userInteracted) {
+                                    Color(0xFFF57C00)
+                                } else {
+                                    cor_texto_secundario
+                                },
+                                modifier = Modifier.size(16.dp),
+                            )
                             Text(
                                 text = "Muito relevante (${uiState.votesCount})",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = cor_preto,
+                                color = if (uiState.canInteract || uiState.userInteracted) {
+                                    cor_preto
+                                } else {
+                                    cor_texto_secundario
+                                },
                             )
                         }
                     }
@@ -252,13 +332,23 @@ fun IncidentDetailScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Texto de distância
-                Text(
-                    text = uiState.distanceText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = cor_preto,
-                )
+                // Texto de distância / elegibilidade
+                if (uiState.distanceText.isNotBlank()) {
+                    Text(
+                        text = uiState.distanceText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cor_preto,
+                    )
+                }
+
+                uiState.actionMessage?.let {
+                    MessageBanner(type = MessageType.SUCCESS, text = it)
+                }
+
+                uiState.actionErrorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -268,30 +358,60 @@ fun IncidentDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     OutlinedButton(
-                        onClick = onBackClick,
+                        onClick = { triggerWithLocation(viewModel::invalidateIncident) },
+                        enabled = uiState.canVote,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color(0xFFD32F2F)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.canVote) Color(0xFFD32F2F) else cor_borda_input,
+                        ),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F)),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Invalidar", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        if (uiState.isSubmittingVote) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFFD32F2F),
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (uiState.userInvalidated) "Invalidada" else "Invalidar",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            )
+                        }
                     }
 
                     Button(
-                        onClick = onBackClick,
+                        onClick = { triggerWithLocation(viewModel::validateIncident) },
+                        enabled = uiState.canVote,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00897B)),
                     ) {
-                        Icon(Icons.Rounded.Done, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Validar", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        if (uiState.isSubmittingVote) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Done, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (uiState.userValidated) "Validada" else "Validar",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
 

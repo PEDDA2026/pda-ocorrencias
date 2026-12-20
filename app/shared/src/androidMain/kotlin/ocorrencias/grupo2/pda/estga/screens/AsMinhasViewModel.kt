@@ -36,12 +36,12 @@ class AsMinhasViewModel(
             _uiState.update { it.copy(isLoading = true) }
             val states = stateRepository.getStates()
             val statesByCode = states.associateBy { it.dbCode }
-            val items = incidentRepository.getIncidentsFeed(statesByCode)
+            val items = incidentRepository.getMyIncidents(statesByCode)
 
             _uiState.update {
                 it.copy(
                     availableStates = states,
-                    incidents = items.take(1),
+                    incidents = items,
                     isLoading = false,
                 )
             }
