@@ -47,7 +47,6 @@ import ocorrencias.grupo2.pda.estga.screens.IncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentResponseScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentResponseViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
-import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapViewModel
 import ocorrencias.grupo2.pda.estga.screens.LoginScreen
@@ -167,12 +166,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
     NavHost(navController, startDestination = "incidentsFeed") {
         composable("incidentsFeed") { entrada ->
             IncidentsFeedScreen(
-                viewModel = modeloDeEcra(modelos, entrada) {
-                    IncidentsFeedViewModel(
-                        stateRepository = estados,
-                        incidentRepository = ocorrencias,
-                    )
-                },
+                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarFeedViewModel() },
                 onMapClick = { navController.navigate("incidentsMap") },
                 onIncidentClick = { incident ->
                     navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
