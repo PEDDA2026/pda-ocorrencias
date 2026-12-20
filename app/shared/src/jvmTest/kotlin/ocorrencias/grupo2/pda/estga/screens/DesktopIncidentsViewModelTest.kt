@@ -6,35 +6,55 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import ocorrencias.grupo2.pda.estga.admin.DesktopAdminIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
+import ocorrencias.grupo2.pda.estga.api.CreateResponseRequest
+import ocorrencias.grupo2.pda.estga.api.CreateResponseResponse
+import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
+import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
+import ocorrencias.grupo2.pda.estga.api.EntityTechniciansCountsDto
+import ocorrencias.grupo2.pda.estga.api.EntityTechniciansPageDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.ManagedIncidentDto
 import ocorrencias.grupo2.pda.estga.api.Page
+import ocorrencias.grupo2.pda.estga.api.StateCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
-import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
-import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
-import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
+import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
+import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.manager.DesktopManagerIncidentsViewModel
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DesktopIncidentsViewModelTest {
 
-    private fun item(id: Int, stateCode: String) = IncidentFeedItem(
+    private fun incidentSummary(
+        id: Int,
+        stateCode: String = "REPORTADA",
+        isHidden: Boolean = false,
+        x: Double = -8.65,
+        y: Double = 40.64,
+    ) = IncidentSummaryDto(
         id = id,
         title = "Ocorrência $id",
-        category = "🕳️ Buraco na via pública",
-        state = IncidentStateUi.fromDto(StateDto(id, stateCode, "#E08A00", "#FEF3C7")),
+        category = "Buraco na via",
+        state = StateDto(id, stateCode, "#E08A00", "#FEF3C7"),
         freguesiaName = "Glória e Vera Cruz",
         concelhoName = "Aveiro",
         distanceMeters = 0,
-        validationsCount = 0,
-        likesCount = 0,
-        minutesAgo = 10,
+        validationsCount = 2,
+        interactionsCount = 1,
+        dateIso8601 = "2026-04-01T10:00:00Z",
+        isHidden = isHidden,
+        photos = emptyList(),
+        x = x,
+        y = y,
     )
 
     private fun managedIncident(
@@ -43,24 +63,15 @@ class DesktopIncidentsViewModelTest {
         isHidden: Boolean = false,
         invalidationsCount: Int = 0,
     ) = ManagedIncidentDto(
-        incident = IncidentSummaryDto(
-            id = id,
-            title = "Ocorrência $id",
-            category = "Buraco na via",
-            state = StateDto(id, stateCode, "#E08A00", "#FEF3C7"),
-            freguesiaName = "Glória e Vera Cruz",
-            concelhoName = "Aveiro",
-            distanceMeters = 0,
-            validationsCount = 2,
-            interactionsCount = 1,
-            dateIso8601 = "2026-04-01T10:00:00Z",
-            isHidden = isHidden,
-            photos = emptyList(),
-        ),
+        incident = incidentSummary(id, stateCode, isHidden),
         invalidationsCount = invalidationsCount,
     )
 
-    private fun incidentDetail(id: Int, isHidden: Boolean = false) = IncidentDetailDto(
+    private fun incidentDetail(
+        id: Int,
+        stateCode: String = "REPORTADA",
+        isHidden: Boolean = false,
+    ) = IncidentDetailDto(
         id = id,
         title = "Ocorrência $id",
         description = "Descrição detalhada $id",
@@ -68,7 +79,7 @@ class DesktopIncidentsViewModelTest {
         y = 40.64,
         dateIso8601 = "2026-04-01T10:00:00Z",
         isHidden = isHidden,
-        state = StateDto(id, "REPORTADA", "#E08A00", "#FEF3C7"),
+        state = StateDto(id, stateCode, "#E08A00", "#FEF3C7"),
         reporterName = "Cidadão Teste",
         reporterId = 2,
         freguesia = null,
@@ -89,30 +100,73 @@ class DesktopIncidentsViewModelTest {
         hasMore = false,
     )
 
-    private fun repoReturning(
-        provider: () -> AppResult<List<IncidentFeedItem>>,
-    ) = object : IncidentRepository {
-        override suspend fun getIncidentsFeed(statesByCode: Map<String, IncidentStateUi>): List<IncidentFeedItem> =
-            when (val r = provider()) {
-                is AppResult.Success -> r.data
-                is AppResult.Error -> emptyList()
-            }
+    private fun entityPage(
+        items: List<IncidentSummaryDto>,
+        counts: List<StateCountDto> = emptyList(),
+    ) = EntityIncidentsPageDto(
+        page = pageOf(items),
+        counts = counts,
+    )
 
-        override suspend fun getIncidentsFeedResult(
-            statesByCode: Map<String, IncidentStateUi>,
-        ): AppResult<List<IncidentFeedItem>> = provider()
-    }
+    private fun techniciansPage(items: List<EntityTechnicianSummaryDto> = emptyList()) = EntityTechniciansPageDto(
+        page = pageOf(items),
+        counts = EntityTechniciansCountsDto(
+            total = items.size.toLong(),
+            available = items.count { !it.inField }.toLong(),
+            inField = items.count { it.inField }.toLong(),
+        ),
+    )
 
     @Test
-    fun `manager view model loads real incidents and computes accented state counts`() = runTest {
-        val items = listOf(
-            item(1, "REPORTADA"),
-            item(2, "TÉCNICO ATRIBUÍDO"),
-            item(3, "EM ANÁLISE"),
-            item(4, "FECHADA"),
+    fun `manager view model loads entity incidents, server counts, filters, transitions and responds`() = runTest {
+        val summaries = listOf(
+            incidentSummary(1, "REPORTADA"),
+            incidentSummary(2, "TÉCNICO ATRIBUÍDO"),
+            incidentSummary(3, "EM ANÁLISE"),
+            incidentSummary(4, "FECHADA"),
         )
+        val counts = listOf(
+            StateCountDto("REPORTADA", 1),
+            StateCountDto("TÉCNICO ATRIBUÍDO", 1),
+            StateCountDto("EM ANÁLISE", 1),
+            StateCountDto("FECHADA", 1),
+        )
+        val states = listOf(
+            StateDto(1, "REPORTADA", "#E08A00", "#FEF3C7"),
+            StateDto(2, "TÉCNICO ATRIBUÍDO", "#2563EB", "#DBEAFE"),
+            StateDto(3, "EM ANÁLISE", "#7C3AED", "#EDE9FE"),
+            StateDto(4, "FECHADA", "#16A34A", "#DCFCE7"),
+        )
+        val categories = listOf(CategoryDto(10, "Iluminação", 100))
+        val techs = listOf(EntityTechnicianSummaryDto(50, "João Técnico", "joao@pda.pt", false, 0, 0))
+
+        val filterCalls = mutableListOf<IncidentFilter>()
+        val transitions = mutableListOf<Pair<Int, TransitionIncidentRequest>>()
+        val unassignments = mutableListOf<Pair<Int, Int>>()
+        val responses = mutableListOf<Pair<Int, CreateResponseRequest>>()
+
         val vm = DesktopManagerIncidentsViewModel(
-            incidentRepository = repoReturning { AppResult.Success(items) },
+            getEntityIncidents = { filter ->
+                filterCalls += filter
+                AppResult.Success(entityPage(summaries, counts))
+            },
+            getIncidentDetail = { id -> AppResult.Success(incidentDetail(id)) },
+            listStates = { AppResult.Success(states) },
+            listCategories = { AppResult.Success(categories) },
+            listTechnicians = { AppResult.Success(techniciansPage(techs)) },
+            transitionIncident = { id, req ->
+                transitions += id to req
+                AppResult.Success(Unit)
+            },
+            unassignTechnician = { incidentId, technicianId ->
+                unassignments += incidentId to technicianId
+                AppResult.Success(Unit)
+            },
+            createResponse = { id, req ->
+                responses += id to req
+                AppResult.Success(CreateResponseResponse(id = 900))
+            },
+            entityName = "Câmara Municipal de Aveiro",
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -121,10 +175,61 @@ class DesktopIncidentsViewModelTest {
             val state = vm.uiState.value
             assertFalse(state.isLoading)
             assertNull(state.errorMessage)
-            assertEquals(items, state.incidents)
-            assertEquals(2, state.countPorTratar)
-            assertEquals(1, state.countEmAnalise)
-            assertEquals(1, state.countResolvidas)
+            assertEquals(4, state.incidents.size)
+            assertEquals(4L, state.countTotal)
+            assertEquals(2L, state.countPorTratar)
+            assertEquals(1L, state.countEmAnalise)
+            assertEquals(1L, state.countResolvidas)
+            assertEquals(50, state.selectedTechnicianIdToAssign)
+            assertEquals(states, state.states)
+            assertEquals(categories, state.categories)
+
+            // Filter by state, category and withoutTechnician
+            vm.onStateSelected(1)
+            runCurrent()
+            assertEquals(1, filterCalls.last().stateId)
+
+            vm.onCategorySelected(10)
+            runCurrent()
+            assertEquals(10, filterCalls.last().categoryId)
+
+            vm.onToggleWithoutTechnician()
+            runCurrent()
+            assertEquals(true, filterCalls.last().withoutTechnician)
+
+            // Select an incident, load detail, assign, unassign, close & respond
+            val first = vm.uiState.value.incidents.first()
+            vm.onIncidentSelected(first)
+            runCurrent()
+            assertEquals("Descrição detalhada 1", vm.uiState.value.selectedDetail?.description)
+
+            vm.onAssignTechnicianClick()
+            runCurrent()
+            assertEquals(
+                1 to TransitionIncidentRequest(IncidentStates.ASSIGNED_TECHNICIAN, technicianId = 50),
+                transitions.last(),
+            )
+            assertEquals("Técnico atribuído à ocorrência #1.", vm.uiState.value.actionMessage)
+
+            vm.onUnassignTechnicianClick(50)
+            runCurrent()
+            assertEquals(listOf(1 to 50), unassignments)
+            assertEquals("Técnico removido da ocorrência #1.", vm.uiState.value.actionMessage)
+
+            vm.onCloseIncidentClick()
+            runCurrent()
+            assertEquals(1 to TransitionIncidentRequest(IncidentStates.CLOSED), transitions.last())
+            assertEquals("Ocorrência #1 fechada.", vm.uiState.value.actionMessage)
+
+            vm.onResponseTextChanged("Equipa no local.")
+            vm.onSendResponseClick()
+            runCurrent()
+            val (respIncidentId, respReq) = responses.single()
+            assertEquals(1, respIncidentId)
+            assertEquals("Equipa no local.", respReq.description)
+            assertNotNull(UUID.fromString(respReq.clientId))
+            assertEquals("", vm.uiState.value.responseText)
+            assertEquals("Resposta enviada com sucesso.", vm.uiState.value.actionMessage)
         } finally {
             vm.limpar()
         }
@@ -133,7 +238,13 @@ class DesktopIncidentsViewModelTest {
     @Test
     fun `manager view model keeps empty list instead of falling back to mocks`() = runTest {
         val vm = DesktopManagerIncidentsViewModel(
-            incidentRepository = repoReturning { AppResult.Success(emptyList()) },
+            getEntityIncidents = { AppResult.Success(entityPage(emptyList(), emptyList())) },
+            getIncidentDetail = { AppResult.NoConnection() },
+            listStates = { AppResult.Success(emptyList()) },
+            listCategories = { AppResult.Success(emptyList()) },
+            listTechnicians = { AppResult.Success(techniciansPage()) },
+            transitionIncident = { _, _ -> AppResult.Success(Unit) },
+            createResponse = { _, _ -> AppResult.Success(CreateResponseResponse(1)) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -143,9 +254,9 @@ class DesktopIncidentsViewModelTest {
             assertFalse(state.isLoading)
             assertNull(state.errorMessage)
             assertTrue(state.incidents.isEmpty())
-            assertEquals(0, state.countPorTratar)
-            assertEquals(0, state.countEmAnalise)
-            assertEquals(0, state.countResolvidas)
+            assertEquals(0L, state.countPorTratar)
+            assertEquals(0L, state.countEmAnalise)
+            assertEquals(0L, state.countResolvidas)
         } finally {
             vm.limpar()
         }
@@ -153,9 +264,15 @@ class DesktopIncidentsViewModelTest {
 
     @Test
     fun `manager view model surfaces connection error and recovers on retry`() = runTest {
-        var nextResult: AppResult<List<IncidentFeedItem>> = AppResult.NoConnection()
+        var nextResult: AppResult<EntityIncidentsPageDto> = AppResult.NoConnection()
         val vm = DesktopManagerIncidentsViewModel(
-            incidentRepository = repoReturning { nextResult },
+            getEntityIncidents = { nextResult },
+            getIncidentDetail = { AppResult.NoConnection() },
+            listStates = { AppResult.Success(emptyList()) },
+            listCategories = { AppResult.Success(emptyList()) },
+            listTechnicians = { AppResult.Success(techniciansPage()) },
+            transitionIncident = { _, _ -> AppResult.Success(Unit) },
+            createResponse = { _, _ -> AppResult.Success(CreateResponseResponse(1)) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -164,14 +281,18 @@ class DesktopIncidentsViewModelTest {
             assertEquals("Sem ligação ao servidor.", vm.uiState.value.errorMessage)
             assertTrue(vm.uiState.value.incidents.isEmpty())
 
-            val loaded = listOf(item(1, "REPORTADA"))
-            nextResult = AppResult.Success(loaded)
+            nextResult = AppResult.Success(
+                entityPage(
+                    items = listOf(incidentSummary(1, "REPORTADA")),
+                    counts = listOf(StateCountDto("REPORTADA", 1)),
+                ),
+            )
             vm.loadData()
             runCurrent()
 
             assertNull(vm.uiState.value.errorMessage)
-            assertEquals(loaded, vm.uiState.value.incidents)
-            assertEquals(1, vm.uiState.value.countPorTratar)
+            assertEquals(1, vm.uiState.value.incidents.size)
+            assertEquals(1L, vm.uiState.value.countPorTratar)
         } finally {
             vm.limpar()
         }

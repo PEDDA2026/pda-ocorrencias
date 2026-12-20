@@ -1,16 +1,32 @@
 package ocorrencias.grupo2.pda.estga.manager
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,16 +39,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import ocorrencias.grupo2.pda.estga.api.EntityTeamMemberDto
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun DesktopManagerGestoresScreen(
-    viewModel: DesktopManagerGestoresViewModel = viewModel { DesktopManagerGestoresViewModel() },
+    viewModel: DesktopManagerGestoresViewModel,
     onLogoutClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
-    onTabSelected: (ManagerNavTab) -> Unit = {}
+    onTabSelected: (ManagerNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -41,20 +59,19 @@ fun DesktopManagerGestoresScreen(
         selectedTab = ManagerNavTab.GESTORES,
         onTabSelected = onTabSelected,
         onLogoutClick = onLogoutClick,
-        onProfileClick = onProfileClick
+        onProfileClick = onProfileClick,
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Esquerda - LISTA DE GESTORES
+            // Esquerda - LISTA DE GESTORES DA ENTIDADE
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Pesquisa
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
@@ -65,63 +82,124 @@ fun DesktopManagerGestoresScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                    )
+                    ),
                 )
 
-                // Lista de Gestores
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(uiState.gestores, key = { it.id }) { gestor ->
-                        val isSelected = when (val state = uiState.rightPanelState) {
-                            is GestoresRightPanelState.Edit -> state.gestor.id == gestor.id
-                            else -> false
-                        }
+                uiState.errorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
+                uiState.actionMessage?.let {
+                    MessageBanner(type = MessageType.SUCCESS, text = it)
+                }
 
-                        GestorListItem(
-                            gestor = gestor,
-                            isSelected = isSelected,
-                            onClick = {
-                                if (isSelected) viewModel.resetToCreateMode()
-                                else viewModel.onGestorSelected(gestor)
+                when {
+                    uiState.isLoading && uiState.gestores.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+
+                    uiState.gestores.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Sem gestores encontrados.", fontSize = 14.sp, color = Color.DarkGray)
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(uiState.gestores, key = { it.id }) { gestor ->
+                                GestorListItem(gestor = gestor)
                             }
-                        )
+                        }
                     }
                 }
             }
 
-            // Direita - PAINEL DE ACÃO (Criar, Editar)
+            // Direita - CRIAR NOVO GESTOR DA ENTIDADE (sem edição de pares)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(12.dp))
                     .background(cor_fundo_feed)
-                    .padding(24.dp)
+                    .padding(24.dp),
             ) {
-                when (val panelState = uiState.rightPanelState) {
-                    is GestoresRightPanelState.Create -> GestorRightPanelCreateMode(
-                        formName = uiState.formName,
-                        onFormNameChanged = { viewModel.onFormNameChanged(it) },
-                        formEmail = uiState.formEmail,
-                        onFormEmailChanged = { viewModel.onFormEmailChanged(it) },
-                        formPassword = uiState.formPassword,
-                        onFormPasswordChanged = { viewModel.onFormPasswordChanged(it) },
-                        formConfirmPassword = uiState.formConfirmPassword,
-                        onFormConfirmPasswordChanged = { viewModel.onFormConfirmPasswordChanged(it) },
-                        onCancelClick = { viewModel.resetToCreateMode() },
-                        onCreateClick = { /* logica criar conta mais tarde */ }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text("Criar gestor da entidade", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(
+                        text = "Podes criar novos gestores para a tua entidade. Para editar a tua própria conta usa o Perfil.",
+                        fontSize = 12.sp,
+                        color = Color.DarkGray,
                     )
-                    is GestoresRightPanelState.Edit -> GestorRightPanelEditMode(
-                        gestor = panelState.gestor,
-                        formName = uiState.formName,
-                        onFormNameChanged = { viewModel.onFormNameChanged(it) },
-                        formEmail = uiState.formEmail,
-                        onFormEmailChanged = { viewModel.onFormEmailChanged(it) },
-                        onCancelClick = { viewModel.resetToCreateMode() },
-                        onApplyClick = { viewModel.resetToCreateMode() }
+
+                    OutlinedTextField(
+                        value = uiState.formName,
+                        onValueChange = viewModel::onFormNameChanged,
+                        label = { Text("Nome") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
                     )
+                    OutlinedTextField(
+                        value = uiState.formEmail,
+                        onValueChange = viewModel::onFormEmailChanged,
+                        label = { Text("Email") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
+                    )
+                    OutlinedTextField(
+                        value = uiState.formPassword,
+                        onValueChange = viewModel::onFormPasswordChanged,
+                        label = { Text("Password inicial") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
+                    )
+                    OutlinedTextField(
+                        value = uiState.formConfirmPassword,
+                        onValueChange = viewModel::onFormConfirmPasswordChanged,
+                        label = { Text("Confirmar password") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                        ),
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Button(
+                            onClick = { viewModel.createGestor() },
+                            enabled = !uiState.isSubmitting,
+                            colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
+                            shape = RoundedCornerShape(20.dp),
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Criar gestor", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (uiState.isSubmitting) "A criar..." else "Criar conta")
+                        }
+                    }
                 }
             }
         }
@@ -129,148 +207,36 @@ fun DesktopManagerGestoresScreen(
 }
 
 @Composable
-private fun GestorListItem(
-    gestor: GestorFeedItem,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
+private fun GestorListItem(gestor: EntityTeamMemberDto) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) Color(0xFFD0F0C0) else Color.White,
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }
+        color = Color.White,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(16.dp),
         ) {
-            Text(text = gestor.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(text = gestor.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
+                if (gestor.isBlocked) {
+                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFFFEBEE)) {
+                        Text(
+                            text = "Bloqueado",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFC62828),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(text = gestor.email, fontSize = 12.sp, color = Color.DarkGray)
-        }
-    }
-}
-
-@Composable
-private fun GestorRightPanelCreateMode(
-    formName: String,
-    onFormNameChanged: (String) -> Unit,
-    formEmail: String,
-    onFormEmailChanged: (String) -> Unit,
-    formPassword: String,
-    onFormPasswordChanged: (String) -> Unit,
-    formConfirmPassword: String,
-    onFormConfirmPasswordChanged: (String) -> Unit,
-    onCancelClick: () -> Unit,
-    onCreateClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Gestor", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-
-        OutlinedTextField(
-            value = formName, onValueChange = onFormNameChanged,
-            placeholder = { Text("Nome") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-        OutlinedTextField(
-            value = formEmail, onValueChange = onFormEmailChanged,
-            placeholder = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-        OutlinedTextField(
-            value = formPassword, onValueChange = onFormPasswordChanged,
-            placeholder = { Text("Password Inicial") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-        OutlinedTextField(
-            value = formConfirmPassword, onValueChange = onFormConfirmPasswordChanged,
-            placeholder = { Text("Confirmar Password") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = onCancelClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.padding(end = 12.dp)
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancelar", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Cancelar")
-            }
-            Button(
-                onClick = onCreateClick,
-                colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = "Criar Conta", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Criar Conta")
-            }
-        }
-    }
-}
-
-@Composable
-private fun GestorRightPanelEditMode(
-    gestor: GestorFeedItem,
-    formName: String,
-    onFormNameChanged: (String) -> Unit,
-    formEmail: String,
-    onFormEmailChanged: (String) -> Unit,
-    onCancelClick: () -> Unit,
-    onApplyClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Gestor", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-
-        OutlinedTextField(
-            value = formName, onValueChange = onFormNameChanged,
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-        OutlinedTextField(
-            value = formEmail, onValueChange = onFormEmailChanged,
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = onCancelClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.padding(end = 12.dp)
-            ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancelar", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Cancelar")
-            }
-            Button(
-                onClick = onApplyClick,
-                colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Icon(Icons.Rounded.Check, contentDescription = "Aplicar", modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Aplicar")
-            }
         }
     }
 }

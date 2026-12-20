@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ class IncidentCardComponent(
     val newBadgeText: String = "NOVO",
     val emptyCategoryText: String = "Sem categoria",
     val emptyTitleText: String = "Sem título",
+    val border: BorderStroke? = null,
 ) : UiComponent {
 
     private val stateBadge = StateBadgeComponent(incident.state)
@@ -48,6 +50,7 @@ class IncidentCardComponent(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+            border = border,
         ) {
             Column(
                 modifier = Modifier
@@ -128,6 +131,7 @@ fun IncidentCard(
     newBadgeText: String = "NOVO",
     emptyCategoryText: String = "Sem categoria",
     emptyTitleText: String = "Sem título",
+    border: BorderStroke? = null,
 ) = IncidentCardComponent(
     incident = incident,
     onClick = onClick,
@@ -135,6 +139,7 @@ fun IncidentCard(
     newBadgeText = newBadgeText,
     emptyCategoryText = emptyCategoryText,
     emptyTitleText = emptyTitleText,
+    border = border,
 ).Render(modifier)
 
 @Preview

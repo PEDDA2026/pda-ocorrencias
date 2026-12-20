@@ -1,8 +1,21 @@
 package ocorrencias.grupo2.pda.estga.manager
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,7 +23,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,18 +46,23 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import ocorrencias.grupo2.pda.estga.api.EntityTechnicianDetailDto
+import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
+import ocorrencias.grupo2.pda.estga.api.TechnicianAvailabilityFilter
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun DesktopManagerTechniciansScreen(
-    viewModel: DesktopManagerTechniciansViewModel = viewModel { DesktopManagerTechniciansViewModel() },
+    viewModel: DesktopManagerTechniciansViewModel,
     onLogoutClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
-    onTabSelected: (ManagerNavTab) -> Unit = {}
+    onTabSelected: (ManagerNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -43,30 +71,43 @@ fun DesktopManagerTechniciansScreen(
         selectedTab = ManagerNavTab.TECNICOS,
         onTabSelected = onTabSelected,
         onLogoutClick = onLogoutClick,
-        onProfileClick = onProfileClick
+        onProfileClick = onProfileClick,
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Esquerda - LISTA DE TÉCNICOS
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Cartões de Totais
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    StatusCard(title = "Total Técnicos", count = uiState.countTotal.toString(), countColor = Color(0xFFE65100), modifier = Modifier.weight(1f))
-                    StatusCard(title = "Disponíveis", count = uiState.countAvailable.toString(), countColor = Color(0xFF1565C0), modifier = Modifier.weight(1f))
-                    StatusCard(title = "No terreno", count = uiState.countInField.toString(), countColor = Color(0xFF7E57C2), modifier = Modifier.weight(1f))
+                    StatusCard(
+                        title = "Total Técnicos",
+                        count = uiState.countTotal.toString(),
+                        countColor = Color(0xFFE65100),
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatusCard(
+                        title = "Disponíveis",
+                        count = uiState.countAvailable.toString(),
+                        countColor = Color(0xFF1565C0),
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatusCard(
+                        title = "No terreno",
+                        count = uiState.countInField.toString(),
+                        countColor = Color(0xFF7E57C2),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
-                // Pesquisa
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
@@ -77,95 +118,125 @@ fun DesktopManagerTechniciansScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                    )
+                    ),
                 )
 
-                // Chips
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFFD0F0C0),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val filterTodas = "Todas"
-                    val filterDisponiveis = "Disponíveis"
-                    val filterNoTerreno = "No terreno"
-
                     FilterChip(
-                        selected = uiState.activeFilter == filterTodas,
-                        onClick = { viewModel.setFilter(filterTodas) },
-                        label = { Text("Todas (${uiState.countTotal})") },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFFD0F0C0))
+                        selected = uiState.activeFilter == TechnicianAvailabilityFilter.ALL,
+                        onClick = { viewModel.setFilter(TechnicianAvailabilityFilter.ALL) },
+                        label = { Text("Todos (${uiState.countTotal})") },
+                        colors = chipColors,
                     )
                     FilterChip(
-                        selected = uiState.activeFilter == filterDisponiveis,
-                        onClick = { viewModel.setFilter(filterDisponiveis) },
-                        label = { Text("Disponíveis (${uiState.countAvailable})") }
+                        selected = uiState.activeFilter == TechnicianAvailabilityFilter.AVAILABLE,
+                        onClick = { viewModel.setFilter(TechnicianAvailabilityFilter.AVAILABLE) },
+                        label = { Text("Disponíveis (${uiState.countAvailable})") },
+                        colors = chipColors,
                     )
                     FilterChip(
-                        selected = uiState.activeFilter == filterNoTerreno,
-                        onClick = { viewModel.setFilter(filterNoTerreno) },
-                        label = { Text("No terreno (${uiState.countInField})") }
+                        selected = uiState.activeFilter == TechnicianAvailabilityFilter.IN_FIELD,
+                        onClick = { viewModel.setFilter(TechnicianAvailabilityFilter.IN_FIELD) },
+                        label = { Text("No terreno (${uiState.countInField})") },
+                        colors = chipColors,
                     )
                 }
 
-                // Lista de Técnicos
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Filtragem visual básica baseada na tab
-                    val visibleTechnicians = if (uiState.activeFilter == "Todas") {
-                        uiState.technicians
-                    } else {
-                        uiState.technicians.filter { it.status == uiState.activeFilter }
+                uiState.errorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
+                uiState.actionMessage?.let {
+                    MessageBanner(type = MessageType.SUCCESS, text = it)
+                }
+
+                when {
+                    uiState.isLoading && uiState.technicians.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
                     }
 
-                    items(visibleTechnicians, key = { it.id }) { tech ->
-                        TechnicianListItem(
-                            technician = tech,
-                            onDetailsClick = { viewModel.onShowDetails(tech) },
-                            onAssignClick = { viewModel.onShowAssign(tech) }
-                        )
+                    uiState.technicians.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Sem técnicos encontrados.", fontSize = 14.sp, color = Color.DarkGray)
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(uiState.technicians, key = { it.id }) { tech ->
+                                val isSelected = when (val p = uiState.rightPanelState) {
+                                    is RightPanelState.Details -> p.technician.id == tech.id
+                                    is RightPanelState.Assign -> p.technician.id == tech.id
+                                    RightPanelState.Create -> false
+                                }
+                                TechnicianListItem(
+                                    technician = tech,
+                                    isSelected = isSelected,
+                                    onDetailsClick = { viewModel.onShowDetails(tech) },
+                                    onAssignClick = { viewModel.onShowAssign(tech) },
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Direita - PAINEL DE ACÃO (Criar, Detalhes, Atribuir)
+            // Direita - PAINEL DE AÇÃO (Criar, Detalhes, Atribuir)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(12.dp))
                     .background(cor_fundo_feed)
-                    .padding(24.dp)
+                    .padding(24.dp),
             ) {
                 when (val panelState = uiState.rightPanelState) {
                     is RightPanelState.Create -> RightPanelCreateMode(
                         formName = uiState.formName,
-                        onFormNameChanged = { viewModel.onFormNameChanged(it) },
+                        onFormNameChanged = viewModel::onFormNameChanged,
                         formEmail = uiState.formEmail,
-                        onFormEmailChanged = { viewModel.onFormEmailChanged(it) },
+                        onFormEmailChanged = viewModel::onFormEmailChanged,
                         formPassword = uiState.formPassword,
-                        onFormPasswordChanged = { viewModel.onFormPasswordChanged(it) },
+                        onFormPasswordChanged = viewModel::onFormPasswordChanged,
                         formConfirmPassword = uiState.formConfirmPassword,
-                        onFormConfirmPasswordChanged = { viewModel.onFormConfirmPasswordChanged(it) },
-                        onCreateClick = { /* Criar conta logica aqui dps */ }
+                        onFormConfirmPasswordChanged = viewModel::onFormConfirmPasswordChanged,
+                        isSubmitting = uiState.isSubmitting,
+                        onCreateClick = viewModel::submitCreateTechnician,
                     )
+
                     is RightPanelState.Details -> RightPanelDetailsMode(
-                        technician = panelState.technician,
+                        detail = uiState.selectedDetail,
+                        isLoadingDetail = uiState.isLoadingDetail,
                         formName = uiState.formName,
-                        onFormNameChanged = { viewModel.onFormNameChanged(it) },
+                        onFormNameChanged = viewModel::onFormNameChanged,
                         formEmail = uiState.formEmail,
-                        onFormEmailChanged = { viewModel.onFormEmailChanged(it) },
+                        onFormEmailChanged = viewModel::onFormEmailChanged,
                         formPassword = uiState.formPassword,
-                        onFormPasswordChanged = { viewModel.onFormPasswordChanged(it) },
-                        assignedIncidents = uiState.assignedIncidents,
-                        historicalResponses = uiState.historicalResponses,
-                        onCancelClick = { viewModel.resetToCreateMode() },
-                        onApplyClick = { viewModel.resetToCreateMode() }
+                        onFormPasswordChanged = viewModel::onFormPasswordChanged,
+                        formConfirmPassword = uiState.formConfirmPassword,
+                        onFormConfirmPasswordChanged = viewModel::onFormConfirmPasswordChanged,
+                        isSubmitting = uiState.isSubmitting,
+                        onCancelClick = viewModel::resetToCreateMode,
+                        onApplyClick = viewModel::submitUpdateTechnician,
                     )
+
                     is RightPanelState.Assign -> RightPanelAssignMode(
                         technician = panelState.technician,
-                        openIncidents = uiState.openIncidentsToAssign
+                        openIncidents = uiState.openIncidentsToAssign,
+                        isLoadingOpenIncidents = uiState.isLoadingOpenIncidents,
+                        isSubmitting = uiState.isSubmitting,
+                        onAssignIncidentClick = viewModel::assignIncidentToCurrentTechnician,
+                        onCloseClick = viewModel::resetToCreateMode,
                     )
                 }
             }
@@ -176,68 +247,92 @@ fun DesktopManagerTechniciansScreen(
 @Composable
 private fun StatusCard(title: String, count: String, countColor: Color, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.height(96.dp),
+        modifier = modifier.height(88.dp),
         shape = RoundedCornerShape(12.dp),
-        color = cor_fundo_feed
+        color = cor_fundo_feed,
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(text = title, fontSize = 11.sp, color = Color.DarkGray)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = count, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = countColor)
+            Text(text = count, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = countColor)
         }
     }
 }
 
 @Composable
 private fun TechnicianListItem(
-    technician: TechnicianFeedItem,
+    technician: EntityTechnicianSummaryDto,
+    isSelected: Boolean,
     onDetailsClick: () -> Unit,
-    onAssignClick: () -> Unit
+    onAssignClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color.White,
-        modifier = Modifier.fillMaxWidth()
+        border = if (isSelected) BorderStroke(1.dp, Color.Black) else BorderStroke(1.dp, Color(0xFFE5E7EB)),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth().clickable { onDetailsClick() },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = technician.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(text = technician.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (technician.inField) Color(0xFFEDE7F6) else Color(0xFFE8F5E9),
+                    ) {
+                        Text(
+                            text = if (technician.inField) "No terreno" else "Disponível",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (technician.inField) Color(0xFF5E35B1) else Color(0xFF2E7D32),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(text = technician.email, fontSize = 12.sp, color = Color.DarkGray)
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(text = "${technician.assignedIncidentsCount} ocorrências atribuídas desde há 1 dias", fontSize = 11.sp, color = Color.Gray)
+                Text(
+                    text = "${technician.openCount} em aberto · ${technician.assignedCount} atribuídas no total",
+                    fontSize = 11.sp,
+                    color = Color.Gray,
+                )
             }
-            
+
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Detalhes",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF1976D2), // Azul
-                    modifier = Modifier.clickable { onDetailsClick() }
+                    color = Color(0xFF1976D2),
+                    modifier = Modifier.clickable { onDetailsClick() },
                 )
 
                 OutlinedButton(
                     onClick = onAssignClick,
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = cor_primaria),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, cor_primaria),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp)
+                    border = BorderStroke(1.dp, cor_primaria),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp),
                 ) {
-                    Text("Atribuir a Ocorrência", fontSize = 12.sp)
+                    Text("Atribuir", fontSize = 12.sp)
                 }
             }
         }
@@ -254,53 +349,63 @@ private fun RightPanelCreateMode(
     onFormPasswordChanged: (String) -> Unit,
     formConfirmPassword: String,
     onFormConfirmPasswordChanged: (String) -> Unit,
-    onCreateClick: () -> Unit
+    isSubmitting: Boolean,
+    onCreateClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Criar conta técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-        
+        Text("Criar conta de técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+
         OutlinedTextField(
-            value = formName, onValueChange = onFormNameChanged,
-            placeholder = { Text("Nome") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            value = formName,
+            onValueChange = onFormNameChanged,
+            label = { Text("Nome") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formEmail, onValueChange = onFormEmailChanged,
-            placeholder = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formEmail,
+            onValueChange = onFormEmailChanged,
+            label = { Text("Email") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formPassword, onValueChange = onFormPasswordChanged,
-            placeholder = { Text("Password inicial") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formPassword,
+            onValueChange = onFormPasswordChanged,
+            label = { Text("Password inicial") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formConfirmPassword, onValueChange = onFormConfirmPasswordChanged,
-            placeholder = { Text("Confirmar Password") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formConfirmPassword,
+            onValueChange = onFormConfirmPasswordChanged,
+            label = { Text("Confirmar password") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = onCreateClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDCDCDC), contentColor = Color.Gray),
-                shape = RoundedCornerShape(20.dp)
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
+                shape = RoundedCornerShape(20.dp),
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = "Criar conta", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Criar conta")
+                Text(if (isSubmitting) "A criar..." else "Criar conta")
             }
         }
     }
@@ -308,113 +413,191 @@ private fun RightPanelCreateMode(
 
 @Composable
 private fun RightPanelDetailsMode(
-    technician: TechnicianFeedItem,
+    detail: EntityTechnicianDetailDto?,
+    isLoadingDetail: Boolean,
     formName: String,
     onFormNameChanged: (String) -> Unit,
     formEmail: String,
     onFormEmailChanged: (String) -> Unit,
     formPassword: String,
     onFormPasswordChanged: (String) -> Unit,
-    assignedIncidents: List<IncidentFeedItem>,
-    historicalResponses: List<TechnicianResponseItem>,
+    formConfirmPassword: String,
+    onFormConfirmPasswordChanged: (String) -> Unit,
+    isSubmitting: Boolean,
     onCancelClick: () -> Unit,
-    onApplyClick: () -> Unit
+    onApplyClick: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Editar técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+
                 OutlinedTextField(
-                    value = formName, onValueChange = onFormNameChanged,
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+                    value = formName,
+                    onValueChange = onFormNameChanged,
+                    label = { Text("Nome") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                 )
                 OutlinedTextField(
-                    value = formEmail, onValueChange = onFormEmailChanged,
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+                    value = formEmail,
+                    onValueChange = onFormEmailChanged,
+                    label = { Text("Email") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                 )
                 OutlinedTextField(
-                    value = formPassword, onValueChange = onFormPasswordChanged,
-                    placeholder = { Text("********") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    value = formPassword,
+                    onValueChange = onFormPasswordChanged,
+                    label = { Text("Nova password (opcional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                 )
-                
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (formPassword.isNotBlank()) {
+                    OutlinedTextField(
+                        value = formConfirmPassword,
+                        onValueChange = onFormConfirmPasswordChanged,
+                        label = { Text("Confirmar nova password") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Button(
                         onClick = onCancelClick,
+                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
                         shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.padding(end = 12.dp)
+                        modifier = Modifier.padding(end = 12.dp),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cancelar", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Voltar", modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Cancelar")
+                        Text("Voltar")
                     }
                     Button(
                         onClick = onApplyClick,
+                        enabled = !isSubmitting,
                         colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                        shape = RoundedCornerShape(20.dp)
+                        shape = RoundedCornerShape(20.dp),
                     ) {
-                        Icon(Icons.Rounded.Check, contentDescription = "Aplicar", modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = "Guardar", modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Aplicar")
+                        Text(if (isSubmitting) "A guardar..." else "Guardar")
                     }
                 }
             }
         }
-        
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Ocorrências atribuídas · ${assignedIncidents.size} em aberto", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                
-                if (assignedIncidents.isEmpty()) {
-                    Text("O técnico tem 0 ocorrências atribuídas neste momento.", fontSize = 13.sp, color = Color.DarkGray)
-                } else {
-                    assignedIncidents.forEach { incident ->
-                        IncidentCard(incident = incident, onClick = {})
-                    }
+
+        if (isLoadingDetail && detail == null) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = cor_primaria)
+                    Text("A carregar histórico do técnico...", fontSize = 12.sp, color = Color.DarkGray)
                 }
             }
-        }
-        
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Respostas a Ocorrências", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-                
-                if (historicalResponses.isEmpty()) {
-                    Text("Ainda sem respostas registadas.", fontSize = 13.sp, color = Color.DarkGray)
-                } else {
-                    historicalResponses.forEach { response ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(response.incidentTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
-                                        Text("${response.responderName} · Respondida há ${response.timeAgo}", fontSize = 11.sp, color = Color.Gray)
-                                    }
-                                    Text("Ocorrência #${response.incidentId}", fontSize = 12.sp, color = Color(0xFF1976D2), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text("Resposta", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Surface(
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.LightGray),
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color.Transparent
+        } else if (detail != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Ocorrências atribuídas (${detail.assignedIncidents.size} · ${detail.openCount} em aberto)",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black,
+                    )
+                    if (detail.assignedIncidents.isEmpty()) {
+                        Text("Sem ocorrências atribuídas neste momento.", fontSize = 13.sp, color = Color.DarkGray)
+                    } else {
+                        detail.assignedIncidents.forEach { assigned ->
+                            val stateUi = IncidentStateUi.fromDto(assigned.state)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(response.responseText, fontSize = 13.sp, color = Color.DarkGray, modifier = Modifier.padding(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("#${assigned.id} · ${assigned.title}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.Black)
+                                        Text(
+                                            text = listOf(assigned.freguesiaName, assigned.concelhoName)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · "),
+                                            fontSize = 11.sp,
+                                            color = Color.Gray,
+                                        )
+                                    }
+                                    Surface(shape = RoundedCornerShape(10.dp), color = stateUi.backgroundColor) {
+                                        Text(
+                                            text = stateUi.label,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = stateUi.textColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Respostas a Ocorrências (${detail.responses.size})",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black,
+                    )
+                    if (detail.responses.isEmpty()) {
+                        Text("Ainda sem respostas registadas.", fontSize = 13.sp, color = Color.DarkGray)
+                    } else {
+                        detail.responses.forEach { response ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White,
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            text = response.incidentTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = Color.Black,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = "#${response.incidentId} · ${response.dateIso8601.take(10)}",
+                                            fontSize = 11.sp,
+                                            color = Color.Gray,
+                                        )
+                                    }
+                                    Text(response.description, fontSize = 13.sp, color = Color.DarkGray)
                                 }
                             }
                         }
@@ -427,43 +610,84 @@ private fun RightPanelDetailsMode(
 
 @Composable
 private fun RightPanelAssignMode(
-    technician: TechnicianFeedItem,
-    openIncidents: List<IncidentFeedItem>
+    technician: EntityTechnicianSummaryDto,
+    openIncidents: List<IncidentFeedItem>,
+    isLoadingOpenIncidents: Boolean,
+    isSubmitting: Boolean,
+    onAssignIncidentClick: (Int) -> Unit,
+    onCloseClick: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            
-            OutlinedTextField(
-                value = technician.name, onValueChange = {},
-                modifier = Modifier.fillMaxWidth(), singleLine = true, readOnly = true,
-                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-            )
-            OutlinedTextField(
-                value = technician.email, onValueChange = {},
-                modifier = Modifier.fillMaxWidth(), singleLine = true, readOnly = true,
-                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
-            )
-        }
-        
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Ocorrências por atribuir Técnico", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            
-            // Mock de botão de seleção
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.LightGray),
-                color = Color.White
-            ) {
-                Text("Buraco na estrada", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), fontSize = 12.sp, color = Color.DarkGray)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("Atribuir ocorrência a ${technician.name}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                Text(technician.email, fontSize = 12.sp, color = Color.DarkGray)
             }
-            
-            // Mock de visualização de um incident card
-            if (openIncidents.isNotEmpty()) {
-                IncidentCard(incident = openIncidents.first(), onClick = {})
+            OutlinedButton(
+                onClick = onCloseClick,
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(34.dp),
+            ) {
+                Text("Fechar", fontSize = 12.sp)
+            }
+        }
+
+        Text("Ocorrências por atribuir técnico", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.Black)
+
+        when {
+            isLoadingOpenIncidents -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = cor_primaria)
+                }
+            }
+
+            openIncidents.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Não há ocorrências por atribuir nesta entidade.", fontSize = 13.sp, color = Color.DarkGray)
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(openIncidents, key = { it.id }) { incident ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(bottom = 8.dp),
+                        ) {
+                            IncidentCard(incident = incident, onClick = {})
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                Button(
+                                    onClick = { onAssignIncidentClick(incident.id) },
+                                    enabled = !isSubmitting,
+                                    colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
+                                    shape = RoundedCornerShape(20.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                ) {
+                                    Text(if (isSubmitting) "A atribuir..." else "Atribuir a ${technician.name}", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
