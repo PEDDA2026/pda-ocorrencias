@@ -207,7 +207,47 @@ END;
 $$;
 
 
+-- Notifica quem segue a freguesia da ocorrência, exceto o autor, e devolve os ids das contas notificadas.
+-- Sem freguesia ou sem seguidores, devolve um array vazio.
+CREATE OR REPLACE FUNCTION pr_notify_area(
+    p_incident_id integer
+)
+RETURNS integer[]
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_user_ids integer[];
+BEGIN
+    -- O lock evita deixar uma notificação numa conta apagada em simultâneo.
+    WITH follower AS (
+        SELECT u.id
+          FROM incident i
+          INNER JOIN notification_place np ON np.freguesia = i.freguesia_id
+          INNER JOIN users u ON u.id = np.user_id
+         WHERE i.id = p_incident_id
+           AND u.id <> i.reporter_user_id
+           AND NOT u.is_blocked
+           AND NOT u.is_deleted
+         ORDER BY u.id
+           FOR SHARE OF u
+    ), notified AS (
+        INSERT INTO notification (user_id, incident_id, type, message)
+        SELECT f.id, p_incident_id, 'INCIDENT_ALERT', 'Nova ocorrência numa área que segues.'
+          FROM follower f
+        RETURNING user_id
+    )
+    SELECT COALESCE(array_agg(n.user_id ORDER BY n.user_id), '{}') INTO v_user_ids
+      FROM notified n;
+
+    RETURN v_user_ids;
+END;
+$$;
+
+
+DROP FUNCTION IF EXISTS fn_notifications(integer, timestamptz, integer);
+
 -- Lista notificações do utilizador (as mais recentes, ou apenas as posteriores a p_since).
+-- As de uma ocorrência oculta só são devolvidas ao autor da ocorrência, como em fn_incident_detail.
 CREATE OR REPLACE FUNCTION fn_notifications(
     p_user_id integer,
     p_since   timestamptz DEFAULT NULL,
@@ -219,7 +259,10 @@ RETURNS TABLE (
     type        varchar(40),
     message     text,
     is_read     boolean,
-    created_at  timestamptz
+    created_at  timestamptz,
+    incident_title varchar(150),
+    freguesia_name varchar(150),
+    concelho_name  varchar(100)
 )
 LANGUAGE plpgsql
 STABLE
@@ -239,9 +282,16 @@ BEGIN
         n.type,
         n.message,
         n.is_read,
-        n.created_at
+        n.created_at,
+        i.title,
+        f.name,
+        c.name
     FROM notification n
+    LEFT JOIN incident i  ON i.id = n.incident_id
+    LEFT JOIN freguesia f ON f.id = i.freguesia_id
+    LEFT JOIN concelho c  ON c.id = f.concelho_id
     WHERE n.user_id = p_user_id
+      AND (i.id IS NULL OR NOT i.is_hidden OR i.reporter_user_id = p_user_id)
       AND (p_since IS NULL OR n.created_at > p_since)
     ORDER BY n.created_at DESC, n.id DESC
     LIMIT v_limit;

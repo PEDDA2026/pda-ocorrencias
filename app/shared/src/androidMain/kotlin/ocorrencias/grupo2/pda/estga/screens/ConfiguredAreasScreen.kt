@@ -15,22 +15,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,8 +42,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ocorrencias.grupo2.pda.estga.api.AlertAreaDto
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertAreaGroup
+import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertAreasViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -50,14 +60,14 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun ConfiguredAreasScreen(
-    viewModel: AlertsViewModel,
+    viewModel: AlertAreasViewModel,
     onBackClick: () -> Unit = {},
     onAddAreaClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
     notificationAction: @Composable () -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val scrollState = rememberScrollState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val removeBusy = state.removing.isNotEmpty()
 
     AppTheme {
         Scaffold(
@@ -72,64 +82,155 @@ fun ConfiguredAreasScreen(
                 )
             },
         ) { innerPadding ->
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    text = "Área adicionadas:",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = cor_preto,
-                )
+                if (!state.isAuthenticated) {
+                    item {
+                        Text(
+                            text = "Inicia sessão para gerires as tuas áreas de alerta.",
+                            color = cor_preto,
+                        )
+                    }
+                    return@LazyColumn
+                }
 
-                uiState.configuredAreas.forEach { area ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.White,
-                        shadowElevation = 2.dp,
-                        border = BorderStroke(1.dp, cor_borda_input.copy(alpha = 0.5f)),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            AreaDropdownField("Distrito", area.distrito)
-                            AreaDropdownField("Concelho", area.concelho)
-                            AreaDropdownField("Freguesia", area.freguesia)
+                item(key = "title") {
+                    Text(
+                        text = "Áreas adicionadas:",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = cor_preto,
+                    )
+                }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                Text(
-                                    text = "- Remover area",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = cor_light_red,
-                                    modifier = Modifier.clickable {
-                                        viewModel.removeArea(area.id)
-                                    },
-                                )
-                            }
+                state.listError?.let { message ->
+                    item(key = "error") {
+                        Column {
+                            MessageBanner(type = MessageType.ERROR, text = message)
+                            TextButton(onClick = viewModel::reloadAreas) { Text("Tentar novamente") }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                if (state.isLoading && state.groups.isEmpty()) {
+                    item(key = "loading") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+                } else if (state.groups.isEmpty() && state.listError == null) {
+                    item(key = "empty") {
+                        Text(
+                            text = "Ainda não segues nenhuma área.",
+                            fontSize = 14.sp,
+                            color = cor_texto_secundario,
+                        )
+                    }
+                }
 
-                AlertSettingsButton("Adicionar nova área", Icons.Rounded.Add, onAddAreaClick)
-                notificationAction()
+                items(state.groups, key = { it.concelhoId }) { group ->
+                    AreaGroupCard(
+                        group = group,
+                        removeBusy = removeBusy,
+                        onRemoveGroup = { viewModel.removeGroup(group) },
+                        onRemoveFreguesia = viewModel::removeFreguesia,
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                item(key = "actions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        AlertSettingsButton("Adicionar nova área", Icons.Rounded.Add, onAddAreaClick)
+                        notificationAction()
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AreaGroupCard(
+    group: AlertAreaGroup,
+    removeBusy: Boolean,
+    onRemoveGroup: () -> Unit,
+    onRemoveFreguesia: (AlertAreaDto) -> Unit,
+) {
+    var showFreguesias by rememberSaveable(group.concelhoId) { mutableStateOf(false) }
+    val several = group.freguesias.size > 1
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, cor_borda_input.copy(alpha = 0.5f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AreaDropdownField("Distrito", group.distritoName)
+            AreaDropdownField("Concelho", group.concelhoName)
+            if (several) {
+                AreaDropdownField("Freguesia", "${group.freguesias.size} freguesias")
+                Text(
+                    text = if (showFreguesias) "Esconder freguesias" else "Ver freguesias",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = cor_primaria,
+                    modifier = Modifier.clickable { showFreguesias = !showFreguesias },
+                )
+                if (showFreguesias) {
+                    group.freguesias.forEach { area ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = area.freguesiaName,
+                                fontSize = 15.sp,
+                                color = cor_preto,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RemoveText(
+                                text = "- Remover",
+                                enabled = !removeBusy,
+                                onClick = { onRemoveFreguesia(area) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                AreaDropdownField("Freguesia", group.freguesias.first().freguesiaName)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                RemoveText(text = "- Remover área", enabled = !removeBusy, onClick = onRemoveGroup)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveText(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = if (enabled) cor_light_red else cor_texto_secundario,
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+    )
 }
 
 @Composable
@@ -188,7 +289,7 @@ private fun ConfiguredAreasTopBar(
             Spacer(modifier = Modifier.width(16.dp))
 
             Text(
-                text = "Configurar área de aletras",
+                text = "Configurar áreas de alerta",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,

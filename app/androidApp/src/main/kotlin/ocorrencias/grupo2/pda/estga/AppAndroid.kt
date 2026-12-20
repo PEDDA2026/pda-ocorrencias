@@ -16,6 +16,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -30,12 +31,13 @@ import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.notifications.NotificationPermissionButton
+import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertAreasViewModel
+import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertsViewModel
 import ocorrencias.grupo2.pda.estga.presentation.contas.ProfileViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoApp
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
 import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
-import ocorrencias.grupo2.pda.estga.screens.AlertsViewModel
 import ocorrencias.grupo2.pda.estga.screens.AsMinhasScreen
 import ocorrencias.grupo2.pda.estga.screens.AsMinhasViewModel
 import ocorrencias.grupo2.pda.estga.screens.ChangePasswordScreen
@@ -163,6 +165,10 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         )
     }
 
+    val createAlertAreasViewModel: () -> AlertAreasViewModel = {
+        AlertAreasViewModel(vm.apis.alerts, vm.apis.geo, vm.apis.client.sessionStore)
+    }
+
     NavHost(navController, startDestination = "incidentsFeed") {
         composable("incidentsFeed") { entrada ->
             IncidentsFeedScreen(
@@ -210,29 +216,44 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("alerts") { entrada ->
             AlertsScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
-                onSettingsClick = { navController.navigate("configuredAreas") },
-                onAlertClick = { navController.navigate("incidentDetail") },
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    AlertsViewModel(vm.apis.alerts, vm.apis.client.sessionStore)
+                },
+                onSettingsClick = { navController.navigate("alertAreasGraph") { launchSingleTop = true } },
+                // Um segundo toque, já em transição, não marca nem abre outra ocorrência.
+                canOpen = { entrada.lifecycle.currentState == Lifecycle.State.RESUMED },
+                onOpenIncident = { id ->
+                    navController.navigate("incidentDetail?$ARG_OCORRENCIA=$id") { launchSingleTop = true }
+                },
                 onTabSelected = handleTabSelected,
             )
         }
-        composable("configuredAreas") { entrada ->
-            val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
-            ConfiguredAreasScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
-                onBackClick = { navController.popBackStack() },
-                onAddAreaClick = { navController.navigate("addArea") },
-                onTabSelected = handleTabSelected,
-                notificationAction = { if (sessao != null) NotificationPermissionButton() },
-            )
-        }
-        composable("addArea") { entrada ->
-            AddAreaScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { AlertsViewModel(geoApi = vm.apis.geo) },
-                onBackClick = { navController.popBackStack() },
-                onAreaSaved = { navController.popBackStack() },
-                onTabSelected = handleTabSelected,
-            )
+        navigation(startDestination = "configuredAreas", route = "alertAreasGraph") {
+            composable("configuredAreas") { entrada ->
+                val areasEntry = remember(entrada) { navController.getBackStackEntry("alertAreasGraph") }
+                val areasViewModel = modeloDeEcra(modelos, areasEntry, createAlertAreasViewModel)
+                val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
+                ConfiguredAreasScreen(
+                    viewModel = areasViewModel,
+                    onBackClick = { navController.popBackStack() },
+                    onAddAreaClick = {
+                        // Antes de navegar: num LaunchedEffect, rodar o ecrã apagava a seleção.
+                        areasViewModel.startNewArea()
+                        navController.navigate("addArea") { launchSingleTop = true }
+                    },
+                    onTabSelected = handleTabSelected,
+                    notificationAction = { if (sessao != null) NotificationPermissionButton() },
+                )
+            }
+            composable("addArea") { entrada ->
+                val areasEntry = remember(entrada) { navController.getBackStackEntry("alertAreasGraph") }
+                AddAreaScreen(
+                    viewModel = modeloDeEcra(modelos, areasEntry, createAlertAreasViewModel),
+                    onBackClick = { navController.popBackStack() },
+                    onAreaSaved = { navController.popBackStack() },
+                    onTabSelected = handleTabSelected,
+                )
+            }
         }
         composable("asMinhas") { entrada ->
             AsMinhasScreen(

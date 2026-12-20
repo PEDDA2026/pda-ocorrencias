@@ -109,6 +109,9 @@ AS $$
     OFFSET GREATEST(COALESCE(p_offset, 0), 0);
 $$;
 
+-- Encaminhamento, aqui e em fn_entity_incident_counts: uma categoria e a freguesia da entidade, ou a entidade
+-- que assumiu a ocorrência, mesmo que as áreas e categorias mudem depois. Esta última repete a regra de
+-- fn_incident_responsible_entity, que o Flyway só cria depois deste ficheiro.
 CREATE OR REPLACE FUNCTION fn_incidents_by_entity(
     p_entity_id integer,
     p_text text DEFAULT NULL,
@@ -132,18 +135,30 @@ AS $$
     FROM incident i
     JOIN state s ON i.state_id = s.id
     WHERE NOT i.is_hidden
-      AND EXISTS (
-          SELECT 1
-          FROM incident_category ic
-          JOIN area_expertise ae ON ae.category_id = ic.category_id
-          WHERE ic.incident_id = i.id
-            AND ae.entity_id = p_entity_id
-      )
-      AND EXISTS (
-          SELECT 1
-          FROM area_operation ao
-          WHERE ao.entity_id = p_entity_id
-            AND ao.freguesia_id = i.freguesia_id
+      AND (
+          (
+              EXISTS (
+                  SELECT 1
+                  FROM incident_category ic
+                  JOIN area_expertise ae ON ae.category_id = ic.category_id
+                  WHERE ic.incident_id = i.id
+                    AND ae.entity_id = p_entity_id
+              )
+              AND EXISTS (
+                  SELECT 1
+                  FROM area_operation ao
+                  WHERE ao.entity_id = p_entity_id
+                    AND ao.freguesia_id = i.freguesia_id
+              )
+          )
+          OR p_entity_id = (
+              SELECT u.entity_id
+              FROM assignedTechnician a
+              JOIN users u ON u.id = a.assigned_technician_id
+              WHERE a.incident_id = i.id
+              ORDER BY a.id
+              LIMIT 1
+          )
       )
       AND (
           NULLIF(btrim(p_text), '') IS NULL
@@ -224,18 +239,30 @@ AS $$
     LEFT JOIN incident i
         ON i.state_id = s.id
        AND NOT i.is_hidden
-       AND EXISTS (
-           SELECT 1
-           FROM incident_category ic
-           JOIN area_expertise ae ON ae.category_id = ic.category_id
-           WHERE ic.incident_id = i.id
-             AND ae.entity_id = p_entity_id
-       )
-       AND EXISTS (
-           SELECT 1
-           FROM area_operation ao
-           WHERE ao.entity_id = p_entity_id
-             AND ao.freguesia_id = i.freguesia_id
+       AND (
+           (
+               EXISTS (
+                   SELECT 1
+                   FROM incident_category ic
+                   JOIN area_expertise ae ON ae.category_id = ic.category_id
+                   WHERE ic.incident_id = i.id
+                     AND ae.entity_id = p_entity_id
+               )
+               AND EXISTS (
+                   SELECT 1
+                   FROM area_operation ao
+                   WHERE ao.entity_id = p_entity_id
+                     AND ao.freguesia_id = i.freguesia_id
+               )
+           )
+           OR p_entity_id = (
+               SELECT u.entity_id
+               FROM assignedTechnician a
+               JOIN users u ON u.id = a.assigned_technician_id
+               WHERE a.incident_id = i.id
+               ORDER BY a.id
+               LIMIT 1
+           )
        )
     GROUP BY s.id, s.state
     ORDER BY s.id ASC;

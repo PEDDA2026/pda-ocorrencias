@@ -16,10 +16,14 @@ import ocorrencias.grupo2.pda.estga.repositories.IncidentScope
 import java.sql.ResultSet
 import java.util.UUID
 
-/** A stored incident; [isRepeated] when an earlier request with the same client id had already created it. */
+/**
+ * A stored incident; [isRepeated] when an earlier request with the same client id had already created it.
+ * [notifiedUserIds] are the accounts that follow its freguesia and got a notification.
+ */
 data class CreatedIncident(
     val id: Int,
     val isRepeated: Boolean = false,
+    val notifiedUserIds: List<Int> = emptyList(),
 )
 
 private data class IncidentPageRow(
@@ -321,6 +325,7 @@ suspend fun SessaoBd.createIncident(
         CreatedIncident(
             id = rs.getInt("incident_id"),
             isRepeated = rs.getBoolean("is_repeated"),
+            notifiedUserIds = (rs.getArray("notified_user_ids").array as Array<*>).map { (it as Number).toInt() },
         )
     }.single()
 

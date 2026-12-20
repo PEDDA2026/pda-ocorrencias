@@ -34,7 +34,15 @@ data class NotificationDto(
     val message: String,
     val isRead: Boolean,
     val createdAt: String,
-)
+    val incidentTitle: String? = null,
+    val freguesiaName: String? = null,
+    val concelhoName: String? = null,
+) {
+    companion object {
+        const val TYPE_INCIDENT_ALERT = "INCIDENT_ALERT"
+        const val TYPE_INCIDENT_RESPONSE = "INCIDENT_RESPONSE"
+    }
+}
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

@@ -129,7 +129,7 @@ fun Application.configureRoutes(
 
         // Incident creation (authenticated)
         if (incidentCreator != null) {
-            incidentCreationRoutes(incidentCreator, freguesias, photosStorage)
+            incidentCreationRoutes(incidentCreator, freguesias, photosStorage, publishPush)
         }
 
         // Incident editing (authenticated)

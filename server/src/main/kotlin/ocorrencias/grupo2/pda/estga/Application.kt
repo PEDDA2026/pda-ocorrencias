@@ -207,7 +207,7 @@ private fun iniciarServidor() {
     val freguesias = carregarFreguesias(config)
 
     // Notificações push (PEDDA-54): uma corrotina ouve os avisos e envia-os pelo Firebase.
-    // As rotas recebem-na por publishPush; publicam avisos as respostas (PEDDA-88), as mudanças de estado (PEDDA-86) e as remoções (PEDDA-80).
+    // As rotas recebem-na por publishPush; publicam avisos as ocorrências novas (PEDDA-20), as respostas (PEDDA-88), as mudanças de estado (PEDDA-86) e as remoções (PEDDA-80).
     val pushQueue = PushQueue(
         PushSender(
             devices = DatabaseDeviceRepository(bd),
