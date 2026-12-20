@@ -12,6 +12,10 @@ interface IncidentRepository {
     suspend fun getIncidentsFeedResult(
         statesByCode: Map<String, IncidentStateUi> = emptyMap(),
     ): AppResult<List<IncidentFeedItem>> = AppResult.Success(getIncidentsFeed(statesByCode))
+
+    suspend fun getMyIncidents(
+        statesByCode: Map<String, IncidentStateUi> = emptyMap(),
+    ): List<IncidentFeedItem> = getIncidentsFeed(statesByCode)
 }
 
 /**
@@ -23,29 +27,35 @@ class ApiIncidentRepository(
 
     override suspend fun getIncidentsFeedResult(
         statesByCode: Map<String, IncidentStateUi>,
-    ): AppResult<List<IncidentFeedItem>> {
-        return when (val result = api.getIncidents()) {
-            is AppResult.Success -> {
-                val items = result.data.items.map { summaryDto ->
-                    val item = IncidentMapper.toFeedItem(summaryDto)
-                    val stateFromMap = statesByCode[summaryDto.state.state.trim().uppercase()]
-                    if (stateFromMap != null) {
-                        item.copy(state = stateFromMap)
-                    } else {
-                        item
-                    }
-                }
-                AppResult.Success(items)
-            }
-            is AppResult.Error -> result
-        }
-    }
+    ): AppResult<List<IncidentFeedItem>> = mapPageResult(api.getIncidents(), statesByCode)
 
     override suspend fun getIncidentsFeed(
         statesByCode: Map<String, IncidentStateUi>,
     ): List<IncidentFeedItem> = when (val result = getIncidentsFeedResult(statesByCode)) {
         is AppResult.Success -> result.data
         is AppResult.Error -> emptyList()
+    }
+
+    override suspend fun getMyIncidents(
+        statesByCode: Map<String, IncidentStateUi>,
+    ): List<IncidentFeedItem> = when (val result = mapPageResult(api.getMyIncidents(), statesByCode)) {
+        is AppResult.Success -> result.data
+        is AppResult.Error -> emptyList()
+    }
+
+    private fun mapPageResult(
+        result: AppResult<ocorrencias.grupo2.pda.estga.api.Page<ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto>>,
+        statesByCode: Map<String, IncidentStateUi>,
+    ): AppResult<List<IncidentFeedItem>> = when (result) {
+        is AppResult.Success -> {
+            val items = result.data.items.map { summaryDto ->
+                val item = IncidentMapper.toFeedItem(summaryDto)
+                val stateFromMap = statesByCode[summaryDto.state.state.trim().uppercase()]
+                if (stateFromMap != null) item.copy(state = stateFromMap) else item
+            }
+            AppResult.Success(items)
+        }
+        is AppResult.Error -> result
     }
 }
 

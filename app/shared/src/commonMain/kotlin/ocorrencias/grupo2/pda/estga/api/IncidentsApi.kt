@@ -2,12 +2,14 @@ package ocorrencias.grupo2.pda.estga.api
 
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -112,6 +114,43 @@ class IncidentsApi(
         photos: List<LocalPhoto> = emptyList(),
     ): AppResult<CreateResponseResponse> =
         postWithPhotos("incidents/$incidentId/responses", request, photos, "Erro ao enviar a resposta")
+
+    /** Confirma a existência da ocorrência a partir da posição atual do cidadão. */
+    suspend fun validateIncident(
+        id: Int,
+        position: ValidateIncidentRequest,
+    ): AppResult<ValidationsCountDto> =
+        client.request("Erro ao validar a ocorrência") {
+            post("incidents/$id/validations") {
+                contentType(ContentType.Application.Json)
+                setBody(position)
+            }
+        }
+
+    /** Invalida a ocorrência (não existe / já não se verifica) a partir da posição atual do cidadão. */
+    suspend fun invalidateIncident(
+        id: Int,
+        position: ValidateIncidentRequest,
+    ): AppResult<InvalidationsCountDto> =
+        client.request("Erro ao invalidar a ocorrência") {
+            post("incidents/$id/invalidations") {
+                contentType(ContentType.Application.Json)
+                setBody(position)
+            }
+        }
+
+    /** Marca ou desmarca a ocorrência como relevante (idempotente). */
+    suspend fun setInteraction(
+        id: Int,
+        isRelevant: Boolean,
+    ): AppResult<InteractionsCountDto> =
+        client.request("Erro ao atualizar a relevância da ocorrência") {
+            if (isRelevant) {
+                put("incidents/$id/interaction")
+            } else {
+                delete("incidents/$id/interaction")
+            }
+        }
 
     suspend fun listCategories(): AppResult<List<CategoryDto>> =
         client.request("Erro ao carregar categorias.") {
