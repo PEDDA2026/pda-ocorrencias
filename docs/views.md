@@ -36,8 +36,8 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
   - Carrossel horizontal com suporte a *swipe / scroll horizontal* para pré-visualização das fotos.
 
 ### D. Módulo de Alertas e Configuração de Áreas
-- [x] **Ecrã de Alertas** (`AlertsScreen` + `AlertsViewModel`): Placeholders para *"Altertas Ocorrências"* e *"Respostas às suas ocorrências"*, com botão de engrenagem para configuração.
-- [x] **Configuração de Áreas** (`ConfiguredAreasScreen` e `AddAreaScreen`): Gestão, adição e remoção de áreas de alerta geográficas (Distrito, Concelho, Freguesia).
+- [x] **Ecrã de Alertas** (`AlertsScreen` + `AlertsViewModel`): Duas listas reais do servidor, *"Alertas de ocorrências"* (`INCIDENT_ALERT`) e *"Respostas às suas ocorrências"* (`INCIDENT_RESPONSE`), com local, título, tempo e ponto de por ler. Atualiza de 60 em 60 s enquanto o ecrã está à vista; tocar marca como lida e abre a ocorrência. Botão de engrenagem para configuração.
+- [x] **Configuração de Áreas** (`ConfiguredAreasScreen` e `AddAreaScreen`, com um só `AlertAreasViewModel`): Gestão, adição e remoção de áreas de alerta geográficas (Distrito, Concelho, Freguesia) no servidor. As áreas seguidas aparecem agrupadas por concelho, com as freguesias a abrir; ao adicionar, "Todos os concelhos" e "Todas as freguesias" seguem o nível acima.
 
 ### E. Módulo de Perfil e Gestão de Conta
 - [x] **Perfil** (`PerfilScreen` + `PerfilViewModel`): Dados do utilizador (Nome, Email), botões de Trocar password, Logout (redireciona para o login) e Apagar conta.

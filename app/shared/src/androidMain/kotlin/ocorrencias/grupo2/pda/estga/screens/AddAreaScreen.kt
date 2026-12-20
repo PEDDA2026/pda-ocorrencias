@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,10 +33,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertAreasViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -54,23 +59,34 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun AddAreaScreen(
-    viewModel: AlertsViewModel,
+    viewModel: AlertAreasViewModel,
     onBackClick: () -> Unit = {},
     onAreaSaved: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
 
-    var distritoExpanded by remember { mutableStateOf(false) }
-    var concelhoExpanded by remember { mutableStateOf(false) }
-    var freguesiaExpanded by remember { mutableStateOf(false) }
+    var distritoExpanded by rememberSaveable { mutableStateOf(false) }
+    var concelhoExpanded by rememberSaveable { mutableStateOf(false) }
+    var freguesiaExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // Uma gravação em curso não pode fechar um formulário novo.
+    BackHandler(enabled = state.isSaving) {}
+
+    // Só volta atrás depois de a área estar guardada e a lista recarregada.
+    LaunchedEffect(state.saved) {
+        if (state.saved) {
+            viewModel.consumeSaved()
+            onAreaSaved()
+        }
+    }
 
     AppTheme {
         Scaffold(
             containerColor = cor_fundo_feed,
             topBar = {
-                AddAreaTopBar(onBackClick = onBackClick)
+                AddAreaTopBar(onBackClick = onBackClick, enabled = !state.isSaving)
             },
             bottomBar = {
                 AppBottomBar(
@@ -87,6 +103,14 @@ fun AddAreaScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (!state.isAuthenticated) {
+                    Text(
+                        text = "Inicia sessão para adicionares áreas de alerta.",
+                        color = cor_preto,
+                    )
+                    return@Column
+                }
+
                 Text(
                     text = "Adicionar nova área:",
                     fontSize = 20.sp,
@@ -105,51 +129,57 @@ fun AddAreaScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Dropdown Distrito
                         AreaSelectDropdown(
                             label = "Distrito",
-                            selectedText = uiState.selectedDistrito,
+                            selectedText = state.selectedDistrito?.name ?: "Selecionar",
+                            enabled = !state.isSaving,
                             expanded = distritoExpanded,
                             onExpandedChange = { distritoExpanded = it },
-                            items = uiState.availableDistritos,
+                            items = state.distritos,
                             itemLabel = { it.name },
                             onItemSelect = {
-                                viewModel.onDistritoSelected(it)
+                                if (it != null) viewModel.selectDistrito(it)
                                 distritoExpanded = false
-                            }
+                            },
                         )
 
-                        // Dropdown Concelho
                         AreaSelectDropdown(
                             label = "Concelho",
-                            selectedText = uiState.selectedConcelho,
+                            selectedText = state.selectedConcelho?.name
+                                ?: if (state.selectedDistrito != null) ALL_CONCELHOS else "Selecionar",
+                            enabled = state.selectedDistrito != null && !state.isSaving,
                             expanded = concelhoExpanded,
                             onExpandedChange = { concelhoExpanded = it },
-                            items = uiState.availableConcelhos,
+                            items = state.concelhos,
                             itemLabel = { it.name },
+                            allLabel = ALL_CONCELHOS,
                             onItemSelect = {
-                                viewModel.onConcelhoSelected(it)
+                                viewModel.selectConcelho(it)
                                 concelhoExpanded = false
-                            }
+                            },
                         )
 
-                        // Dropdown Freguesia
                         AreaSelectDropdown(
                             label = "Freguesia",
-                            selectedText = uiState.selectedFreguesia,
+                            selectedText = state.selectedFreguesia?.name
+                                ?: if (state.selectedConcelho != null) ALL_FREGUESIAS else "Selecionar",
+                            enabled = state.selectedConcelho != null && !state.isSaving,
                             expanded = freguesiaExpanded,
                             onExpandedChange = { freguesiaExpanded = it },
-                            items = uiState.availableFreguesias,
+                            items = state.freguesias,
                             itemLabel = { it.name },
+                            allLabel = ALL_FREGUESIAS,
                             onItemSelect = {
-                                viewModel.onFreguesiaSelected(it)
+                                viewModel.selectFreguesia(it)
                                 freguesiaExpanded = false
-                            }
+                            },
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                state.formError?.let { MessageBanner(type = MessageType.ERROR, text = it) }
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Botões inferiores: Cancelar e Guardar
                 Row(
@@ -158,6 +188,7 @@ fun AddAreaScreen(
                 ) {
                     OutlinedButton(
                         onClick = onBackClick,
+                        enabled = !state.isSaving,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -171,16 +202,8 @@ fun AddAreaScreen(
                     }
 
                     Button(
-                        onClick = {
-                            if (uiState.selectedDistrito != "Distrito" && uiState.selectedDistrito != "selecionar") {
-                                viewModel.addArea(
-                                    uiState.selectedDistrito,
-                                    uiState.selectedConcelho,
-                                    uiState.selectedFreguesia
-                                )
-                            }
-                            onAreaSaved()
-                        },
+                        onClick = viewModel::saveArea,
+                        enabled = state.selectedDistrito != null && !state.isSaving,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -199,15 +222,21 @@ fun AddAreaScreen(
     }
 }
 
+private const val ALL_CONCELHOS = "Todos os concelhos"
+private const val ALL_FREGUESIAS = "Todas as freguesias"
+
+/** Em [onItemSelect], `null` é a opção [allLabel] ("Todos"/"Todas"). */
 @Composable
 private fun <T> AreaSelectDropdown(
     label: String,
     selectedText: String,
+    enabled: Boolean,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     items: List<T>,
     itemLabel: (T) -> String,
-    onItemSelect: (T) -> Unit,
+    onItemSelect: (T?) -> Unit,
+    allLabel: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -220,9 +249,9 @@ private fun <T> AreaSelectDropdown(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onExpandedChange(!expanded) },
+                    .clickable(enabled = enabled) { onExpandedChange(!expanded) },
                 shape = RoundedCornerShape(8.dp),
-                color = Color.White,
+                color = if (enabled) Color.White else cor_fundo_feed,
                 border = BorderStroke(1.dp, cor_borda_input),
             ) {
                 Row(
@@ -235,7 +264,7 @@ private fun <T> AreaSelectDropdown(
                     Text(
                         text = selectedText,
                         fontSize = 15.sp,
-                        color = cor_preto,
+                        color = if (enabled) cor_preto else cor_texto_secundario,
                     )
                     Text(
                         text = if (expanded) "▲" else "▼",
@@ -246,11 +275,17 @@ private fun <T> AreaSelectDropdown(
             }
 
             DropdownMenu(
-                expanded = expanded,
+                expanded = expanded && enabled,
                 onDismissRequest = { onExpandedChange(false) },
                 modifier = Modifier.fillMaxWidth(0.85f).background(Color.White),
             ) {
-                if (items.isEmpty()) {
+                if (allLabel != null) {
+                    DropdownMenuItem(
+                        text = { Text(allLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cor_preto) },
+                        onClick = { onItemSelect(null) },
+                    )
+                }
+                if (items.isEmpty() && allLabel == null) {
                     DropdownMenuItem(
                         text = { Text("Sem opções disponíveis", fontSize = 14.sp, color = Color.Gray) },
                         onClick = { onExpandedChange(false) },
@@ -271,6 +306,7 @@ private fun <T> AreaSelectDropdown(
 @Composable
 private fun AddAreaTopBar(
     onBackClick: () -> Unit,
+    enabled: Boolean,
 ) {
     Surface(
         color = Color.White,
@@ -287,7 +323,7 @@ private fun AddAreaTopBar(
             Surface(
                 modifier = Modifier
                     .size(40.dp)
-                    .clickable(onClick = onBackClick),
+                    .clickable(enabled = enabled, onClick = onBackClick),
                 shape = RoundedCornerShape(50),
                 color = cor_primaria,
             ) {
@@ -304,7 +340,7 @@ private fun AddAreaTopBar(
             Spacer(modifier = Modifier.width(16.dp))
 
             Text(
-                text = "Adicionar área alerta",
+                text = "Adicionar área de alerta",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,
