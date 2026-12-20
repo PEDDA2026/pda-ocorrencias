@@ -6,6 +6,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import ocorrencias.grupo2.pda.estga.admin.DesktopAdminIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
+import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.api.ManagedIncidentDto
+import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
@@ -31,6 +35,58 @@ class DesktopIncidentsViewModelTest {
         validationsCount = 0,
         likesCount = 0,
         minutesAgo = 10,
+    )
+
+    private fun managedIncident(
+        id: Int,
+        stateCode: String = "REPORTADA",
+        isHidden: Boolean = false,
+        invalidationsCount: Int = 0,
+    ) = ManagedIncidentDto(
+        incident = IncidentSummaryDto(
+            id = id,
+            title = "Ocorrência $id",
+            category = "Buraco na via",
+            state = StateDto(id, stateCode, "#E08A00", "#FEF3C7"),
+            freguesiaName = "Glória e Vera Cruz",
+            concelhoName = "Aveiro",
+            distanceMeters = 0,
+            validationsCount = 2,
+            interactionsCount = 1,
+            dateIso8601 = "2026-04-01T10:00:00Z",
+            isHidden = isHidden,
+            photos = emptyList(),
+        ),
+        invalidationsCount = invalidationsCount,
+    )
+
+    private fun incidentDetail(id: Int, isHidden: Boolean = false) = IncidentDetailDto(
+        id = id,
+        title = "Ocorrência $id",
+        description = "Descrição detalhada $id",
+        x = -8.65,
+        y = 40.64,
+        dateIso8601 = "2026-04-01T10:00:00Z",
+        isHidden = isHidden,
+        state = StateDto(id, "REPORTADA", "#E08A00", "#FEF3C7"),
+        reporterName = "Cidadão Teste",
+        reporterId = 2,
+        freguesia = null,
+        photos = emptyList(),
+        categories = emptyList(),
+        validationsCount = 2,
+        invalidationsCount = 1,
+        interactionsCount = 1,
+        assignedTechnicians = emptyList(),
+        responses = emptyList(),
+    )
+
+    private fun <T> pageOf(items: List<T>) = Page(
+        items = items,
+        total = items.size.toLong(),
+        page = 1,
+        pageSize = 50,
+        hasMore = false,
     )
 
     private fun repoReturning(
@@ -122,11 +178,30 @@ class DesktopIncidentsViewModelTest {
     }
 
     @Test
-    fun `admin view model loads real incidents selects item and never uses mocks on empty or error`() = runTest {
-        val loaded = listOf(item(10, "REPORTADA"), item(11, "FECHADA"))
-        var nextResult: AppResult<List<IncidentFeedItem>> = AppResult.Rejected("Erro ao carregar.", 500)
+    fun `admin view model loads moderation incidents filters loads detail and removes or restores`() = runTest {
+        val loaded = listOf(
+            managedIncident(10, "REPORTADA", isHidden = false, invalidationsCount = 3),
+            managedIncident(11, "FECHADA", isHidden = true, invalidationsCount = 0),
+        )
+        var nextResult: AppResult<Page<ManagedIncidentDto>> = AppResult.Rejected("Erro ao carregar.", 500)
+        var lastFilterArgs: Triple<String?, Boolean?, Boolean>? = null
+        val removedIds = mutableListOf<Int>()
+        val restoredIds = mutableListOf<Int>()
+
         val vm = DesktopAdminIncidentsViewModel(
-            incidentRepository = repoReturning { nextResult },
+            listIncidents = { q, removed, flagged ->
+                lastFilterArgs = Triple(q, removed, flagged)
+                nextResult
+            },
+            getIncidentDetail = { id -> AppResult.Success(incidentDetail(id)) },
+            removeIncident = { id ->
+                removedIds += id
+                AppResult.Success(Unit)
+            },
+            restoreIncident = { id ->
+                restoredIds += id
+                AppResult.Success(Unit)
+            },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -135,22 +210,50 @@ class DesktopIncidentsViewModelTest {
             assertEquals("Erro ao carregar.", vm.uiState.value.errorMessage)
             assertTrue(vm.uiState.value.incidents.isEmpty())
 
-            nextResult = AppResult.Success(loaded)
+            nextResult = AppResult.Success(pageOf(loaded))
             vm.loadData()
             runCurrent()
 
             assertNull(vm.uiState.value.errorMessage)
-            assertEquals(loaded, vm.uiState.value.incidents)
+            assertEquals(2, vm.uiState.value.incidents.size)
+            assertEquals(3, vm.uiState.value.incidents.first().invalidationsCount)
 
-            vm.onIncidentSelected(loaded.first())
-            assertEquals(loaded.first(), vm.uiState.value.selectedIncident)
+            val first = vm.uiState.value.incidents.first()
+            vm.onIncidentSelected(first)
+            runCurrent()
+            assertEquals(10, vm.uiState.value.selectedIncident?.id)
+            assertEquals("Descrição detalhada 10", vm.uiState.value.selectedDetail?.description)
 
-            nextResult = AppResult.Success(emptyList())
+            vm.onFlaggedToggled()
+            runCurrent()
+            assertEquals(Triple(null, null, true), lastFilterArgs)
+
+            vm.onRemovedFilterChanged(true)
+            runCurrent()
+            assertEquals(Triple(null, true, true), lastFilterArgs)
+
+            vm.onFlaggedToggled()
+            runCurrent()
+            assertEquals(Triple(null, true, false), lastFilterArgs)
+
+            vm.onRemoveIncidentClick(first)
+            runCurrent()
+            assertEquals(listOf(10), removedIds)
+            assertEquals("Ocorrência #10 removida.", vm.uiState.value.actionMessage)
+
+            val hidden = vm.uiState.value.incidents[1]
+            vm.onRestoreIncidentClick(hidden)
+            runCurrent()
+            assertEquals(listOf(11), restoredIds)
+            assertEquals("Ocorrência #11 reposta.", vm.uiState.value.actionMessage)
+
+            nextResult = AppResult.Success(pageOf(emptyList()))
             vm.loadData()
             runCurrent()
 
             assertTrue(vm.uiState.value.incidents.isEmpty())
             assertNull(vm.uiState.value.selectedIncident)
+            assertNull(vm.uiState.value.selectedDetail)
         } finally {
             vm.limpar()
         }

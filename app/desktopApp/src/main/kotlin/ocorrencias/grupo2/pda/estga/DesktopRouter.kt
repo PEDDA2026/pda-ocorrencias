@@ -131,7 +131,8 @@ internal fun DesktopRouter(
             is DesktopScreen.AdminIncidents -> {
                 val adminIncidentsVm = remember(apis) {
                     DesktopAdminIncidentsViewModel(
-                        incidentRepository = ApiIncidentRepository(apis.incidents),
+                        adminApi = apis.admin,
+                        incidentsApi = apis.incidents,
                     )
                 }
                 DisposableEffect(adminIncidentsVm) {
@@ -142,91 +143,88 @@ internal fun DesktopRouter(
                     photosApi = apis.photos,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminUsers -> {
+                val adminUsersVm = remember(apis) {
+                    DesktopAdminUsersViewModel(adminApi = apis.admin)
+                }
+                DisposableEffect(adminUsersVm) {
+                    onDispose { adminUsersVm.limpar() }
+                }
                 DesktopAdminUsersScreen(
+                    viewModel = adminUsersVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminCategories -> {
+                val adminCategoriesVm = remember(apis) {
+                    DesktopAdminCategoriesViewModel(adminApi = apis.admin)
+                }
+                DisposableEffect(adminCategoriesVm) {
+                    onDispose { adminCategoriesVm.limpar() }
+                }
                 DesktopAdminCategoriesScreen(
+                    viewModel = adminCategoriesVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminEntities -> {
+                val adminEntitiesVm = remember(apis) {
+                    DesktopAdminEntitiesViewModel(
+                        adminApi = apis.admin,
+                        geoApi = apis.geo,
+                    )
+                }
+                DisposableEffect(adminEntitiesVm) {
+                    onDispose { adminEntitiesVm.limpar() }
+                }
                 DesktopAdminEntitiesScreen(
+                    viewModel = adminEntitiesVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
+                    onTeamClick = { entityId, entityName ->
+                        navigator.navigateTo(DesktopScreen.AdminTeam(entityId, entityName))
                     },
-                    onTeamClick = { navigator.navigateTo(DesktopScreen.AdminTeam) }
                 )
             }
             is DesktopScreen.AdminTeam -> {
+                val adminTeamVm = remember(apis, screen.entityId) {
+                    DesktopAdminTeamViewModel(
+                        entityId = screen.entityId,
+                        entityName = screen.entityName,
+                        adminApi = apis.admin,
+                    )
+                }
+                DisposableEffect(adminTeamVm) {
+                    onDispose { adminTeamVm.limpar() }
+                }
                 DesktopAdminTeamScreen(
+                    viewModel = adminTeamVm,
+                    onBackToEntitiesClick = { navigator.navigateTo(DesktopScreen.AdminEntities) },
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminPlatformManagers -> {
+                val adminPlatformManagersVm = remember(apis) {
+                    DesktopAdminPlatformManagersViewModel(adminApi = apis.admin)
+                }
+                DisposableEffect(adminPlatformManagersVm) {
+                    onDispose { adminPlatformManagersVm.limpar() }
+                }
                 DesktopAdminPlatformManagersScreen(
+                    viewModel = adminPlatformManagersVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.AdminProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminProfile -> {
@@ -243,15 +241,7 @@ internal fun DesktopRouter(
                 }
                 DesktopAdminLayout(
                     selectedTab = null,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
-                            AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
-                            AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
-                            AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
-                            AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
-                        }
-                    },
+                    onTabSelected = { tab -> navigateToAdminTab(navigator, tab) },
                     onLogoutClick = onLogoutClick,
                     onProfileClick = {},
                 ) {
@@ -262,5 +252,15 @@ internal fun DesktopRouter(
                 }
             }
         }
+    }
+}
+
+private fun navigateToAdminTab(navigator: DesktopNavigator, tab: AdminNavTab) {
+    when (tab) {
+        AdminNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.AdminIncidents)
+        AdminNavTab.UTILIZADORES -> navigator.navigateTo(DesktopScreen.AdminUsers)
+        AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
+        AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
+        AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
     }
 }

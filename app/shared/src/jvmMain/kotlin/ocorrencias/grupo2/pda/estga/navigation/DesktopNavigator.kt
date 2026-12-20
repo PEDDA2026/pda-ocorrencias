@@ -17,7 +17,7 @@ sealed class DesktopScreen {
     object AdminUsers : DesktopScreen()
     object AdminCategories : DesktopScreen()
     object AdminEntities : DesktopScreen()
-    object AdminTeam : DesktopScreen()
+    data class AdminTeam(val entityId: Int, val entityName: String) : DesktopScreen()
     object AdminPlatformManagers : DesktopScreen()
     object AdminProfile : DesktopScreen()
 }

@@ -1,14 +1,32 @@
 package ocorrencias.grupo2.pda.estga.admin
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,16 +39,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun DesktopAdminPlatformManagersScreen(
-    viewModel: DesktopAdminPlatformManagersViewModel = viewModel { DesktopAdminPlatformManagersViewModel() },
+    viewModel: DesktopAdminPlatformManagersViewModel,
     onLogoutClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
-    onTabSelected: (AdminNavTab) -> Unit = {}
+    onTabSelected: (AdminNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -38,18 +57,18 @@ fun DesktopAdminPlatformManagersScreen(
         selectedTab = AdminNavTab.GESTORES_PLATAFORMA,
         onTabSelected = onTabSelected,
         onLogoutClick = onLogoutClick,
-        onProfileClick = onProfileClick
+        onProfileClick = onProfileClick,
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Esquerda - LISTA (Simples)
+            // Esquerda - LISTA DE GESTORES DA PLATAFORMA
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
                     value = uiState.searchQuery,
@@ -61,52 +80,76 @@ fun DesktopAdminPlatformManagersScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                    )
+                    ),
                 )
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(uiState.managers, key = { it.id }) { manager ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White,
-                            modifier = Modifier.fillMaxWidth()
+                uiState.errorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
+                uiState.actionMessage?.let {
+                    MessageBanner(type = MessageType.SUCCESS, text = it)
+                }
+
+                when {
+                    uiState.isLoading && uiState.managers.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+
+                    uiState.managers.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Sem gestores encontrados.", fontSize = 14.sp, color = Color.DarkGray)
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp)
-                            ) {
-                                Text(text = manager.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(text = manager.email, fontSize = 12.sp, color = Color.DarkGray)
+                            items(uiState.managers, key = { it.id }) { manager ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                    ) {
+                                        Text(text = manager.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.Black)
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(text = manager.email, fontSize = 12.sp, color = Color.DarkGray)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Direita - PAINEL DE ACÃO (Apenas Criar)
+            // Direita - PAINEL DE AÇÃO (Criar Gestor da Plataforma)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(12.dp))
                     .background(cor_fundo_feed)
-                    .padding(24.dp)
+                    .padding(24.dp),
             ) {
                 AdminPlatformManagerCreatePanel(
                     formName = uiState.formName,
-                    onFormNameChanged = { viewModel.onFormNameChanged(it) },
+                    onFormNameChanged = viewModel::onFormNameChanged,
                     formEmail = uiState.formEmail,
-                    onFormEmailChanged = { viewModel.onFormEmailChanged(it) },
+                    onFormEmailChanged = viewModel::onFormEmailChanged,
                     formPassword = uiState.formPassword,
-                    onFormPasswordChanged = { viewModel.onFormPasswordChanged(it) },
+                    onFormPasswordChanged = viewModel::onFormPasswordChanged,
                     formConfirmPassword = uiState.formConfirmPassword,
-                    onFormConfirmPasswordChanged = { viewModel.onFormConfirmPasswordChanged(it) },
-                    onCreateClick = { /* logica criar conta */ }
+                    onFormConfirmPasswordChanged = viewModel::onFormConfirmPasswordChanged,
+                    isSubmitting = uiState.isSubmitting,
+                    onCreateClick = viewModel::createManager,
                 )
             }
         }
@@ -123,53 +166,63 @@ private fun AdminPlatformManagerCreatePanel(
     onFormPasswordChanged: (String) -> Unit,
     formConfirmPassword: String,
     onFormConfirmPasswordChanged: (String) -> Unit,
-    onCreateClick: () -> Unit
+    isSubmitting: Boolean,
+    onCreateClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Criar Conta", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+        Text("Criar conta de gestor da plataforma", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
 
         OutlinedTextField(
-            value = formName, onValueChange = onFormNameChanged,
-            placeholder = { Text("Nome") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            value = formName,
+            onValueChange = onFormNameChanged,
+            label = { Text("Nome") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formEmail, onValueChange = onFormEmailChanged,
-            placeholder = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formEmail,
+            onValueChange = onFormEmailChanged,
+            label = { Text("Email") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formPassword, onValueChange = onFormPasswordChanged,
-            placeholder = { Text("Password inicial") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formPassword,
+            onValueChange = onFormPasswordChanged,
+            label = { Text("Password inicial") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
         OutlinedTextField(
-            value = formConfirmPassword, onValueChange = onFormConfirmPasswordChanged,
-            placeholder = { Text("Confirmar Password") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            value = formConfirmPassword,
+            onValueChange = onFormConfirmPasswordChanged,
+            label = { Text("Confirmar password") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent)
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = onCreateClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDCDCDC), contentColor = Color.Gray),
-                shape = RoundedCornerShape(20.dp)
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
+                shape = RoundedCornerShape(20.dp),
             ) {
                 Icon(Icons.Rounded.Check, contentDescription = "Criar conta", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Criar conta")
+                Text(if (isSubmitting) "A criar..." else "Criar conta")
             }
         }
     }
