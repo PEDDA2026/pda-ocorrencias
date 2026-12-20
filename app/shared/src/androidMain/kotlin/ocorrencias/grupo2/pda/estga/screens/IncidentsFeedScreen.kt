@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,8 +25,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +46,7 @@ import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.incidents.FeedFilterType
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -51,27 +56,45 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun IncidentsFeedScreen(
-    viewModel: IncidentsFeedViewModel,
+    viewModel: FeedViewModel,
     onMapClick: () -> Unit = {},
     onIncidentClick: (IncidentFeedItem) -> Unit = {},
     onReportClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val listState = rememberLazyListState()
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisible >= totalItems - 3
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore, uiState.hasMore, uiState.isLoadingMore) {
+        if (shouldLoadMore && uiState.hasMore && !uiState.isLoadingMore) {
+            viewModel.loadMore()
+        }
+    }
 
     AppTheme {
         Scaffold(
             containerColor = cor_fundo_feed,
             topBar = {
-                IncidentsTopBar(onMapClick = onMapClick)
+                IncidentsTopBar(
+                    onMapClick = {
+                        viewModel.toggleMode()
+                        onMapClick()
+                    },
+                )
             },
             bottomBar = {
                 AppBottomBar(
-                    selectedTab = uiState.selectedTab,
-                    onTabSelected = { tab ->
-                        viewModel.onTabSelected(tab)
-                        onTabSelected(tab)
-                    },
+                    selectedTab = MainNavTab.OCORRENCIAS,
+                    onTabSelected = onTabSelected,
                 )
             },
             floatingActionButton = {
@@ -88,7 +111,7 @@ fun IncidentsFeedScreen(
 
                 OutlinedTextField(
                     value = uiState.searchQuery,
-                    onValueChange = { viewModel.onSearchQueryChanged(it) },
+                    onValueChange = { viewModel.search(it) },
                     placeholder = {
                         Text(
                             text = "Pesquisar Ocorrência",
@@ -115,12 +138,40 @@ fun IncidentsFeedScreen(
                     FeedFilterType.entries.forEach { filter ->
                         FilterChipButton(
                             label = filter.label,
-                            onClick = { viewModel.onFilterClicked(filter) },
+                            onClick = {
+                                if (filter == FeedFilterType.LOCALIZACAO) {
+                                    viewModel.updateFilter(
+                                        uiState.filter.copy(nearMe = !uiState.filter.nearMe)
+                                    )
+                                }
+                            },
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                if (uiState.pendingCount > 0) {
+                    val pendingLabel = if (uiState.pendingCount == 1) {
+                        "1 envio pendente por sincronizar."
+                    } else {
+                        "${uiState.pendingCount} envios pendentes por sincronizar."
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFEF3C7),
+                    ) {
+                        Text(
+                            text = pendingLabel,
+                            color = Color(0xFF92400E),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 if (uiState.errorMessage != null) {
                     MessageBanner(
@@ -145,7 +196,7 @@ fun IncidentsFeedScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Button(onClick = { viewModel.loadFeed() }) {
+                            Button(onClick = { viewModel.reload() }) {
                                 Text("Tentar novamente")
                             }
                         }
@@ -166,6 +217,7 @@ fun IncidentsFeedScreen(
 
                     else -> {
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(bottom = 88.dp),
@@ -178,6 +230,19 @@ fun IncidentsFeedScreen(
                                     incident = incident,
                                     onClick = { onIncidentClick(incident) },
                                 )
+                            }
+
+                            if (uiState.isLoadingMore) {
+                                item(key = "loading_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(color = cor_primaria)
+                                    }
+                                }
                             }
                         }
                     }

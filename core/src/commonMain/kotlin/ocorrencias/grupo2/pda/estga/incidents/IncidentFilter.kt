@@ -14,6 +14,7 @@ data class IncidentFilter(
     val categoryId: Int? = null,
     val stateId: Int? = null,
     val freguesiaId: String? = null,
+    val nearMe: Boolean = false,
     val lat: Double? = null,
     val lon: Double? = null,
     val radiusMeters: Int? = null,

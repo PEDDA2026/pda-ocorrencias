@@ -13,8 +13,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
@@ -45,6 +47,14 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { pda.registoDispositivo.observeSession() }
         if (BuildConfig.DEBUG) Log.d(TAG, "Raiz Android criada")
     }
+
+    internal fun criarFeedViewModel() = FeedViewModel(
+        api = pda.apis.incidents,
+        currentLocation = {
+            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
+        },
+        pendingCount = pda.filaOffline.pendingCount,
+    )
 
     internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
         listCategories = pda.categorias::load,
