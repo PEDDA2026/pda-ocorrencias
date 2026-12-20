@@ -25,15 +25,17 @@ class AppViewModel(
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     sincronizar: (suspend (Session) -> Unit)? = null,
 ) : ViewModelBase(dispatcher) {
-    private val _destino = MutableStateFlow(destinoPara(sessao.read()))
+    private val _destino = MutableStateFlow<DestinoApp>(DestinoApp.Login)
     val destino = _destino.asStateFlow()
+    private val _erro = MutableStateFlow<String?>(null)
+    val erro = _erro.asStateFlow()
 
     // Cada nova entrada em primeiro plano recebe uma identidade própria.
     private val visibilidade = MutableStateFlow<Any?>(null)
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            sessao.session.collect { _destino.value = destinoPara(it) }
+            sessao.session.collect { atualizarDestino(it) }
         }
         sincronizar?.let { operacao ->
             scope.launch {
@@ -61,20 +63,42 @@ class AppViewModel(
 
     /** A área pública também pode ser consultada sem autenticação. */
     fun continuarComoVisitante() {
-        if (sessao.read() == null) _destino.value = DestinoApp.Publico
+        if (sessao.read() == null) {
+            _erro.value = null
+            _destino.value = DestinoApp.Publico
+        }
     }
 
     fun terminarSessao() {
         sessao.clear()
         _destino.value = DestinoApp.Login
+        _erro.value = null
     }
 
-    private fun destinoPara(session: Session?): DestinoApp = when (session?.user?.role) {
-        null -> DestinoApp.Login
-        Papeis.CIDADAO -> DestinoApp.Publico
-        Papeis.TECNICO -> DestinoApp.Tecnico
-        Papeis.GESTOR_ENTIDADE, Papeis.GESTOR_PLATAFORMA -> DestinoApp.SoDesktop
-        else -> DestinoApp.Login
+    fun limparErro() {
+        _erro.value = null
+    }
+
+    private fun atualizarDestino(session: Session?) {
+        _destino.value = when (session?.user?.role) {
+            null -> DestinoApp.Login
+            Papeis.CIDADAO -> {
+                _erro.value = null
+                DestinoApp.Publico
+            }
+            Papeis.TECNICO -> {
+                _erro.value = null
+                DestinoApp.Tecnico
+            }
+            else -> {
+                _erro.value = when (session.user.role) {
+                    Papeis.GESTOR_ENTIDADE, Papeis.GESTOR_PLATAFORMA -> "Esta conta usa a aplicação desktop."
+                    else -> "Papel de utilizador não reconhecido."
+                }
+                sessao.clear()
+                DestinoApp.Login
+            }
+        }
     }
 
     private companion object {

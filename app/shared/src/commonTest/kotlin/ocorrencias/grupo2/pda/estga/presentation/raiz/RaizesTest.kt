@@ -108,15 +108,27 @@ class RaizesTest {
             val expected = mapOf(
                 "CIDADAO" to DestinoApp.Publico,
                 "TECNICO" to DestinoApp.Tecnico,
-                "GESTOR_ENTIDADE" to DestinoApp.SoDesktop,
-                "GESTOR_PLATAFORMA" to DestinoApp.SoDesktop,
+                "GESTOR_ENTIDADE" to DestinoApp.Login,
+                "GESTOR_PLATAFORMA" to DestinoApp.Login,
                 "DESCONHECIDO" to DestinoApp.Login,
             )
             for ((role, destino) in expected) {
                 store.save(session(role))
                 val vm = AppViewModel(Apis(client), store, StandardTestDispatcher(testScheduler))
                 try {
+                    runCurrent()
                     assertEquals(destino, vm.destino.value, role)
+                    if (destino == DestinoApp.Login) {
+                        assertNull(store.read(), role)
+                        assertEquals(
+                            if (role == "DESCONHECIDO") "Papel de utilizador não reconhecido."
+                            else "Esta conta usa a aplicação desktop.",
+                            vm.erro.value,
+                        )
+                    } else {
+                        assertEquals(role, store.read()?.user?.role)
+                        assertNull(vm.erro.value)
+                    }
                 } finally {
                     vm.limpar()
                 }
@@ -138,15 +150,17 @@ class RaizesTest {
             store.save(session("TECNICO"))
             runCurrent()
             assertEquals(DestinoApp.Tecnico, vm.destino.value)
+            assertNull(vm.erro.value)
             store.clear() // Mesmo sinal usado por expiração (401) ou bloqueio de conta.
             runCurrent()
             assertEquals(DestinoApp.Login, vm.destino.value)
             store.save(session("GESTOR_ENTIDADE"))
             runCurrent()
-            assertEquals(DestinoApp.SoDesktop, vm.destino.value)
-            vm.terminarSessao()
             assertNull(store.read())
             assertEquals(DestinoApp.Login, vm.destino.value)
+            assertEquals("Esta conta usa a aplicação desktop.", vm.erro.value)
+            vm.limparErro()
+            assertNull(vm.erro.value)
         } finally {
             vm.limpar()
             client.close()

@@ -22,6 +22,8 @@ import pdaocorrencias.app.shared.generated.resources.logo_ocorrencias
 @Composable
 fun LoginScreen(
     viewModel: LoginViewModel,
+    externalError: String? = null,
+    onClearExternalError: () -> Unit = {},
     onNavigateToCreateAccount: () -> Unit = {},
     onContinueAsGuest: () -> Unit = {},
 ) {
@@ -44,6 +46,8 @@ fun LoginScreen(
                     vm = viewModel,
                     onContinueAsGuest = onContinueAsGuest,
                     onCreateAccount = onNavigateToCreateAccount,
+                    externalError = externalError,
+                    onClearExternalError = onClearExternalError,
                 ) {
                     Spacer(modifier = Modifier.height(16.dp))
                     HorizontalDivider(color = Color.LightGray, thickness = 1.dp)
