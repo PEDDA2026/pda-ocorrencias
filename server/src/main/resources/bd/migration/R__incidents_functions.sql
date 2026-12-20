@@ -375,7 +375,10 @@ RETURNS TABLE (
     distrito_name varchar(100),
     validations_count bigint,
     invalidations_count bigint,
-    interactions_count bigint
+    interactions_count bigint,
+    user_validated boolean,
+    user_invalidated boolean,
+    user_interacted boolean
 )
 LANGUAGE sql
 AS $$
@@ -402,7 +405,10 @@ AS $$
         d.name as distrito_name,
         (SELECT count(*) FROM valid v WHERE v.incident_id = i.id) as validations_count,
         (SELECT count(*) FROM invalid inv WHERE inv.incident_id = i.id) as invalidations_count,
-        (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) as interactions_count
+        (SELECT count(*) FROM interaction it WHERE it.incident_id = i.id) as interactions_count,
+        (p_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM valid v WHERE v.incident_id = i.id AND v.user_id = p_user_id)) as user_validated,
+        (p_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM invalid inv WHERE inv.incident_id = i.id AND inv.user_id = p_user_id)) as user_invalidated,
+        (p_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM interaction it WHERE it.incident_id = i.id AND it.user_id = p_user_id)) as user_interacted
     FROM incident i
     JOIN state s ON i.state_id = s.id
     JOIN users u ON i.reporter_user_id = u.id

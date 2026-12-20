@@ -128,6 +128,27 @@ BEGIN
 END;
 $$;
 
+-- Invalida a ocorrência (não existe / já não se verifica) e devolve o total de invalidações (PEDDA-61).
+-- O estado e a visibilidade não mudam: a sinalização ao gestor é calculada pelo limite.
+CREATE OR REPLACE FUNCTION pr_invalidate_incident(
+    p_incident_id integer,
+    p_user_id     integer,
+    p_x           double precision,
+    p_y           double precision
+)
+RETURNS integer
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    PERFORM fn_check_incident_vote(p_incident_id, p_user_id, p_x, p_y);
+
+    INSERT INTO invalid (incident_id, user_id)
+    VALUES (p_incident_id, p_user_id);
+
+    RETURN (SELECT count(*) FROM invalid i WHERE i.incident_id = p_incident_id);
+END;
+$$;
+
 -- Marca ou desmarca a ocorrência como relevante (idempotente) e devolve o total.
 CREATE OR REPLACE FUNCTION pr_set_interaction(
     p_incident_id integer,

@@ -51,6 +51,9 @@ private data class IncidentDetailBase(
     val validationsCount: Int,
     val invalidationsCount: Int,
     val interactionsCount: Int,
+    val userValidated: Boolean,
+    val userInvalidated: Boolean,
+    val userInteracted: Boolean,
 )
 
 private fun ResultSet.toIncidentSummary(
@@ -218,6 +221,9 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
             validationsCount = rs.getInt("validations_count"),
             invalidationsCount = rs.getInt("invalidations_count"),
             interactionsCount = rs.getInt("interactions_count"),
+            userValidated = rs.getBoolean("user_validated"),
+            userInvalidated = rs.getBoolean("user_invalidated"),
+            userInteracted = rs.getBoolean("user_interacted"),
         )
     }.singleOrNull() ?: return null
 
@@ -288,6 +294,9 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
         interactionsCount = base.interactionsCount,
         assignedTechnicians = technicians,
         responses = responses,
+        userValidated = base.userValidated,
+        userInvalidated = base.userInvalidated,
+        userInteracted = base.userInteracted,
     )
 }
 

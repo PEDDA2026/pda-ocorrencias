@@ -39,7 +39,10 @@ data class IncidentDetailDto(
     val invalidationsCount: Int,
     val interactionsCount: Int,
     val assignedTechnicians: List<AssignedTechnicianDto>,
-    val responses: List<ResponseDto>
+    val responses: List<ResponseDto>,
+    val userValidated: Boolean = false,
+    val userInvalidated: Boolean = false,
+    val userInteracted: Boolean = false,
 )
 
 @Serializable

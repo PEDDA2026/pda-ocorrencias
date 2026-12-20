@@ -1,17 +1,38 @@
 package ocorrencias.grupo2.pda.estga.incidents
 
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.Json
+import ocorrencias.grupo2.pda.estga.api.InvalidationsCountDto
+import ocorrencias.grupo2.pda.estga.api.ManagedIncidentDto
+import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
+import ocorrencias.grupo2.pda.estga.auth.JwtService
 import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.bd.getIncidentDetail
+import ocorrencias.grupo2.pda.estga.bd.invalidateIncident
 import ocorrencias.grupo2.pda.estga.bd.setInteraction
 import ocorrencias.grupo2.pda.estga.bd.validateIncident
+import ocorrencias.grupo2.pda.estga.module
+import ocorrencias.grupo2.pda.estga.repositories.AccountsRepository
 import org.postgresql.util.PSQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class IncidentVotesDatabaseTest {
 
@@ -26,6 +47,42 @@ class IncidentVotesDatabaseTest {
     }
 
     @Test
+    fun `incident detail reports per-user valid, invalid and interaction flags from database`() = withIncidentFixture { fx ->
+        val validator = fx.newUser(Roles.CITIZEN)
+        val invalidator = fx.newUser(Roles.CITIZEN)
+
+        fx.validate(validator)
+        fx.interact(validator, true)
+        fx.invalidate(invalidator)
+
+        val validatorView = assertNotNull(fx.bd.getIncidentDetail(fx.incidentId, validator))
+        assertTrue(validatorView.userValidated)
+        assertFalse(validatorView.userInvalidated)
+        assertTrue(validatorView.userInteracted)
+
+        val invalidatorView = assertNotNull(fx.bd.getIncidentDetail(fx.incidentId, invalidator))
+        assertFalse(invalidatorView.userValidated)
+        assertTrue(invalidatorView.userInvalidated)
+        assertFalse(invalidatorView.userInteracted)
+
+        val visitorView = assertNotNull(fx.bd.getIncidentDetail(fx.incidentId, null))
+        assertFalse(visitorView.userValidated)
+        assertFalse(visitorView.userInvalidated)
+        assertFalse(visitorView.userInteracted)
+    }
+
+    @Test
+    fun `two citizens nearby invalidate and the detail shows both without changing state`() = withIncidentFixture { fx ->
+        assertEquals(1, fx.invalidate(fx.newUser(Roles.CITIZEN)))
+        assertEquals(2, fx.invalidate(fx.newUser(Roles.CITIZEN)))
+
+        val detail = fx.detail()
+        assertEquals(2, detail.invalidationsCount)
+        assertEquals("REPORTADA", detail.state.state)
+        assertFalse(detail.isHidden)
+    }
+
+    @Test
     fun `own, repeated and already invalidated incidents are conflicts`() = withIncidentFixture { fx ->
         fx.assertValidationRejected("PD409", fx.authorId)
 
@@ -34,16 +91,30 @@ class IncidentVotesDatabaseTest {
         fx.assertValidationRejected("PD409", citizenId, total = 1)
 
         val opponentId = fx.newUser(Roles.CITIZEN)
-        fx.update("INSERT INTO invalid (incident_id, user_id) VALUES (?, ?)", fx.incidentId, opponentId)
+        fx.invalidate(opponentId)
         fx.assertValidationRejected("PD409", opponentId, total = 1)
     }
 
     @Test
-    fun `only reported incidents can be validated`() = withIncidentFixture { fx ->
+    fun `own, repeated and already validated incidents cannot be invalidated`() = withIncidentFixture { fx ->
+        fx.assertInvalidationRejected("PD409", fx.authorId)
+
+        val citizenId = fx.newUser(Roles.CITIZEN)
+        fx.invalidate(citizenId)
+        fx.assertInvalidationRejected("PD409", citizenId, total = 1)
+
+        val validatorId = fx.newUser(Roles.CITIZEN)
+        fx.validate(validatorId)
+        fx.assertInvalidationRejected("PD409", validatorId, total = 1)
+    }
+
+    @Test
+    fun `only reported incidents can be validated or invalidated`() = withIncidentFixture { fx ->
         val citizenId = fx.newUser(Roles.CITIZEN)
         for (state in listOf("TÉCNICO ATRIBUÍDO", "EM ANÁLISE", "FECHADA")) {
             fx.setState(state)
             fx.assertValidationRejected("PD409", citizenId)
+            fx.assertInvalidationRejected("PD409", citizenId)
         }
     }
 
@@ -61,10 +132,14 @@ class IncidentVotesDatabaseTest {
                 radius,
             )
         }
-        val citizenId = fx.newUser(Roles.CITIZEN)
+        val validatorId = fx.newUser(Roles.CITIZEN)
+        val invalidatorId = fx.newUser(Roles.CITIZEN)
 
-        fx.assertValidationRejected("PD403", citizenId, metersAway = radii.first * 1.01)
-        assertEquals(1, fx.validate(citizenId, metersAway = radii.first * 0.99))
+        fx.assertValidationRejected("PD403", validatorId, metersAway = radii.first * 1.01)
+        assertEquals(1, fx.validate(validatorId, metersAway = radii.first * 0.99))
+
+        fx.assertInvalidationRejected("PD403", invalidatorId, metersAway = radii.first * 1.01)
+        assertEquals(1, fx.invalidate(invalidatorId, metersAway = radii.first * 0.99))
     }
 
     @Test
@@ -77,10 +152,15 @@ class IncidentVotesDatabaseTest {
             ValidateIncidentRequest(x = -8.0, y = Double.POSITIVE_INFINITY),
         )
         for (position in positions) {
-            val error = assertFailsWith<PSQLException>("$position") {
+            val valError = assertFailsWith<PSQLException>("validate $position") {
                 fx.bd.validateIncident(fx.incidentId, citizenId, position)
             }
-            assertEquals("PD400", error.sqlState, "$position")
+            assertEquals("PD400", valError.sqlState, "validate $position")
+
+            val invError = assertFailsWith<PSQLException>("invalidate $position") {
+                fx.bd.invalidateIncident(fx.incidentId, citizenId, position)
+            }
+            assertEquals("PD400", invError.sqlState, "invalidate $position")
         }
     }
 
@@ -108,6 +188,7 @@ class IncidentVotesDatabaseTest {
     fun `only citizens give an opinion`() = withIncidentFixture { fx ->
         for (userId in listOf(fx.technicianId, fx.managerId, fx.platformManagerId)) {
             fx.assertValidationRejected("PD403", userId)
+            fx.assertInvalidationRejected("PD403", userId)
             fx.assertInteractionRejected("PD403", userId, isRelevant = true)
         }
     }
@@ -119,6 +200,7 @@ class IncidentVotesDatabaseTest {
 
         for (incidentId in listOf(fx.incidentId, Int.MAX_VALUE)) {
             fx.assertValidationRejected("PD404", citizenId, incidentId = incidentId)
+            fx.assertInvalidationRejected("PD404", citizenId, incidentId = incidentId)
             for (isRelevant in listOf(true, false)) {
                 fx.assertInteractionRejected("PD404", citizenId, isRelevant, incidentId)
             }
@@ -126,20 +208,161 @@ class IncidentVotesDatabaseTest {
     }
 
     @Test
-    fun `simultaneous validations of the same citizen count once`() = withIncidentFixture { fx ->
-        val citizenId = fx.newUser(Roles.CITIZEN)
-
-        val results = coroutineScope {
-            List(4) { async(Dispatchers.IO) { runCatching { fx.validate(citizenId) } } }.awaitAll()
+    fun `simultaneous votes of the same citizen count once`() = withIncidentFixture { fx ->
+        val validatorId = fx.newUser(Roles.CITIZEN)
+        val validationResults = coroutineScope {
+            List(4) { async(Dispatchers.IO) { runCatching { fx.validate(validatorId) } } }.awaitAll()
         }
-
-        assertEquals(1, results.count { it.isSuccess })
+        assertEquals(1, validationResults.count { it.isSuccess })
         assertEquals(
             List(3) { "PD409" },
-            results.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState },
+            validationResults.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState },
         )
         assertEquals(1, fx.detail().validationsCount)
+
+        val invalidatorId = fx.newUser(Roles.CITIZEN)
+        val invalidationResults = coroutineScope {
+            List(4) { async(Dispatchers.IO) { runCatching { fx.invalidate(invalidatorId) } } }.awaitAll()
+        }
+        assertEquals(1, invalidationResults.count { it.isSuccess })
+        assertEquals(
+            List(3) { "PD409" },
+            invalidationResults.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState },
+        )
+        assertEquals(1, fx.detail().invalidationsCount)
+
+        val mixedCitizenId = fx.newUser(Roles.CITIZEN)
+        val mixedResults = coroutineScope {
+            listOf(
+                async(Dispatchers.IO) { runCatching { fx.validate(mixedCitizenId) } },
+                async(Dispatchers.IO) { runCatching { fx.invalidate(mixedCitizenId) } },
+            ).awaitAll()
+        }
+        assertEquals(1, mixedResults.count { it.isSuccess })
+        assertEquals(
+            listOf("PD409"),
+            mixedResults.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState },
+        )
     }
+
+    @Test
+    fun `crossing the invalidation limit flags the incident for management without changing state`() =
+        withIncidentFixture { fx ->
+            val jwtService = JwtService(
+                secret = "integration-secret-invalidations",
+                issuer = "incidents-api",
+                audience = "incidents-app",
+            )
+            val incident = fx.detail()
+            val nearBody = Json.encodeToString(ValidateIncidentRequest(x = incident.x, y = incident.y))
+            val farBody = Json.encodeToString(ValidateIncidentRequest(x = incident.x, y = incident.y + 1.0))
+
+            val citizen1 = fx.newUser(Roles.CITIZEN)
+            val citizen2 = fx.newUser(Roles.CITIZEN)
+            val citizen3 = fx.newUser(Roles.CITIZEN)
+
+            testApplication {
+                application {
+                    module(
+                        bd = fx.bd,
+                        jwtService = jwtService,
+                        accountsRepository = AccountsRepository(fx.bd),
+                        flaggedInvalidations = 3,
+                    )
+                }
+
+                // Own incident -> 409; far away -> 403
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.post("/incidents/${fx.incidentId}/invalidations") {
+                        bearerAuth(jwtService.generateToken(fx.authorId))
+                        contentType(ContentType.Application.Json)
+                        setBody(nearBody)
+                    }.status,
+                )
+                assertEquals(
+                    HttpStatusCode.Forbidden,
+                    client.post("/incidents/${fx.incidentId}/invalidations") {
+                        bearerAuth(jwtService.generateToken(citizen1))
+                        contentType(ContentType.Application.Json)
+                        setBody(farBody)
+                    }.status,
+                )
+
+                // First two invalidations: below limit -> not flagged yet
+                for ((index, citizenId) in listOf(citizen1, citizen2).withIndex()) {
+                    val resp = client.post("/incidents/${fx.incidentId}/invalidations") {
+                        bearerAuth(jwtService.generateToken(citizenId))
+                        contentType(ContentType.Application.Json)
+                        setBody(nearBody)
+                    }
+                    assertEquals(HttpStatusCode.Created, resp.status)
+                    assertEquals(
+                        InvalidationsCountDto(index + 1),
+                        Json.decodeFromString<InvalidationsCountDto>(resp.bodyAsText()),
+                    )
+                }
+
+                // Repeated invalidation and validation after invalidation -> 409
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.post("/incidents/${fx.incidentId}/invalidations") {
+                        bearerAuth(jwtService.generateToken(citizen1))
+                        contentType(ContentType.Application.Json)
+                        setBody(nearBody)
+                    }.status,
+                )
+                assertEquals(
+                    HttpStatusCode.Conflict,
+                    client.post("/incidents/${fx.incidentId}/validations") {
+                        bearerAuth(jwtService.generateToken(citizen1))
+                        contentType(ContentType.Application.Json)
+                        setBody(nearBody)
+                    }.status,
+                )
+
+                val beforeLimit = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                    bearerAuth(jwtService.generateToken(fx.platformManagerId))
+                }
+                assertEquals(HttpStatusCode.OK, beforeLimit.status)
+                assertEquals(0L, Json.decodeFromString<Page<ManagedIncidentDto>>(beforeLimit.bodyAsText()).total)
+
+                // Third invalidation crosses the limit -> appears in flagged filter, state stays REPORTADA
+                val thirdResp = client.post("/incidents/${fx.incidentId}/invalidations") {
+                    bearerAuth(jwtService.generateToken(citizen3))
+                    contentType(ContentType.Application.Json)
+                    setBody(nearBody)
+                }
+                assertEquals(HttpStatusCode.Created, thirdResp.status)
+                assertEquals(
+                    InvalidationsCountDto(3),
+                    Json.decodeFromString<InvalidationsCountDto>(thirdResp.bodyAsText()),
+                )
+
+                val afterLimit = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                    bearerAuth(jwtService.generateToken(fx.platformManagerId))
+                }
+                assertEquals(HttpStatusCode.OK, afterLimit.status)
+                val flaggedPage = Json.decodeFromString<Page<ManagedIncidentDto>>(afterLimit.bodyAsText())
+                val flagged = flaggedPage.items.single()
+                assertEquals(fx.incidentId, flagged.incident.id)
+                assertEquals(3, flagged.invalidationsCount)
+                assertEquals("REPORTADA", flagged.incident.state.state)
+                assertFalse(flagged.incident.isHidden)
+
+                // Hidden incident -> 404 on invalidation
+                fx.hideIncident()
+                val citizen4 = fx.newUser(Roles.CITIZEN)
+                assertEquals(
+                    HttpStatusCode.NotFound,
+                    client.post("/incidents/${fx.incidentId}/invalidations") {
+                        bearerAuth(jwtService.generateToken(citizen4))
+                        contentType(ContentType.Application.Json)
+                        setBody(nearBody)
+                    }.status,
+                )
+            }
+        }
 
     /** Moves the person north of the incident. */
     private suspend fun IncidentFixture.validate(
@@ -150,6 +373,17 @@ class IncidentVotesDatabaseTest {
         val incident = detail()
         val position = ValidateIncidentRequest(x = incident.x, y = incident.y + metersAway / METERS_PER_DEGREE)
         return bd.validateIncident(incidentId, userId, position)
+    }
+
+    /** Moves the person north of the incident. */
+    private suspend fun IncidentFixture.invalidate(
+        userId: Int,
+        metersAway: Double = 0.0,
+        incidentId: Int = this.incidentId,
+    ): Int {
+        val incident = detail()
+        val position = ValidateIncidentRequest(x = incident.x, y = incident.y + metersAway / METERS_PER_DEGREE)
+        return bd.invalidateIncident(incidentId, userId, position)
     }
 
     private suspend fun IncidentFixture.interact(
@@ -168,6 +402,18 @@ class IncidentVotesDatabaseTest {
         val error = assertFailsWith<PSQLException>("userId=$userId") { validate(userId, metersAway, incidentId) }
         assertEquals(sqlState, error.sqlState, "userId=$userId")
         assertEquals(total, detail().validationsCount)
+    }
+
+    private suspend fun IncidentFixture.assertInvalidationRejected(
+        sqlState: String,
+        userId: Int,
+        metersAway: Double = 0.0,
+        incidentId: Int = this.incidentId,
+        total: Int = 0,
+    ) {
+        val error = assertFailsWith<PSQLException>("userId=$userId") { invalidate(userId, metersAway, incidentId) }
+        assertEquals(sqlState, error.sqlState, "userId=$userId")
+        assertEquals(total, detail().invalidationsCount)
     }
 
     private suspend fun IncidentFixture.assertInteractionRejected(
