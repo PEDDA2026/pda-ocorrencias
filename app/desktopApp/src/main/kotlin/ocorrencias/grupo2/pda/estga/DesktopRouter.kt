@@ -2,6 +2,7 @@ package ocorrencias.grupo2.pda.estga
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -12,9 +13,9 @@ import ocorrencias.grupo2.pda.estga.api.Apis
 import ocorrencias.grupo2.pda.estga.api.AuthUserResponse
 import ocorrencias.grupo2.pda.estga.api.SessionStore
 import ocorrencias.grupo2.pda.estga.contas.ContaPropriaSeccao
-import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
 import ocorrencias.grupo2.pda.estga.navigation.DesktopNavigator
 import ocorrencias.grupo2.pda.estga.navigation.DesktopScreen
+import ocorrencias.grupo2.pda.estga.navigation.LocalDesktopNavigator
 import ocorrencias.grupo2.pda.estga.presentation.contas.ContaPropriaViewModel
 
 @Composable
@@ -27,27 +28,47 @@ internal fun DesktopRouter(
 ) {
     val navigator = remember(initialScreen) { DesktopNavigator(initialScreen) }
     val currentScreen by navigator.currentScreen.collectAsState()
+    val managerHeaderTitle = user.name.ifBlank { "Gestor de Entidade" }
 
-    Crossfade(targetState = currentScreen) { screen ->
-        when (screen) {
-            is DesktopScreen.ManagerMap -> {
+    CompositionLocalProvider(LocalDesktopNavigator provides navigator) {
+        Crossfade(targetState = currentScreen) { screen ->
+            when (screen) {
+                is DesktopScreen.ManagerMap -> {
+                    val managerMapVm = remember(
+                        apis,
+                        managerHeaderTitle,
+                        screen.focusIncidentId,
+                        screen.focusLat,
+                        screen.focusLon,
+                    ) {
+                        DesktopManagerMapViewModel(
+                            incidentsApi = apis.incidents,
+                            entityApi = apis.entity,
+                            tilesApi = apis.tiles,
+                            entityName = managerHeaderTitle,
+                            focusedIncidentId = screen.focusIncidentId,
+                            initialLat = screen.focusLat,
+                            initialLon = screen.focusLon,
+                        )
+                    }
+                DisposableEffect(managerMapVm) {
+                    onDispose { managerMapVm.limpar() }
+                }
                 DesktopManagerMapScreen(
+                    viewModel = managerMapVm,
+                    photosApi = apis.photos,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
-                            ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
-                            ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
-                            ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToManagerTab(navigator, tab) },
                 )
             }
             is DesktopScreen.ManagerIncidents -> {
-                val managerIncidentsVm = remember(apis) {
+                val managerIncidentsVm = remember(apis, managerHeaderTitle) {
                     DesktopManagerIncidentsViewModel(
-                        incidentRepository = ApiIncidentRepository(apis.incidents),
+                        incidentsApi = apis.incidents,
+                        entityApi = apis.entity,
+                        statesApi = apis.states,
+                        entityName = managerHeaderTitle,
                     )
                 }
                 DisposableEffect(managerIncidentsVm) {
@@ -58,14 +79,16 @@ internal fun DesktopRouter(
                     photosApi = apis.photos,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
-                            ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
-                            ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
-                            ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToManagerTab(navigator, tab) },
+                    onViewOnMapClick = { incidentId, lat, lon ->
+                        navigator.navigateTo(
+                            DesktopScreen.ManagerMap(
+                                focusIncidentId = incidentId,
+                                focusLat = lat,
+                                focusLon = lon,
+                            ),
+                        )
+                    },
                 )
             }
             is DesktopScreen.ManagerProfile -> {
@@ -81,16 +104,9 @@ internal fun DesktopRouter(
                     onDispose { contaPropriaVm.limpar() }
                 }
                 DesktopManagerLayout(
-                    entityName = "Gestor de Entidade",
+                    entityName = managerHeaderTitle,
                     selectedTab = null,
-                    onTabSelected = { tab ->
-                        when (tab) {
-                            ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
-                            ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
-                            ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
-                            ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
-                        }
-                    },
+                    onTabSelected = { tab -> navigateToManagerTab(navigator, tab) },
                     onLogoutClick = onLogoutClick,
                     onProfileClick = {},
                 ) {
@@ -101,31 +117,38 @@ internal fun DesktopRouter(
                 }
             }
             is DesktopScreen.ManagerTechnicians -> {
+                val managerTechniciansVm = remember(apis, managerHeaderTitle) {
+                    DesktopManagerTechniciansViewModel(
+                        entityApi = apis.entity,
+                        incidentsApi = apis.incidents,
+                        entityName = managerHeaderTitle,
+                    )
+                }
+                DisposableEffect(managerTechniciansVm) {
+                    onDispose { managerTechniciansVm.limpar() }
+                }
                 DesktopManagerTechniciansScreen(
+                    viewModel = managerTechniciansVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
-                            ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
-                            ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
-                            ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToManagerTab(navigator, tab) },
                 )
             }
             is DesktopScreen.ManagerGestores -> {
+                val managerGestoresVm = remember(apis, managerHeaderTitle) {
+                    DesktopManagerGestoresViewModel(
+                        entityApi = apis.entity,
+                        entityName = managerHeaderTitle,
+                    )
+                }
+                DisposableEffect(managerGestoresVm) {
+                    onDispose { managerGestoresVm.limpar() }
+                }
                 DesktopManagerGestoresScreen(
+                    viewModel = managerGestoresVm,
                     onLogoutClick = onLogoutClick,
                     onProfileClick = { navigator.navigateTo(DesktopScreen.ManagerProfile) },
-                    onTabSelected = { tab ->
-                        when(tab) {
-                            ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap)
-                            ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
-                            ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
-                            ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
-                        }
-                    }
+                    onTabSelected = { tab -> navigateToManagerTab(navigator, tab) },
                 )
             }
             is DesktopScreen.AdminIncidents -> {
@@ -253,6 +276,7 @@ internal fun DesktopRouter(
             }
         }
     }
+    }
 }
 
 private fun navigateToAdminTab(navigator: DesktopNavigator, tab: AdminNavTab) {
@@ -262,5 +286,14 @@ private fun navigateToAdminTab(navigator: DesktopNavigator, tab: AdminNavTab) {
         AdminNavTab.CATEGORIAS -> navigator.navigateTo(DesktopScreen.AdminCategories)
         AdminNavTab.ENTIDADES -> navigator.navigateTo(DesktopScreen.AdminEntities)
         AdminNavTab.GESTORES_PLATAFORMA -> navigator.navigateTo(DesktopScreen.AdminPlatformManagers)
+    }
+}
+
+private fun navigateToManagerTab(navigator: DesktopNavigator, tab: ManagerNavTab) {
+    when (tab) {
+        ManagerNavTab.OCORRENCIAS -> navigator.navigateTo(DesktopScreen.ManagerIncidents)
+        ManagerNavTab.MAPA -> navigator.navigateTo(DesktopScreen.ManagerMap())
+        ManagerNavTab.TECNICOS -> navigator.navigateTo(DesktopScreen.ManagerTechnicians)
+        ManagerNavTab.GESTORES -> navigator.navigateTo(DesktopScreen.ManagerGestores)
     }
 }

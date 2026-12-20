@@ -2,6 +2,11 @@ package ocorrencias.grupo2.pda.estga.bd
 
 import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
 
+data class UnassignTechnicianResult(
+    val authorId: Int,
+    val revertedToReported: Boolean,
+)
+
 /** Returns the id of the incident author. */
 suspend fun SessaoBd.transitionIncident(
     incidentId: Int,
@@ -15,3 +20,20 @@ suspend fun SessaoBd.transitionIncident(
         request.state,
         request.technicianId,
     ) { rs -> rs.getInt(1) }.single()
+
+suspend fun SessaoBd.unassignTechnician(
+    incidentId: Int,
+    userId: Int,
+    technicianId: Int,
+): UnassignTechnicianResult =
+    chamarFuncao(
+        "pr_unassign_technician",
+        incidentId,
+        userId,
+        technicianId,
+    ) { rs ->
+        UnassignTechnicianResult(
+            authorId = rs.getInt("author_id"),
+            revertedToReported = rs.getBoolean("reverted_to_reported"),
+        )
+    }.single()

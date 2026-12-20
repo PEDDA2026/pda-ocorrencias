@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.SupervisorAccount
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.navigation.LocalDesktopNavigator
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
@@ -36,12 +38,20 @@ fun DesktopManagerLayout(
     onProfileClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val navigator = LocalDesktopNavigator.current
+    val canGoBack = navigator?.canGoBack?.collectAsState()?.value ?: false
+    val canGoForward = navigator?.canGoForward?.collectAsState()?.value ?: false
+
     AppTheme {
         Scaffold(
             containerColor = Color.White,
             topBar = {
                 ManagerTopBar(
                     entityName = entityName,
+                    canGoBack = canGoBack,
+                    canGoForward = canGoForward,
+                    onBackClick = { navigator?.goBack() },
+                    onForwardClick = { navigator?.goForward() },
                     onLogoutClick = onLogoutClick,
                     onProfileClick = onProfileClick
                 )
@@ -79,6 +89,10 @@ fun DesktopManagerLayout(
 @Composable
 private fun ManagerTopBar(
     entityName: String,
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    onBackClick: () -> Unit,
+    onForwardClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onProfileClick: () -> Unit
 ) {
@@ -98,14 +112,14 @@ private fun ManagerTopBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "Voltar",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp).clickable { /* Pode ser ligado à navegação */ }
+                tint = if (canGoBack) Color.White else Color.White.copy(alpha = 0.4f),
+                modifier = Modifier.size(20.dp).clickable(enabled = canGoBack) { onBackClick() }
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                 contentDescription = "Avançar",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp).clickable { /* Pode ser ligado à navegação */ }
+                tint = if (canGoForward) Color.White else Color.White.copy(alpha = 0.4f),
+                modifier = Modifier.size(20.dp).clickable(enabled = canGoForward) { onForwardClick() }
             )
             Text(
                 text = entityName,

@@ -54,8 +54,10 @@ import ocorrencias.grupo2.pda.estga.repositories.DatabaseManagementEntities
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseManagementUsers
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePhotoVisibilityLookup
 import ocorrencias.grupo2.pda.estga.repositories.DatabasePlatformManagers
+import ocorrencias.grupo2.pda.estga.repositories.DatabaseEntityManagers
 import ocorrencias.grupo2.pda.estga.repositories.DatabaseResponseCreator
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.EntityManagers
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansRepository
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
@@ -307,6 +309,7 @@ fun Application.module(
     incidentTransitions: IncidentTransitions? = bd?.let(::DatabaseIncidentTransitions),
     publishPush: (PushEvent) -> Unit = {},
     entityTechnicians: EntityTechniciansRepository? = bd?.let(::DatabaseEntityTechniciansRepository),
+    entityManagers: EntityManagers? = bd?.let(::DatabaseEntityManagers),
     managementCategories: ManagementCategories? = bd?.let(::DatabaseManagementCategories),
     platformManagers: PlatformManagers? = bd?.let(::DatabasePlatformManagers),
     managementUsers: ManagementUsers? = bd?.let(::DatabaseManagementUsers),
@@ -417,6 +420,7 @@ fun Application.module(
         incidentTransitions = if (jwtService != null) incidentTransitions else null,
         publishPush = publishPush,
         entityTechniciansService = entityTechniciansService,
+        entityManagers = if (jwtService != null) entityManagers else null,
         managementCategories = if (jwtService != null) managementCategories else null,
         platformManagers = if (jwtService != null) platformManagers else null,
         managementUsers = if (jwtService != null) managementUsers else null,

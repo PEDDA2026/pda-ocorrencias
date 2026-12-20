@@ -40,9 +40,14 @@ END;
 $$;
 
 -- Muda o estado da ocorrência e devolve o id do autor:
---   REPORTADA -> TÉCNICO ATRIBUÍDO   gestor de uma entidade a quem está encaminhada
---   TÉCNICO ATRIBUÍDO -> EM ANÁLISE  técnico atribuído
---   EM ANÁLISE -> FECHADA            gestor da entidade responsável
+--   GESTOR_ENTIDADE:
+--     - REPORTADA -> TÉCNICO ATRIBUÍDO (ou adicionar outro técnico em TÉCNICO ATRIBUÍDO):
+--       exige p_technician_id ativo da mesma entidade; suporta vários técnicos atribuídos.
+--     - REPORTADA / TÉCNICO ATRIBUÍDO / EM ANÁLISE -> FECHADA: fecha a ocorrência.
+--     - Voltar a REPORTADA não é manual: acontece apenas ao remover o último técnico (pr_unassign_technician).
+--     - Passar a EM ANÁLISE é exclusivo do técnico atribuído.
+--   TECNICO (atribuído à ocorrência):
+--     - TÉCNICO ATRIBUÍDO <-> EM ANÁLISE (nos dois sentidos).
 -- A entidade do primeiro técnico atribuído fica responsável (fn_incident_responsible_entity).
 CREATE OR REPLACE FUNCTION pr_transition_incident(
     p_incident_id   integer,
@@ -60,6 +65,7 @@ DECLARE
     v_state              varchar(30);
     v_author_id          integer;
     v_responsible_entity integer;
+    v_already_assigned   boolean;
     v_technician_role    varchar(30);
     v_technician_entity  integer;
     v_technician_blocked boolean;
@@ -78,6 +84,11 @@ BEGIN
     IF v_role NOT IN ('TECNICO', 'GESTOR_ENTIDADE') THEN
         RAISE EXCEPTION 'Apenas técnicos e gestores de entidade podem mudar o estado das ocorrências.'
             USING ERRCODE = 'PD403';
+    END IF;
+
+    IF p_state NOT IN ('REPORTADA', 'TÉCNICO ATRIBUÍDO', 'EM ANÁLISE', 'FECHADA') THEN
+        RAISE EXCEPTION 'Estado inválido.'
+            USING ERRCODE = 'PD400';
     END IF;
 
     -- Sem JOIN a state, pela mesma razão que em pr_create_response.
@@ -119,53 +130,99 @@ BEGIN
 
     SELECT s.state INTO v_state FROM state s WHERE s.id = v_state_id;
 
-    IF ((v_state, p_state) IN (
-        ('REPORTADA',         'TÉCNICO ATRIBUÍDO'),
-        ('TÉCNICO ATRIBUÍDO', 'EM ANÁLISE'),
-        ('EM ANÁLISE',        'FECHADA')
-    )) IS NOT TRUE THEN
-        RAISE EXCEPTION 'A ocorrência não pode passar de % para %.', v_state, p_state
-            USING ERRCODE = 'PD409';
-    END IF;
-
-    IF p_state = 'EM ANÁLISE' AND v_role <> 'TECNICO' THEN
-        RAISE EXCEPTION 'Só um técnico atribuído pode passar a ocorrência a em análise.'
-            USING ERRCODE = 'PD403';
-    END IF;
-
-    IF p_state <> 'EM ANÁLISE' AND v_role <> 'GESTOR_ENTIDADE' THEN
-        RAISE EXCEPTION 'Só o gestor da entidade pode fazer esta mudança de estado.'
-            USING ERRCODE = 'PD403';
-    END IF;
-
-    IF p_state = 'TÉCNICO ATRIBUÍDO' THEN
-        -- O lock evita atribuir um técnico que está a ser apagado ou mudado de entidade.
-        SELECT r.role, u.entity_id, u.is_blocked
-          INTO v_technician_role, v_technician_entity, v_technician_blocked
-          FROM users u
-          INNER JOIN roles r ON r.id = u.role_id
-         WHERE u.id = p_technician_id
-           AND NOT u.is_deleted
-           FOR SHARE OF u;
-
-        IF v_technician_role IS DISTINCT FROM 'TECNICO' THEN
-            RAISE EXCEPTION 'O utilizador indicado não é um técnico.'
-                USING ERRCODE = 'PD400';
-        END IF;
-
-        IF v_technician_entity IS DISTINCT FROM v_entity_id THEN
-            RAISE EXCEPTION 'O técnico é de outra entidade.'
+    IF v_role = 'TECNICO' THEN
+        IF p_technician_id IS NOT NULL THEN
+            RAISE EXCEPTION 'Apenas o gestor da entidade pode atribuir técnicos.'
                 USING ERRCODE = 'PD403';
         END IF;
 
-        IF v_technician_blocked THEN
-            RAISE EXCEPTION 'A conta do técnico está bloqueada.'
-                USING ERRCODE = 'PD400';
+        IF p_state NOT IN ('TÉCNICO ATRIBUÍDO', 'EM ANÁLISE') THEN
+            RAISE EXCEPTION 'O técnico só pode alternar o estado entre TÉCNICO ATRIBUÍDO e EM ANÁLISE.'
+                USING ERRCODE = 'PD403';
         END IF;
 
-        INSERT INTO assignedTechnician (incident_id, assigned_technician_id)
-        VALUES (p_incident_id, p_technician_id)
-        ON CONFLICT (incident_id, assigned_technician_id) DO NOTHING;
+        IF v_state NOT IN ('TÉCNICO ATRIBUÍDO', 'EM ANÁLISE') THEN
+            RAISE EXCEPTION 'A ocorrência não pode passar de % para %.', v_state, p_state
+                USING ERRCODE = 'PD409';
+        END IF;
+
+        IF v_state = p_state THEN
+            RAISE EXCEPTION 'A ocorrência já está no estado %.', v_state
+                USING ERRCODE = 'PD409';
+        END IF;
+    ELSE
+        IF p_state = 'REPORTADA' THEN
+            RAISE EXCEPTION 'Para voltar a REPORTADA remova os técnicos atribuídos.'
+                USING ERRCODE = 'PD409';
+        END IF;
+
+        IF p_state = 'EM ANÁLISE' THEN
+            RAISE EXCEPTION 'Só um técnico atribuído pode passar a ocorrência a em análise.'
+                USING ERRCODE = 'PD403';
+        END IF;
+
+        IF p_state = 'TÉCNICO ATRIBUÍDO' THEN
+            IF v_state NOT IN ('REPORTADA', 'TÉCNICO ATRIBUÍDO') THEN
+                RAISE EXCEPTION 'A ocorrência não pode passar de % para %.', v_state, p_state
+                    USING ERRCODE = 'PD409';
+            END IF;
+
+            IF p_technician_id IS NULL THEN
+                RAISE EXCEPTION 'Indique o técnico a atribuir.'
+                    USING ERRCODE = 'PD400';
+            END IF;
+
+            -- O lock evita atribuir um técnico que está a ser apagado ou mudado de entidade.
+            SELECT r.role, u.entity_id, u.is_blocked
+              INTO v_technician_role, v_technician_entity, v_technician_blocked
+              FROM users u
+              INNER JOIN roles r ON r.id = u.role_id
+             WHERE u.id = p_technician_id
+               AND NOT u.is_deleted
+               FOR SHARE OF u;
+
+            IF v_technician_role IS DISTINCT FROM 'TECNICO' THEN
+                RAISE EXCEPTION 'O utilizador indicado não é um técnico.'
+                    USING ERRCODE = 'PD400';
+            END IF;
+
+            IF v_technician_entity IS DISTINCT FROM v_entity_id THEN
+                RAISE EXCEPTION 'O técnico é de outra entidade.'
+                    USING ERRCODE = 'PD403';
+            END IF;
+
+            IF v_technician_blocked THEN
+                RAISE EXCEPTION 'A conta do técnico está bloqueada.'
+                    USING ERRCODE = 'PD400';
+            END IF;
+
+            SELECT EXISTS (
+                SELECT 1
+                  FROM assignedTechnician a
+                 WHERE a.incident_id = p_incident_id
+                   AND a.assigned_technician_id = p_technician_id
+            ) INTO v_already_assigned;
+
+            IF v_state = 'TÉCNICO ATRIBUÍDO' AND v_already_assigned THEN
+                RAISE EXCEPTION 'Este técnico já está atribuído à ocorrência.'
+                    USING ERRCODE = 'PD409';
+            END IF;
+
+            INSERT INTO assignedTechnician (incident_id, assigned_technician_id)
+            VALUES (p_incident_id, p_technician_id)
+            ON CONFLICT (incident_id, assigned_technician_id) DO NOTHING;
+
+        ELSIF p_state = 'FECHADA' THEN
+            IF p_technician_id IS NOT NULL THEN
+                RAISE EXCEPTION 'O técnico só se indica ao atribuir.'
+                    USING ERRCODE = 'PD400';
+            END IF;
+
+            IF v_state = 'FECHADA' THEN
+                RAISE EXCEPTION 'A ocorrência já está no estado FECHADA.'
+                    USING ERRCODE = 'PD409';
+            END IF;
+        END IF;
     END IF;
 
     UPDATE incident
@@ -173,5 +230,97 @@ BEGIN
      WHERE id = p_incident_id;
 
     RETURN v_author_id;
+END;
+$$;
+
+-- Remove um técnico atribuído à ocorrência (apenas GESTOR_ENTIDADE da entidade responsável,
+-- enquanto a ocorrência não estiver FECHADA).
+-- Se deixar de haver técnicos atribuídos, volta automaticamente a REPORTADA.
+CREATE OR REPLACE FUNCTION pr_unassign_technician(
+    p_incident_id   integer,
+    p_user_id       integer,
+    p_technician_id integer
+)
+RETURNS TABLE (
+    author_id            integer,
+    reverted_to_reported boolean
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_role               varchar(30);
+    v_entity_id          integer;
+    v_state_id           integer;
+    v_state              varchar(30);
+    v_author_id          integer;
+    v_responsible_entity integer;
+    v_has_remaining      boolean;
+    v_reverted           boolean := false;
+BEGIN
+    SELECT r.role, u.entity_id INTO v_role, v_entity_id
+      FROM users u
+      INNER JOIN roles r ON r.id = u.role_id
+     WHERE u.id = p_user_id
+       AND NOT u.is_deleted;
+
+    IF v_role IS NULL THEN
+        RAISE EXCEPTION 'Conta não encontrada.'
+            USING ERRCODE = 'PD404';
+    END IF;
+
+    IF v_role <> 'GESTOR_ENTIDADE' THEN
+        RAISE EXCEPTION 'Apenas o gestor da entidade pode remover técnicos atribuídos.'
+            USING ERRCODE = 'PD403';
+    END IF;
+
+    SELECT i.state_id, i.reporter_user_id INTO v_state_id, v_author_id
+      FROM incident i
+     WHERE i.id = p_incident_id
+       AND NOT i.is_hidden
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Ocorrência não encontrada.'
+            USING ERRCODE = 'PD404';
+    END IF;
+
+    v_responsible_entity := fn_incident_responsible_entity(p_incident_id);
+    IF v_responsible_entity IS NULL THEN
+        RAISE EXCEPTION 'Técnico não está atribuído a esta ocorrência.'
+            USING ERRCODE = 'PD404';
+    ELSIF v_responsible_entity IS DISTINCT FROM v_entity_id THEN
+        RAISE EXCEPTION 'A ocorrência é da responsabilidade de outra entidade.'
+            USING ERRCODE = 'PD403';
+    END IF;
+
+    SELECT s.state INTO v_state FROM state s WHERE s.id = v_state_id;
+    IF v_state = 'FECHADA' THEN
+        RAISE EXCEPTION 'Não é possível remover técnicos de uma ocorrência fechada.'
+            USING ERRCODE = 'PD409';
+    END IF;
+
+    DELETE FROM assignedTechnician
+     WHERE incident_id = p_incident_id
+       AND assigned_technician_id = p_technician_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Técnico não está atribuído a esta ocorrência.'
+            USING ERRCODE = 'PD404';
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1
+          FROM assignedTechnician a
+         WHERE a.incident_id = p_incident_id
+    ) INTO v_has_remaining;
+
+    IF NOT v_has_remaining AND v_state <> 'REPORTADA' THEN
+        UPDATE incident
+           SET state_id = (SELECT s.id FROM state s WHERE s.state = 'REPORTADA')
+         WHERE id = p_incident_id;
+        v_reverted := true;
+    END IF;
+
+    RETURN QUERY SELECT v_author_id, v_reverted;
 END;
 $$;

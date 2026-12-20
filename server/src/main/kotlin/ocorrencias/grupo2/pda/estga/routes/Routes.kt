@@ -18,6 +18,7 @@ import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.repositories.AlertsRepository
 import ocorrencias.grupo2.pda.estga.repositories.CatalogRepository
 import ocorrencias.grupo2.pda.estga.repositories.DeviceRepository
+import ocorrencias.grupo2.pda.estga.repositories.EntityManagers
 import ocorrencias.grupo2.pda.estga.repositories.EntityTechniciansService
 import ocorrencias.grupo2.pda.estga.repositories.IncidentCreator
 import ocorrencias.grupo2.pda.estga.repositories.IncidentEditor
@@ -58,6 +59,7 @@ fun Application.configureRoutes(
     incidentTransitions: IncidentTransitions? = null,
     publishPush: (PushEvent) -> Unit = {},
     entityTechniciansService: EntityTechniciansService? = null,
+    entityManagers: EntityManagers? = null,
     managementCategories: ManagementCategories? = null,
     platformManagers: PlatformManagers? = null,
     managementUsers: ManagementUsers? = null,
@@ -160,6 +162,11 @@ fun Application.configureRoutes(
         // Entity technician management (ENTITY_MANAGER only)
         if (entityTechniciansService != null) {
             entityTechniciansRoutes(entityTechniciansService)
+        }
+
+        // Entity manager accounts (ENTITY_MANAGER only)
+        if (entityManagers != null) {
+            entityManagersRoutes(entityManagers)
         }
 
         // Category management (PLATFORM_MANAGER only)

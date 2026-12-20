@@ -8,28 +8,110 @@ import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
 import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.bd.deleteAccount
 import ocorrencias.grupo2.pda.estga.bd.transitionIncident
+import ocorrencias.grupo2.pda.estga.bd.unassignTechnician
 import org.postgresql.util.PSQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class IncidentTransitionsDatabaseTest {
 
     @Test
-    fun `entity assigns, technician analyses and entity closes`() = withIncidentFixture { fx ->
+    fun `entity assigns multiple technicians, technician toggles analysis, entity closes`() =
+        withIncidentFixture { fx ->
+            fx.routeTo(fx.entityId)
+
+            // Manager cannot manually set EM ANÁLISE or REPORTADA
+            fx.assertRejected("PD403", fx.managerId, IN_ANALYSIS)
+            fx.assertRejected("PD409", fx.managerId, REPORTED)
+
+            // Assign first technician -> TÉCNICO ATRIBUÍDO
+            assertEquals(fx.authorId, fx.transition(fx.managerId, ASSIGNED, fx.technicianId))
+            assertEquals(ASSIGNED, fx.state())
+            assertEquals(listOf(fx.technicianId), fx.technicianIds())
+
+            // Assign second technician from the same entity
+            assertEquals(fx.authorId, fx.transition(fx.managerId, ASSIGNED, fx.colleagueId))
+            assertEquals(ASSIGNED, fx.state())
+            assertEquals(setOf(fx.technicianId, fx.colleagueId), fx.technicianIds().toSet())
+
+            // Duplicate assignment of same technician while already ASSIGNED is conflict
+            fx.assertRejected("PD409", fx.managerId, ASSIGNED, fx.technicianId)
+
+            // Manager still cannot manually set REPORTADA or EM ANÁLISE
+            fx.assertRejected("PD409", fx.managerId, REPORTED)
+            fx.assertRejected("PD403", fx.managerId, IN_ANALYSIS)
+
+            // Assigned technician toggles freely between ASSIGNED and IN_ANALYSIS only
+            assertEquals(fx.authorId, fx.transition(fx.technicianId, IN_ANALYSIS))
+            assertEquals(IN_ANALYSIS, fx.state())
+
+            assertEquals(fx.authorId, fx.transition(fx.colleagueId, ASSIGNED))
+            assertEquals(ASSIGNED, fx.state())
+
+            assertEquals(fx.authorId, fx.transition(fx.technicianId, IN_ANALYSIS))
+            assertEquals(IN_ANALYSIS, fx.state())
+
+            // Technician can never close, revert to REPORTED, or pass technicianId
+            fx.assertRejected("PD403", fx.technicianId, CLOSED)
+            fx.assertRejected("PD403", fx.technicianId, REPORTED)
+            fx.assertRejected("PD403", fx.technicianId, ASSIGNED, fx.colleagueId)
+
+            // Entity manager closes; once closed, neither technician nor manager can reopen or unassign
+            assertEquals(fx.authorId, fx.transition(fx.managerId, CLOSED))
+            assertEquals(CLOSED, fx.state())
+            fx.assertRejected("PD409", fx.technicianId, IN_ANALYSIS)
+            fx.assertRejected("PD409", fx.technicianId, ASSIGNED)
+            fx.assertRejected("PD409", fx.managerId, CLOSED)
+            fx.assertRejected("PD409", fx.managerId, ASSIGNED, fx.technicianId)
+            fx.assertRejected("PD409", fx.managerId, REPORTED)
+            assertFailsWith<PSQLException> {
+                fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.technicianId)
+            }.also { assertEquals("PD409", it.sqlState) }
+            assertEquals(emptyList(), fx.authorNotifications())
+        }
+
+    @Test
+    fun `entity manager can close directly from reported or assigned`() = withIncidentFixture { fx ->
         fx.routeTo(fx.entityId)
-
-        assertEquals(fx.authorId, fx.transition(fx.managerId, ASSIGNED, fx.technicianId))
-        assertEquals(ASSIGNED, fx.state())
-        assertEquals(listOf(fx.technicianId), fx.technicianIds())
-
-        assertEquals(fx.authorId, fx.transition(fx.technicianId, IN_ANALYSIS))
-        assertEquals(IN_ANALYSIS, fx.state())
 
         assertEquals(fx.authorId, fx.transition(fx.managerId, CLOSED))
         assertEquals(CLOSED, fx.state())
-        assertEquals(emptyList(), fx.authorNotifications())
+        assertEquals(emptyList(), fx.technicianIds())
     }
+
+    @Test
+    fun `unassigning one of two technicians keeps state, unassigning the last reverts to reported`() =
+        withIncidentFixture { fx ->
+            fx.routeTo(fx.entityId)
+            fx.transition(fx.managerId, ASSIGNED, fx.technicianId)
+            fx.transition(fx.managerId, ASSIGNED, fx.colleagueId)
+            fx.transition(fx.technicianId, IN_ANALYSIS)
+
+            // Technicians and other entity managers cannot unassign
+            assertFailsWith<PSQLException> {
+                fx.bd.unassignTechnician(fx.incidentId, fx.technicianId, fx.colleagueId)
+            }.also { assertEquals("PD403", it.sqlState) }
+            assertFailsWith<PSQLException> {
+                fx.bd.unassignTechnician(fx.incidentId, fx.otherManagerId, fx.colleagueId)
+            }.also { assertEquals("PD403", it.sqlState) }
+
+            // Removing one technician while another remains preserves EM ANÁLISE
+            val firstRemoval = fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.colleagueId)
+            assertEquals(fx.authorId, firstRemoval.authorId)
+            assertFalse(firstRemoval.revertedToReported)
+            assertEquals(IN_ANALYSIS, fx.state())
+            assertEquals(listOf(fx.technicianId), fx.technicianIds())
+
+            // Removing the last remaining technician reverts state to REPORTADA
+            val lastRemoval = fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.technicianId)
+            assertEquals(fx.authorId, lastRemoval.authorId)
+            assertTrue(lastRemoval.revertedToReported)
+            assertEquals(REPORTED, fx.state())
+            assertEquals(emptyList(), fx.technicianIds())
+        }
 
     @Test
     fun `only an entity the incident is routed to can take it on`() = withIncidentFixture { fx ->
@@ -87,7 +169,7 @@ class IncidentTransitionsDatabaseTest {
     }
 
     @Test
-    fun `other entities and technicians cannot act after an entity took it on`() = withIncidentFixture { fx ->
+    fun `other entities and unassigned technicians cannot act after an entity took it on`() = withIncidentFixture { fx ->
         fx.routeTo(fx.entityId)
         fx.routeTo(fx.otherEntityId)
         fx.transition(fx.managerId, ASSIGNED, fx.technicianId)
@@ -96,28 +178,9 @@ class IncidentTransitionsDatabaseTest {
         fx.assertRejected("PD403", fx.otherManagerId, CLOSED)
         fx.assertRejected("PD403", fx.colleagueId, IN_ANALYSIS)
         fx.assertRejected("PD403", fx.otherTechnicianId, IN_ANALYSIS)
-        fx.assertRejected("PD403", fx.managerId, IN_ANALYSIS)
 
         fx.transition(fx.technicianId, IN_ANALYSIS)
-        fx.assertRejected("PD403", fx.technicianId, CLOSED)
         fx.assertRejected("PD403", fx.otherManagerId, CLOSED)
-    }
-
-    @Test
-    fun `every other state change is a conflict`() = withIncidentFixture { fx ->
-        fx.routeTo(fx.entityId)
-        fx.assign(fx.technicianId)
-        val allowed = setOf(REPORTED to ASSIGNED, ASSIGNED to IN_ANALYSIS, IN_ANALYSIS to CLOSED)
-
-        for (from in IncidentStates.ALL) {
-            fx.setState(from)
-            for (to in IncidentStates.ALL) {
-                if (from to to in allowed) continue
-                for (userId in listOf(fx.managerId, fx.technicianId)) {
-                    fx.assertRejected("PD409", userId, to, fx.technicianId)
-                }
-            }
-        }
     }
 
     @Test
@@ -153,7 +216,7 @@ class IncidentTransitionsDatabaseTest {
         }
 
         assertEquals(1, results.count { it.isSuccess })
-        // The same entity finds an illegal change; the other one is no longer allowed.
+        // The same entity hits duplicate assignment (PD409); the other entity is no longer allowed (PD403).
         assertEquals(
             listOf("PD403", "PD403", "PD409"),
             results.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState }.sorted(),

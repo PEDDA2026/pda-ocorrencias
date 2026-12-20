@@ -1,7 +1,7 @@
 package ocorrencias.grupo2.pda.estga.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,16 +155,12 @@ fun DesktopAdminIncidentsScreen(
                             items(uiState.incidents, key = { it.id }) { item ->
                                 val isSelected = uiState.selectedIncident?.id == item.id
                                 Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isSelected) Color(0xFFD0F0C0) else Color.White)
-                                        .clickable { viewModel.onIncidentSelected(item) }
-                                        .padding(if (isSelected) 4.dp else 0.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     IncidentCard(
                                         incident = item.feedItem,
                                         onClick = { viewModel.onIncidentSelected(item) },
+                                        border = if (isSelected) BorderStroke(1.dp, Color.Black) else null,
                                     )
                                     if (item.isHidden || item.invalidationsCount > 0) {
                                         Row(
@@ -383,7 +379,7 @@ private fun AdminIncidentDetailPanel(
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
                     shape = RoundedCornerShape(20.dp),
                 ) {
-                    Text(if (isModerating) "A remover..." else "✖ Remover Ocorrência")
+                    Text(if (isModerating) "A remover..." else "Remover Ocorrência")
                 }
             }
         }
