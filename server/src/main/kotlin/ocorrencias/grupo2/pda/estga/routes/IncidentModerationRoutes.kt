@@ -11,6 +11,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import ocorrencias.grupo2.pda.estga.auth.Roles
 import ocorrencias.grupo2.pda.estga.auth.requireRole
+import ocorrencias.grupo2.pda.estga.comum.ErroNegocio
 import ocorrencias.grupo2.pda.estga.push.PushEvent
 import ocorrencias.grupo2.pda.estga.repositories.IncidentModeration
 import ocorrencias.grupo2.pda.estga.repositories.ModerationFilter
@@ -63,12 +64,27 @@ fun Route.incidentModerationRoutes(
     }
 }
 
-private fun ApplicationCall.moderationFilter(): ModerationFilter {
-    val q = request.queryParameters
-    return ModerationFilter(
+private val FREGUESIA_ID_REGEX = Regex("^[0-9]{4}([0-9]{2}|[A-Z]{2})$")
+
+private fun ApplicationCall.moderationFilter(): ModerationFilter =
+    ModerationFilter(
         text = searchText(),
-        isRemoved = q["removed"]?.toBooleanStrictOrNull(),
-        onlyFlagged = q["flagged"]?.toBooleanStrictOrNull() ?: false,
-        freguesiaId = q["freguesiaId"]?.takeIf { it.isNotBlank() }?.also(::rejectNullCharacter),
+        isRemoved = strictBooleanQueryParam("removed"),
+        onlyFlagged = strictBooleanQueryParam("flagged") ?: false,
+        freguesiaId = freguesiaIdQueryParam(),
     )
+
+private fun ApplicationCall.strictBooleanQueryParam(name: String): Boolean? {
+    val raw = request.queryParameters[name]?.takeIf { it.isNotBlank() } ?: return null
+    return raw.toBooleanStrictOrNull()
+        ?: throw ErroNegocio(HttpStatusCode.BadRequest, "Parâmetro '$name' inválido. Use 'true' ou 'false'.")
+}
+
+private fun ApplicationCall.freguesiaIdQueryParam(): String? {
+    val value = request.queryParameters["freguesiaId"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    rejectNullCharacter(value)
+    if (!FREGUESIA_ID_REGEX.matches(value)) {
+        throw ErroNegocio(HttpStatusCode.BadRequest, "Código de freguesia inválido.")
+    }
+    return value
 }

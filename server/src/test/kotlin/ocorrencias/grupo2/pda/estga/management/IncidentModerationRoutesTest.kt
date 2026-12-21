@@ -66,16 +66,40 @@ class IncidentModerationRoutesTest {
     @Test
     fun `filters are passed on and none means every incident`() = test {
         get("/management/incidents")
+        get("/management/incidents?q=&removed=&flagged=&freguesiaId=")
         get("/management/incidents?q=poste&removed=true&flagged=true&freguesiaId=010103")
-        get("/management/incidents?removed=false&flagged=false")
+        get("/management/incidents?removed=false&flagged=false&freguesiaId=%090101AA%09")
         assertEquals(
             listOf(
                 ModerationFilter(),
+                ModerationFilter(),
                 ModerationFilter("poste", isRemoved = true, onlyFlagged = true, freguesiaId = "010103"),
-                ModerationFilter(isRemoved = false),
+                ModerationFilter(isRemoved = false, freguesiaId = "0101AA"),
             ),
             filters.toList(),
         )
+    }
+
+    @Test
+    fun `malformed filter query parameters are rejected with 400`() = test {
+        val invalidQueries = listOf(
+            "removed=invalid",
+            "removed=1",
+            "removed=TRUE",
+            "removed=yes",
+            "flagged=invalid",
+            "flagged=1",
+            "flagged=TRUE",
+            "flagged=yes",
+            "freguesiaId=not-a-dicofre",
+            "freguesiaId=010103999",
+            "freguesiaId=123",
+            "freguesiaId=0101ab",
+        )
+        for (query in invalidQueries) {
+            get("/management/incidents?$query").assertError(HttpStatusCode.BadRequest)
+        }
+        assertTrue(filters.isEmpty())
     }
 
     @Test
