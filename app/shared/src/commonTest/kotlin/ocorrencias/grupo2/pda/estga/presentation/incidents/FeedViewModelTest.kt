@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
@@ -417,6 +418,229 @@ class FeedViewModelTest {
             pending.value = 0
             runCurrent()
             assertEquals(0, vm.uiState.value.pendingCount)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `initial load populates categories into FeedState`() = runTest {
+        val expectedCategories = listOf(
+            CategoryDto(id = 1, name = "🕳️ Buraco na via pública", radiusMeters = 500),
+            CategoryDto(id = 2, name = "💡 Iluminação pública", radiusMeters = 300),
+        )
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            listCategories = { AppResult.Success(expectedCategories) },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(expectedCategories, vm.uiState.value.categories)
+            assertEquals(listOf(1), vm.uiState.value.incidents.map { it.id })
+            assertNull(vm.uiState.value.errorMessage)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `category fetch failure keeps empty categories without blocking incidents`() = runTest {
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1), sampleDto(2)), 2, page, pageSize, hasMore = false))
+            },
+            listCategories = { AppResult.NoConnection() },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(emptyList(), vm.uiState.value.categories)
+            assertEquals(listOf(1, 2), vm.uiState.value.incidents.map { it.id })
+            assertNull(vm.uiState.value.errorMessage)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `selectCategory sets and clears categoryId filter`() = runTest {
+        val calls = mutableListOf<RequestCall>()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.selectCategory(4)
+            runCurrent()
+            assertEquals(4, vm.uiState.value.filter.categoryId)
+            assertEquals(4, calls.last().filter.categoryId)
+
+            vm.selectCategory(null)
+            runCurrent()
+            assertNull(vm.uiState.value.filter.categoryId)
+            assertNull(calls.last().filter.categoryId)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `selectRadiusMeters resolves location once, reuses coordinates on change, and clears keeping nearMe`() = runTest {
+        val calls = mutableListOf<RequestCall>()
+        var locationCalls = 0
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = {
+                locationCalls++
+                Coordinate(lat = 40.6305, lon = -8.6575)
+            },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.selectRadiusMeters(5_000)
+            runCurrent()
+
+            val firstRadius = vm.uiState.value.filter
+            assertTrue(firstRadius.nearMe)
+            assertEquals(5_000, firstRadius.radiusMeters)
+            assertEquals(40.6305, firstRadius.lat)
+            assertEquals(-8.6575, firstRadius.lon)
+            assertEquals(IncidentSortOrder.DISTANCE, firstRadius.order)
+            assertEquals(1, locationCalls)
+
+            vm.selectRadiusMeters(10_000)
+            runCurrent()
+
+            val updatedRadius = vm.uiState.value.filter
+            assertTrue(updatedRadius.nearMe)
+            assertEquals(10_000, updatedRadius.radiusMeters)
+            assertEquals(40.6305, updatedRadius.lat)
+            assertEquals(-8.6575, updatedRadius.lon)
+            assertEquals(IncidentSortOrder.DISTANCE, updatedRadius.order)
+            assertEquals(1, locationCalls)
+
+            vm.selectRadiusMeters(null)
+            runCurrent()
+
+            val clearedRadius = vm.uiState.value.filter
+            assertTrue(clearedRadius.nearMe)
+            assertNull(clearedRadius.radiusMeters)
+            assertEquals(40.6305, clearedRadius.lat)
+            assertEquals(-8.6575, clearedRadius.lon)
+            assertEquals(IncidentSortOrder.DISTANCE, clearedRadius.order)
+            assertEquals(1, locationCalls)
+            assertEquals(clearedRadius, calls.last().filter)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `selectRadiusMeters shows location unavailable error when location is null`() = runTest {
+        val calls = mutableListOf<RequestCall>()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { null },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(1, calls.size)
+
+            vm.selectRadiusMeters(5_000)
+            runCurrent()
+
+            val state = vm.uiState.value
+            assertEquals(FeedViewModel.LOCATION_UNAVAILABLE_MESSAGE, state.errorMessage)
+            assertFalse(state.filter.nearMe)
+            assertNull(state.filter.radiusMeters)
+            assertNull(state.filter.lat)
+            assertNull(state.filter.lon)
+            assertEquals(1, calls.size)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `toggleNearMe enables and disables location filtering clearing radius and coordinates`() = runTest {
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { Coordinate(lat = 40.6305, lon = -8.6575) },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.toggleNearMe()
+            runCurrent()
+            assertTrue(vm.uiState.value.filter.nearMe)
+            assertEquals(40.6305, vm.uiState.value.filter.lat)
+            assertEquals(-8.6575, vm.uiState.value.filter.lon)
+            assertEquals(IncidentSortOrder.DISTANCE, vm.uiState.value.filter.order)
+
+            vm.selectRadiusMeters(25_000)
+            runCurrent()
+            assertEquals(25_000, vm.uiState.value.filter.radiusMeters)
+
+            vm.toggleNearMe()
+            runCurrent()
+            val cleared = vm.uiState.value.filter
+            assertFalse(cleared.nearMe)
+            assertNull(cleared.lat)
+            assertNull(cleared.lon)
+            assertNull(cleared.radiusMeters)
+            assertEquals(IncidentSortOrder.RECENT, cleared.order)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `toggleIncludeClosed switches includeClosed between false and true`() = runTest {
+        val calls = mutableListOf<RequestCall>()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertTrue(vm.uiState.value.filter.includeClosed)
+
+            vm.toggleIncludeClosed()
+            runCurrent()
+            assertFalse(vm.uiState.value.filter.includeClosed)
+            assertFalse(calls.last().filter.includeClosed)
+
+            vm.toggleIncludeClosed()
+            runCurrent()
+            assertTrue(vm.uiState.value.filter.includeClosed)
+            assertTrue(calls.last().filter.includeClosed)
         } finally {
             vm.limpar()
         }
