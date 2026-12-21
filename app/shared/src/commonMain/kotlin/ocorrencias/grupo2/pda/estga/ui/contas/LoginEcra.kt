@@ -106,13 +106,10 @@ fun LoginForm(
             inlineLabel = !desktop,
         )
 
-        Spacer(Modifier.height(if (desktop) 28.dp else 24.dp))
+        Spacer(Modifier.height(if (desktop) 28.dp else 20.dp))
         if (!desktop && !error.isNullOrBlank()) {
-            Text(
-                text = error,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Spacer(Modifier.height(8.dp))
+            MessageBanner(type = MessageType.ERROR, text = error)
+            Spacer(Modifier.height(12.dp))
         }
 
         Button(

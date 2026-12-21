@@ -7,7 +7,6 @@ sealed interface DestinoApp {
     data object Login : DestinoApp
     data object Publico : DestinoApp
     data object Tecnico : DestinoApp
-    data object SoDesktop : DestinoApp
 }
 
 sealed interface DestinoDesktop {

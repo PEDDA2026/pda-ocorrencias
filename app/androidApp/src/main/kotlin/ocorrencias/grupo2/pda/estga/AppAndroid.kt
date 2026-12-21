@@ -1,10 +1,7 @@
 package ocorrencias.grupo2.pda.estga
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -14,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -68,6 +64,7 @@ internal fun AppAndroid(raiz: RaizViewModel) {
     val vm = raiz.app
     val modelos = raiz.modelosDeEcra
     val destino by vm.destino.collectAsStateWithLifecycle()
+    val erroRaiz by vm.erro.collectAsStateWithLifecycle()
     val erroAoSair by raiz.erroAoSair.collectAsStateWithLifecycle()
     modelos.selecionarDestino(destino)
     val sair = raiz::terminarSessao
@@ -77,17 +74,9 @@ internal fun AppAndroid(raiz: RaizViewModel) {
             // A pilha pertence a esta instância da raiz e ao destino atual.
             key(vm, destino) {
                 when (destino) {
-                    DestinoApp.Login -> NavegacaoLogin(vm, modelos)
+                    DestinoApp.Login -> NavegacaoLogin(vm, modelos, erroRaiz)
                     DestinoApp.Publico -> NavegacaoPublica(raiz, sair)
                     DestinoApp.Tecnico -> NavegacaoTecnico(raiz, sair)
-                    DestinoApp.SoDesktop -> Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text("Esta conta usa a aplicação desktop.")
-                        Button(onClick = sair) { Text("Terminar sessão") }
-                    }
                 }
             }
             if (erroAoSair) {
@@ -104,7 +93,7 @@ internal fun AppAndroid(raiz: RaizViewModel) {
 }
 
 @Composable
-private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra) {
+private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra, erroRaiz: String?) {
     val navController = rememberNavController()
     NavHost(navController, startDestination = "login") {
         composable("login") { entrada ->
@@ -112,6 +101,8 @@ private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra) {
                 viewModel = modeloDeEcra(modelos, entrada) {
                     createLoginViewModel(vm.apis.auth, vm.apis.client.sessionStore)
                 },
+                externalError = erroRaiz,
+                onClearExternalError = vm::limparErro,
                 onNavigateToCreateAccount = { navController.navigate("createAccount") },
                 onContinueAsGuest = vm::continuarComoVisitante,
             )
