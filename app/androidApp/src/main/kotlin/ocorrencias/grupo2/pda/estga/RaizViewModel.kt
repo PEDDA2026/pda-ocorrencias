@@ -50,6 +50,7 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun criarFeedViewModel() = FeedViewModel(
         api = pda.apis.incidents,
+        listCategories = pda.categorias::load,
         currentLocation = {
             LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
         },

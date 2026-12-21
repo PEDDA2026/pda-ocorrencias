@@ -19,9 +19,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,17 +38,19 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
-import ocorrencias.grupo2.pda.estga.components.FilterChipButton
+import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
+import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
-import ocorrencias.grupo2.pda.estga.incidents.FeedFilterType
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedMode
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
-import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
@@ -64,6 +66,14 @@ fun IncidentsFeedScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+    val locationGate = rememberLocationPermissionGate(snackbar) { action ->
+        when (action) {
+            PendingLocationAction.ToggleNearMe -> viewModel.toggleNearMe()
+            is PendingLocationAction.SelectRadius -> viewModel.selectRadiusMeters(action.meters)
+            PendingLocationAction.CenterMap -> Unit
+        }
+    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -83,10 +93,11 @@ fun IncidentsFeedScreen(
     AppTheme {
         Scaffold(
             containerColor = cor_fundo_feed,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 IncidentsTopBar(
                     onMapClick = {
-                        viewModel.toggleMode()
+                        viewModel.setMode(FeedMode.MAP)
                         onMapClick()
                     },
                 )
@@ -109,45 +120,32 @@ fun IncidentsFeedScreen(
             ) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { viewModel.search(it) },
-                    placeholder = {
-                        Text(
-                            text = "Pesquisar Ocorrência",
-                            color = cor_texto_secundario,
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = cor_primaria,
-                        unfocusedBorderColor = cor_borda_input,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+                FeedSearchField(
+                    query = uiState.searchQuery,
+                    onQueryChange = viewModel::search,
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FeedFilterType.entries.forEach { filter ->
-                        FilterChipButton(
-                            label = filter.label,
-                            onClick = {
-                                if (filter == FeedFilterType.LOCALIZACAO) {
-                                    viewModel.updateFilter(
-                                        uiState.filter.copy(nearMe = !uiState.filter.nearMe)
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
+                FeedFilterBar(
+                    state = uiState,
+                    onToggleNearMe = {
+                        if (uiState.filter.nearMe) {
+                            viewModel.toggleNearMe()
+                        } else {
+                            locationGate.run(PendingLocationAction.ToggleNearMe)
+                        }
+                    },
+                    onSelectCategory = viewModel::selectCategory,
+                    onSelectRadiusMeters = { meters ->
+                        if (meters == null || (uiState.filter.lat != null && uiState.filter.lon != null)) {
+                            viewModel.selectRadiusMeters(meters)
+                        } else {
+                            locationGate.run(PendingLocationAction.SelectRadius(meters))
+                        }
+                    },
+                    onToggleIncludeClosed = viewModel::toggleIncludeClosed,
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 

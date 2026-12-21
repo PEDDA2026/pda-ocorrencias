@@ -1,13 +1,5 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,23 +19,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,10 +50,18 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
-import ocorrencias.grupo2.pda.estga.components.FilterChipButton
+import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
+import ocorrencias.grupo2.pda.estga.components.FeedSearchField
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
+import ocorrencias.grupo2.pda.estga.incidents.UserLocation
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedMode
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
@@ -79,22 +75,20 @@ import kotlin.math.tan
 
 @Composable
 fun IncidentsMapScreen(
-    viewModel: IncidentsMapViewModel,
+    feedViewModel: FeedViewModel,
+    mapViewModel: IncidentsMapViewModel,
     onListClick: () -> Unit = {},
     onIncidentClick: (Int) -> Unit = {},
     onReportClick: () -> Unit = {},
     onTabSelected: (MainNavTab) -> Unit = {},
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    var radiusExpanded by rememberSaveable { mutableStateOf(false) }
+    val feedState by feedViewModel.uiState.collectAsState()
+    val mapState by mapViewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val activity = LocalActivity.current
     val tracker = remember(context) { LocationTracker(context.applicationContext) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var aLocalizar by remember { mutableStateOf(false) }
-    var mostrarExplicacao by rememberSaveable { mutableStateOf(false) }
-    var mostrarDefinicoes by rememberSaveable { mutableStateOf(false) }
 
     fun centrarNoDispositivo() {
         if (aLocalizar) return
@@ -106,7 +100,7 @@ fun IncidentsMapScreen(
                 aLocalizar = false
             }
             if (location != null) {
-                viewModel.updateUserLocation(location)
+                mapViewModel.updateUserLocation(location)
             } else {
                 snackbar.showSnackbar(
                     message = "Localização indisponível. Confirma se está ativa e tenta novamente.",
@@ -116,70 +110,38 @@ fun IncidentsMapScreen(
         }
     }
 
-    fun deveExplicarPermissao() = activity?.let {
-        ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_COARSE_LOCATION)
-    } == true
-
-    val permissoes = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        when {
-            tracker.hasPermission() -> centrarNoDispositivo()
-            deveExplicarPermissao() -> scope.launch {
-                snackbar.showSnackbar("Sem permissão, o mapa não consegue centrar-se na tua posição.")
-            }
-            else -> mostrarDefinicoes = true
+    val locationGate = rememberLocationPermissionGate(snackbar) { action ->
+        when (action) {
+            PendingLocationAction.ToggleNearMe -> feedViewModel.toggleNearMe()
+            is PendingLocationAction.SelectRadius -> feedViewModel.selectRadiusMeters(action.meters)
+            PendingLocationAction.CenterMap -> centrarNoDispositivo()
         }
     }
 
-    fun pedirLocalizacao() {
-        permissoes.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    LaunchedEffect(feedState.filter.lat, feedState.filter.lon) {
+        val lat = feedState.filter.lat
+        val lon = feedState.filter.lon
+        if (lat != null && lon != null && mapState.userLocation == null && mapState.focusedIncidentId == null) {
+            mapViewModel.updateUserLocation(UserLocation(lat, lon))
+        }
     }
 
     AppTheme {
-        if (mostrarExplicacao) {
-            AlertDialog(
-                onDismissRequest = { mostrarExplicacao = false },
-                text = { Text("Permite a localização para centrar o mapa na tua posição.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        mostrarExplicacao = false
-                        pedirLocalizacao()
-                    }) { Text("Continuar") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { mostrarExplicacao = false }) { Text("Cancelar") }
-                },
-            )
-        }
-        if (mostrarDefinicoes) {
-            AlertDialog(
-                onDismissRequest = { mostrarDefinicoes = false },
-                text = { Text("Podes permitir a localização nas definições da aplicação.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        mostrarDefinicoes = false
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
-                        )
-                    }) { Text("Abrir definições") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { mostrarDefinicoes = false }) { Text("Cancelar") }
-                },
-            )
-        }
         Scaffold(
             containerColor = cor_fundo_feed,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                MapTopBar(onListClick = onListClick)
+                MapTopBar(
+                    onListClick = {
+                        feedViewModel.setMode(FeedMode.LIST)
+                        onListClick()
+                    },
+                )
             },
             bottomBar = {
                 AppBottomBar(
-                    selectedTab = uiState.selectedTab,
-                    onTabSelected = { tab ->
-                        viewModel.onTabSelected(tab)
-                        onTabSelected(tab)
-                    },
+                    selectedTab = MainNavTab.OCORRENCIAS,
+                    onTabSelected = onTabSelected,
                 )
             },
             floatingActionButton = {
@@ -194,44 +156,43 @@ fun IncidentsMapScreen(
             ) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Filtros (Localização, Categorias, Raio: 1km, 5km, 10km, 25km, 50km)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilterChipButton(
-                        label = "Localização",
-                        onClick = { /* Selecionar localização ou freguesia */ },
-                    )
-                    FilterChipButton(
-                        label = "Categorias",
-                        onClick = { /* Selecionar categorias da BD */ },
-                    )
-                    Box {
-                        FilterChipButton(
-                            label = "Raio: ${uiState.selectedRadiusKm}km",
-                            onClick = { radiusExpanded = true },
-                        )
-                        DropdownMenu(
-                            expanded = radiusExpanded,
-                            onDismissRequest = { radiusExpanded = false },
-                        ) {
-                            uiState.availableRadii.forEach { radius ->
-                                DropdownMenuItem(
-                                    text = { Text("$radius km") },
-                                    onClick = {
-                                        viewModel.onRadiusSelected(radius)
-                                        radiusExpanded = false
-                                    }
-                                )
-                            }
+                FeedSearchField(
+                    query = feedState.searchQuery,
+                    onQueryChange = feedViewModel::search,
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FeedFilterBar(
+                    state = feedState,
+                    onToggleNearMe = {
+                        if (feedState.filter.nearMe) {
+                            feedViewModel.toggleNearMe()
+                        } else {
+                            locationGate.run(PendingLocationAction.ToggleNearMe)
                         }
-                    }
+                    },
+                    onSelectCategory = feedViewModel::selectCategory,
+                    onSelectRadiusMeters = { meters ->
+                        if (meters == null || (feedState.filter.lat != null && feedState.filter.lon != null)) {
+                            feedViewModel.selectRadiusMeters(meters)
+                        } else {
+                            locationGate.run(PendingLocationAction.SelectRadius(meters))
+                        }
+                    },
+                    onToggleIncludeClosed = feedViewModel::toggleIncludeClosed,
+                )
+
+                if (feedState.errorMessage != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MessageBanner(
+                        type = MessageType.ERROR,
+                        text = feedState.errorMessage!!,
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Área do Mapa com Grelha 10x10 de Tiles, Double Tap Zoom focado no toque e Drag Panning
                 var offsetX by remember { mutableStateOf(0f) }
                 var offsetY by remember { mutableStateOf(0f) }
 
@@ -241,16 +202,16 @@ fun IncidentsMapScreen(
                         .weight(1f)
                         .background(Color(0xFFE5F5ED), RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(12.dp))
-                        .pointerInput(uiState.zoom) {
+                        .pointerInput(mapState.zoom) {
                             coroutineScope {
                                 launch {
                                     detectTapGestures(
                                         onDoubleTap = { tapOffset ->
                                             val screenWidth = size.width.toFloat()
                                             val screenHeight = size.height.toFloat()
-                                            val W = (1 shl uiState.zoom) * 256.0
-                                            val latRad = uiState.currentLat * PI / 180.0
-                                            val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * W
+                                            val W = (1 shl mapState.zoom) * 256.0
+                                            val latRad = mapState.currentLat * PI / 180.0
+                                            val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
                                             val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
 
                                             val tapOffsetX = tapOffset.x - (screenWidth / 2f)
@@ -264,7 +225,7 @@ fun IncidentsMapScreen(
                                             val latRadNew = atan(sinh(yNorm * 2.0 * PI))
                                             val newLat = latRadNew * 180.0 / PI
 
-                                            viewModel.zoomInAt(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
+                                            mapViewModel.zoomInAt(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
                                         }
                                     )
                                 }
@@ -272,9 +233,9 @@ fun IncidentsMapScreen(
                                     detectDragGestures(
                                         onDragEnd = {
                                             if (offsetX != 0f || offsetY != 0f) {
-                                                val W = (1 shl uiState.zoom) * 256.0
-                                                val latRad = uiState.currentLat * PI / 180.0
-                                                val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * W
+                                                val W = (1 shl mapState.zoom) * 256.0
+                                                val latRad = mapState.currentLat * PI / 180.0
+                                                val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
                                                 val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
 
                                                 val newWorldX = centerWorldX - offsetX
@@ -287,7 +248,7 @@ fun IncidentsMapScreen(
 
                                                 offsetX = 0f
                                                 offsetY = 0f
-                                                viewModel.onLocationUpdated(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
+                                                mapViewModel.onLocationUpdated(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
                                             }
                                         }
                                     ) { change, dragAmount ->
@@ -301,13 +262,13 @@ fun IncidentsMapScreen(
                 ) {
                     val screenWidth = constraints.maxWidth.toFloat()
                     val screenHeight = constraints.maxHeight.toFloat()
-                    val W = (1 shl uiState.zoom) * 256.0
-                    val latRad = uiState.currentLat * PI / 180.0
-                    val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * W
+                    val W = (1 shl mapState.zoom) * 256.0
+                    val latRad = mapState.currentLat * PI / 180.0
+                    val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
                     val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
 
-                    val tiles = uiState.tiles
-                    val error = uiState.tileLoadError
+                    val tiles = mapState.tiles
+                    val error = mapState.tileLoadError
 
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (tiles.isNotEmpty()) {
@@ -371,9 +332,11 @@ fun IncidentsMapScreen(
                             }
                         }
 
-                        // Renderizar marcadores (pins) de ocorrências reais no mapa (focado por cima)
-                        uiState.incidents
-                            .sortedBy { it.id == uiState.focusedIncidentId }
+                        val focusedId = mapState.focusedIncidentId
+                        val focusedInList = focusedId != null && feedState.incidents.any { it.id == focusedId }
+
+                        feedState.incidents
+                            .sortedBy { it.id == focusedId }
                             .forEach { item ->
                                 if (item.x != 0.0 && item.y != 0.0) {
                                     val incLatRad = item.y * PI / 180.0
@@ -386,7 +349,7 @@ fun IncidentsMapScreen(
                                     if (markerScreenX in -150f..(screenWidth + 150f) &&
                                         markerScreenY in -150f..(screenHeight + 150f)
                                     ) {
-                                        val isFocused = item.id == uiState.focusedIncidentId
+                                        val isFocused = item.id == focusedId
                                         val icon = item.categoryIcon().ifBlank { "📍" }
                                         val pinBgColor = item.state.backgroundColor
                                         val pinBorderColor = if (isFocused) cor_primaria else item.state.textColor
@@ -416,8 +379,44 @@ fun IncidentsMapScreen(
                                 }
                             }
 
-                        // Marcador georreferenciado da localização atual do dispositivo no mapa
-                        val userLoc = uiState.userLocation
+                        if (focusedId != null && !focusedInList) {
+                            val focusedLat = mapState.focusedLat
+                            val focusedLon = mapState.focusedLon
+                            if (focusedLat != null && focusedLon != null) {
+                                val incLatRad = focusedLat * PI / 180.0
+                                val incWorldX = (focusedLon + 180.0) / 360.0 * W
+                                val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
+
+                                val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
+                                val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+
+                                if (markerScreenX in -150f..(screenWidth + 150f) &&
+                                    markerScreenY in -150f..(screenHeight + 150f)
+                                ) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .graphicsLayer(
+                                                translationX = markerScreenX.toFloat() - 22f,
+                                                translationY = markerScreenY.toFloat() - 22f,
+                                            )
+                                            .clickable { onIncidentClick(focusedId) },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color.White,
+                                        shadowElevation = 10.dp,
+                                        border = BorderStroke(3.dp, cor_primaria),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(44.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(text = "📍", fontSize = 22.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val userLoc = mapState.userLocation
                         if (userLoc != null) {
                             val userLatRad = userLoc.latitude * PI / 180.0
                             val userWorldX = (userLoc.longitude + 180.0) / 360.0 * W
@@ -445,7 +444,6 @@ fun IncidentsMapScreen(
                             }
                         }
 
-                        // Botões de Zoom In (+), Zoom Out (-) e Foco GPS no canto superior direito
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -455,7 +453,7 @@ fun IncidentsMapScreen(
                             Surface(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clickable { viewModel.zoomIn() },
+                                    .clickable { mapViewModel.zoomIn() },
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color.White,
                                 shadowElevation = 2.dp,
@@ -472,7 +470,7 @@ fun IncidentsMapScreen(
                             Surface(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clickable { viewModel.zoomOut() },
+                                    .clickable { mapViewModel.zoomOut() },
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color.White,
                                 shadowElevation = 2.dp,
@@ -492,11 +490,7 @@ fun IncidentsMapScreen(
                                     .size(38.dp)
                                     .semantics { contentDescription = "Centrar na minha localização" }
                                     .clickable(enabled = !aLocalizar) {
-                                        when {
-                                            tracker.hasPermission() -> centrarNoDispositivo()
-                                            deveExplicarPermissao() -> mostrarExplicacao = true
-                                            else -> pedirLocalizacao()
-                                        }
+                                        locationGate.run(PendingLocationAction.CenterMap)
                                     },
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color.White,

@@ -2,7 +2,6 @@ package ocorrencias.grupo2.pda.estga.screens
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
-import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -16,15 +15,8 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.TilesApi
-import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
-import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
-import ocorrencias.grupo2.pda.estga.incidents.Category
-import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
-import ocorrencias.grupo2.pda.estga.incidents.IncidentRepository
-import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
-import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
-import ocorrencias.grupo2.pda.estga.incidents.StateRepository
 import ocorrencias.grupo2.pda.estga.incidents.UserLocation
+import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -32,68 +24,45 @@ import kotlin.math.ln
 import kotlin.math.tan
 
 data class IncidentsMapState(
-    val searchQuery: String = "",
-    val availableStates: List<IncidentStateUi> = emptyList(),
-    val categories: List<Category> = emptyList(),
-    val selectedCategories: Set<Int> = emptySet(),
-    val incidents: List<IncidentFeedItem> = emptyList(),
-    val selectedRadiusKm: Int = 10, // Opções: 1, 5, 10, 25, 50
-    val availableRadii: List<Int> = listOf(1, 5, 10, 25, 50),
     val currentLat: Double = IncidentsMapViewModel.DEFAULT_LAT,
     val currentLon: Double = IncidentsMapViewModel.DEFAULT_LON,
     val zoom: Int = IncidentsMapViewModel.DEFAULT_ZOOM,
     val focusedIncidentId: Int? = null,
+    val focusedLat: Double? = null,
+    val focusedLon: Double? = null,
     val centerTileX: Int = 0,
     val centerTileY: Int = 0,
     val tiles: Map<Pair<Int, Int>, ImageBitmap> = emptyMap(),
     val tileLoadError: String? = null,
     val userLocation: UserLocation? = null,
-    val selectedTab: MainNavTab = MainNavTab.OCORRENCIAS,
-    val isLoading: Boolean = false,
 )
 
 class IncidentsMapViewModel(
-    private val stateRepository: StateRepository = ApiStateRepository(),
-    private val incidentRepository: IncidentRepository = ApiIncidentRepository(),
     private val tilesApi: TilesApi = TilesApi(),
     initialLat: Double = DEFAULT_LAT,
     initialLon: Double = DEFAULT_LON,
     initialZoom: Int = DEFAULT_ZOOM,
     focusedIncidentId: Int? = null,
+    focusedLat: Double? = null,
+    focusedLon: Double? = null,
 ) : ViewModelBase() {
 
     private var tilesJob: Job? = null
-    private var tilesZoom = -1 // zoom dos tiles que estão no estado
+    private var tilesZoom = -1
     private val _uiState = MutableStateFlow(
         IncidentsMapState(
             currentLat = initialLat.coerceIn(-90.0, 90.0),
             currentLon = initialLon.coerceIn(-180.0, 180.0),
             zoom = initialZoom.coerceIn(0, 18),
             focusedIncidentId = focusedIncidentId,
+            focusedLat = focusedLat?.coerceIn(-90.0, 90.0),
+            focusedLon = focusedLon?.coerceIn(-180.0, 180.0),
         ),
     )
     val uiState: StateFlow<IncidentsMapState> = _uiState.asStateFlow()
 
     init {
-        loadMapData()
         loadTilesGrid()
-    }
-
-    fun loadMapData() {
-        scope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val states = stateRepository.getStates()
-            val statesByCode = states.associateBy { it.dbCode }
-            val items = incidentRepository.getIncidentsFeed(statesByCode)
-
-            _uiState.update {
-                it.copy(
-                    availableStates = states,
-                    incidents = items,
-                    isLoading = false,
-                )
-            }
-        }
     }
 
     fun loadTilesGrid() {
@@ -106,7 +75,6 @@ class IncidentsMapViewModel(
             val cx = floor(n * (state.currentLon + 180.0) / 360.0).toInt()
             val cy = floor(n * (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0).toInt()
 
-            // Grelha 10x10 (-5..4), do centro para fora
             val grelha = buildList {
                 for (tx in cx - 5..cx + 4) {
                     for (ty in cy - 5..cy + 4) {
@@ -115,7 +83,6 @@ class IncidentsMapViewModel(
                 }
             }.sortedBy { (tx, ty) -> (tx - cx) * (tx - cx) + (ty - cy) * (ty - cy) }
 
-            // No mesmo zoom, aproveita os tiles que já cá estão
             val mantidos = if (z == tilesZoom) state.tiles.filterKeys { it in grelha } else emptyMap()
             tilesZoom = z
             _uiState.update {
@@ -134,7 +101,6 @@ class IncidentsMapViewModel(
                                     val bitmap = withContext(Dispatchers.Default) {
                                         runCatching { result.data.decodeToImageBitmap() }.getOrNull()
                                     }
-                                    // Mostra cada tile assim que chega
                                     if (bitmap != null) {
                                         _uiState.update { it.copy(tiles = it.tiles + (chave to bitmap)) }
                                     }
@@ -148,7 +114,6 @@ class IncidentsMapViewModel(
                 }
             }
 
-            // Só há erro se não veio nenhum tile
             if (_uiState.value.tiles.isEmpty()) {
                 _uiState.update { it.copy(tileLoadError = lastError) }
             }
@@ -185,32 +150,19 @@ class IncidentsMapViewModel(
     }
 
     fun updateUserLocation(location: UserLocation) {
-        _uiState.update { it.copy(userLocation = location, currentLat = location.latitude, currentLon = location.longitude) }
-        loadTilesGrid()
-    }
-
-    fun onRadiusSelected(radiusKm: Int) {
-        _uiState.update { it.copy(selectedRadiusKm = radiusKm) }
-    }
-
-    fun onCategoryToggled(categoryId: Int) {
-        _uiState.update { state ->
-            val newSelected = if (categoryId in state.selectedCategories) {
-                state.selectedCategories - categoryId
-            } else {
-                state.selectedCategories + categoryId
-            }
-            state.copy(selectedCategories = newSelected)
+        _uiState.update {
+            it.copy(
+                userLocation = location,
+                currentLat = location.latitude,
+                currentLon = location.longitude,
+            )
         }
+        loadTilesGrid()
     }
 
     fun onLocationUpdated(lat: Double, lon: Double) {
         _uiState.update { it.copy(currentLat = lat, currentLon = lon) }
         loadTilesGrid()
-    }
-
-    fun onTabSelected(tab: MainNavTab) {
-        _uiState.update { it.copy(selectedTab = tab) }
     }
 
     companion object {
@@ -219,7 +171,6 @@ class IncidentsMapViewModel(
         const val DEFAULT_ZOOM = 13
         const val FOCUSED_ZOOM = 16
 
-        /** O OkHttp, por omissão, só faz 5 pedidos ao mesmo tempo ao mesmo servidor. */
         private const val PEDIDOS_EM_PARALELO = 5
     }
 }

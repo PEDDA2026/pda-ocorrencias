@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentsApi
 import ocorrencias.grupo2.pda.estga.api.Page
@@ -27,6 +28,7 @@ enum class FeedMode {
 
 data class FeedState(
     val incidents: List<IncidentFeedItem> = emptyList(),
+    val categories: List<CategoryDto> = emptyList(),
     val searchQuery: String = "",
     val filter: IncidentFilter = IncidentFilter(),
     val mode: FeedMode = FeedMode.LIST,
@@ -44,6 +46,7 @@ data class FeedState(
  */
 class FeedViewModel(
     private val listIncidents: suspend (IncidentFilter, Int, Int) -> AppResult<Page<IncidentSummaryDto>>,
+    private val listCategories: suspend () -> AppResult<List<CategoryDto>> = { AppResult.Success(emptyList()) },
     private val currentLocation: suspend () -> Coordinate? = { null },
     pendingCount: StateFlow<Int> = MutableStateFlow(0),
     private val pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
@@ -54,6 +57,7 @@ class FeedViewModel(
 
     constructor(
         api: IncidentsApi,
+        listCategories: suspend () -> AppResult<List<CategoryDto>> = api::listCategories,
         currentLocation: suspend () -> Coordinate? = { null },
         pendingCount: StateFlow<Int> = MutableStateFlow(0),
         pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
@@ -62,6 +66,7 @@ class FeedViewModel(
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     ) : this(
         listIncidents = api::getIncidents,
+        listCategories = listCategories,
         currentLocation = currentLocation,
         pendingCount = pendingCount,
         pageSize = pageSize,
@@ -83,6 +88,12 @@ class FeedViewModel(
         scope.launch {
             pendingCount.collect { count ->
                 _uiState.update { it.copy(pendingCount = count) }
+            }
+        }
+        scope.launch {
+            val result = listCategories()
+            if (result is AppResult.Success) {
+                _uiState.update { it.copy(categories = result.data) }
             }
         }
         reload()
@@ -119,40 +130,81 @@ class FeedViewModel(
         val currentGen = ++generation
 
         loadJob = scope.launch {
-            val resolvedFilter = if (newFilter.nearMe) {
-                val location = currentLocation()
-                if (currentGen != generation) return@launch
-                if (location == null) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isLoadingMore = false,
-                            errorMessage = LOCATION_UNAVAILABLE_MESSAGE,
+            val resolvedFilter = when {
+                !newFilter.nearMe &&
+                    previousFilter.nearMe &&
+                    newFilter.lat == previousFilter.lat &&
+                    newFilter.lon == previousFilter.lon -> {
+                    newFilter.copy(
+                        lat = null,
+                        lon = null,
+                        radiusMeters = null,
+                        order = IncidentSortOrder.RECENT,
+                    )
+                }
+
+                newFilter.nearMe || newFilter.radiusMeters != null -> {
+                    if (newFilter.lat != null && newFilter.lon != null) {
+                        newFilter.copy(
+                            nearMe = true,
+                            order = IncidentSortOrder.DISTANCE,
+                        )
+                    } else {
+                        val location = currentLocation()
+                        if (currentGen != generation) return@launch
+                        if (location == null) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isLoadingMore = false,
+                                    errorMessage = LOCATION_UNAVAILABLE_MESSAGE,
+                                )
+                            }
+                            return@launch
+                        }
+                        newFilter.copy(
+                            nearMe = true,
+                            lat = location.lat,
+                            lon = location.lon,
+                            order = IncidentSortOrder.DISTANCE,
                         )
                     }
-                    return@launch
                 }
-                newFilter.copy(
-                    lat = location.lat,
-                    lon = location.lon,
-                    order = IncidentSortOrder.DISTANCE,
-                )
-            } else if (
-                previousFilter.nearMe &&
-                newFilter.lat == previousFilter.lat &&
-                newFilter.lon == previousFilter.lon
-            ) {
-                newFilter.copy(
-                    lat = null,
-                    lon = null,
-                    order = IncidentSortOrder.RECENT,
-                )
-            } else {
-                newFilter
+
+                else -> newFilter
             }
 
             fetchFirstPage(resolvedFilter, currentGen)
         }
+    }
+
+    fun selectCategory(categoryId: Int?) {
+        updateFilter(_uiState.value.filter.copy(categoryId = categoryId))
+    }
+
+    fun selectRadiusMeters(radiusMeters: Int?) {
+        val current = _uiState.value.filter
+        val next = if (radiusMeters == null) {
+            current.copy(radiusMeters = null)
+        } else {
+            current.copy(nearMe = true, radiusMeters = radiusMeters)
+        }
+        updateFilter(next)
+    }
+
+    fun toggleNearMe() {
+        val current = _uiState.value.filter
+        val next = if (current.nearMe) {
+            current.copy(nearMe = false, radiusMeters = null)
+        } else {
+            current.copy(nearMe = true)
+        }
+        updateFilter(next)
+    }
+
+    fun toggleIncludeClosed() {
+        val current = _uiState.value.filter
+        updateFilter(current.copy(includeClosed = !current.includeClosed))
     }
 
     fun reload() {
