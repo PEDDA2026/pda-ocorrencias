@@ -9,9 +9,8 @@ import kotlinx.coroutines.test.runTest
 import ocorrencias.grupo2.pda.estga.api.AlertAreaDto
 import ocorrencias.grupo2.pda.estga.api.AlertAreaRequest
 import ocorrencias.grupo2.pda.estga.api.AppResult
-import ocorrencias.grupo2.pda.estga.api.ConcelhoDto
 import ocorrencias.grupo2.pda.estga.api.DistritoDto
-import ocorrencias.grupo2.pda.estga.api.FreguesiaSimpleDto
+import ocorrencias.grupo2.pda.estga.api.GeoItemDto
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,10 +22,11 @@ import kotlin.test.assertTrue
 class AlertAreasViewModelTest {
     private val aveiro = DistritoDto("D1", "Aveiro")
     private val porto = DistritoDto("D2", "Porto")
-    private val concelhoAveiro = ConcelhoDto("C1", "Aveiro", "D1")
-    private val concelhoOvar = ConcelhoDto("C2", "Ovar", "D1")
-    private val gloria = FreguesiaSimpleDto("F1", "Glória", "C1")
-    private val vera = FreguesiaSimpleDto("F2", "Vera Cruz", "C1")
+    private val concelhoAveiro = GeoItemDto("C1", "Aveiro")
+    private val concelhoOvar = GeoItemDto("C2", "Ovar")
+    private val gloria = GeoItemDto("F1", "Glória")
+    private val vera = GeoItemDto("F2", "Vera Cruz")
+    private val esgueira = GeoItemDto("F3", "Esgueira")
 
     private fun area(freguesia: String, concelho: String, concelhoName: String) =
         AlertAreaDto(freguesia, "Freg $freguesia", concelho, concelhoName, "D1", "Aveiro")
@@ -41,8 +41,8 @@ class AlertAreasViewModelTest {
         var unfollowResult: AppResult<Unit> = AppResult.Success(Unit)
         var distritos: AppResult<List<DistritoDto>> = AppResult.Success(emptyList())
         var distritoCalls = 0
-        var concelhos: suspend (String) -> AppResult<List<ConcelhoDto>> = { AppResult.Success(emptyList()) }
-        var freguesias: suspend (String) -> AppResult<List<FreguesiaSimpleDto>> = { AppResult.Success(emptyList()) }
+        var concelhos: suspend (String) -> AppResult<List<GeoItemDto>> = { AppResult.Success(emptyList()) }
+        var freguesias: suspend (String) -> AppResult<List<GeoItemDto>> = { AppResult.Success(emptyList()) }
     }
 
     private fun TestScope.vm(f: Fakes, authenticated: Boolean = true) = AlertAreasViewModel(
@@ -86,12 +86,12 @@ class AlertAreasViewModelTest {
             runCurrent()
             vm.selectConcelho(concelhoAveiro)
             runCurrent()
-            vm.selectFreguesia(gloria)
+            vm.toggleFreguesia(gloria)
             assertEquals(listOf(gloria, vera), vm.state.value.freguesias)
 
             vm.selectDistrito(porto)
             assertNull(vm.state.value.selectedConcelho)
-            assertNull(vm.state.value.selectedFreguesia)
+            assertTrue(vm.state.value.selectedFreguesias.isEmpty())
             assertTrue(vm.state.value.concelhos.isEmpty())
             assertTrue(vm.state.value.freguesias.isEmpty())
             runCurrent()
@@ -104,9 +104,9 @@ class AlertAreasViewModelTest {
     @Test
     fun `a late answer for another district is ignored`() = runTest {
         val f = Fakes()
-        val slow = CompletableDeferred<AppResult<List<ConcelhoDto>>>()
+        val slow = CompletableDeferred<AppResult<List<GeoItemDto>>>()
         f.concelhos = { id ->
-            if (id == "D1") slow.await() else AppResult.Success(listOf(ConcelhoDto("C9", "Porto", "D2")))
+            if (id == "D1") slow.await() else AppResult.Success(listOf(GeoItemDto("C9", "Porto")))
         }
         val vm = vm(f)
         try {
@@ -126,7 +126,7 @@ class AlertAreasViewModelTest {
     @Test
     fun `a late answer for another concelho is ignored and Todos clears freguesias`() = runTest {
         val f = Fakes()
-        val slow = CompletableDeferred<AppResult<List<FreguesiaSimpleDto>>>()
+        val slow = CompletableDeferred<AppResult<List<GeoItemDto>>>()
         f.freguesias = { slow.await() }
         val vm = vm(f)
         try {
@@ -202,7 +202,7 @@ class AlertAreasViewModelTest {
             runCurrent()
             vm.consumeSaved()
 
-            vm.selectFreguesia(gloria)
+            vm.toggleFreguesia(gloria)
             vm.saveArea()
             runCurrent()
 
@@ -214,6 +214,100 @@ class AlertAreasViewModelTest {
                 ),
                 f.follows,
             )
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `several freguesias are saved one request each, in the order they were marked`() = runTest {
+        val f = Fakes()
+        val vm = vm(f)
+        try {
+            runCurrent()
+            val before = f.areaCalls
+            vm.selectDistrito(aveiro)
+            vm.selectConcelho(concelhoAveiro)
+            runCurrent()
+            vm.toggleFreguesia(vera)
+            vm.toggleFreguesia(gloria)
+            vm.toggleFreguesia(esgueira)
+            vm.toggleFreguesia(gloria)
+            vm.saveArea()
+            runCurrent()
+
+            assertEquals(
+                listOf(AlertAreaRequest.TYPE_FREGUESIA to "F2", AlertAreaRequest.TYPE_FREGUESIA to "F3"),
+                f.follows,
+            )
+            assertEquals(before + 1, f.areaCalls)
+            assertTrue(vm.state.value.saved)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `Todas as freguesias clears the marked ones and saves the concelho`() = runTest {
+        val f = Fakes()
+        val vm = vm(f)
+        try {
+            vm.selectDistrito(aveiro)
+            vm.selectConcelho(concelhoAveiro)
+            runCurrent()
+            vm.toggleFreguesia(gloria)
+            vm.toggleFreguesia(vera)
+            vm.selectAllFreguesias()
+            assertTrue(vm.state.value.selectedFreguesias.isEmpty())
+            vm.saveArea()
+            runCurrent()
+
+            assertEquals(listOf(AlertAreaRequest.TYPE_CONCELHO to "C1"), f.follows)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `a failed freguesia stays marked, the others are saved and the list reloads`() = runTest {
+        val f = Fakes()
+        var call = 0
+        val vm = AlertAreasViewModel(
+            listAreas = { f.areaCalls++; f.areas },
+            followArea = { type, id ->
+                f.follows += type to id
+                if (++call == 2) AppResult.NoConnection() else AppResult.Success(Unit)
+            },
+            unfollowArea = { _, _ -> AppResult.Success(Unit) },
+            loadDistritos = { AppResult.Success(emptyList()) },
+            loadConcelhos = { AppResult.Success(emptyList()) },
+            loadFreguesias = { AppResult.Success(emptyList()) },
+            isAuthenticated = true,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+        try {
+            runCurrent()
+            val before = f.areaCalls
+            vm.selectDistrito(aveiro)
+            vm.selectConcelho(concelhoAveiro)
+            runCurrent()
+            vm.toggleFreguesia(gloria)
+            vm.toggleFreguesia(vera)
+            vm.toggleFreguesia(esgueira)
+            vm.saveArea()
+            runCurrent()
+
+            assertEquals(3, f.follows.size)
+            assertEquals(before + 1, f.areaCalls)
+            assertFalse(vm.state.value.saved)
+            assertFalse(vm.state.value.isSaving)
+            assertEquals(listOf(vera), vm.state.value.selectedFreguesias)
+            assertTrue(vm.state.value.formError!!.contains("Vera Cruz"))
+
+            vm.saveArea()
+            runCurrent()
+            assertEquals(AlertAreaRequest.TYPE_FREGUESIA to "F2", f.follows.last())
+            assertTrue(vm.state.value.saved)
         } finally {
             vm.limpar()
         }

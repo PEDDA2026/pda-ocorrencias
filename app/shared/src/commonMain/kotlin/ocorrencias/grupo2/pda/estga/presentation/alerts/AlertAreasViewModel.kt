@@ -12,10 +12,9 @@ import ocorrencias.grupo2.pda.estga.api.AlertAreaDto
 import ocorrencias.grupo2.pda.estga.api.AlertAreaRequest
 import ocorrencias.grupo2.pda.estga.api.AlertsApi
 import ocorrencias.grupo2.pda.estga.api.AppResult
-import ocorrencias.grupo2.pda.estga.api.ConcelhoDto
 import ocorrencias.grupo2.pda.estga.api.DistritoDto
-import ocorrencias.grupo2.pda.estga.api.FreguesiaSimpleDto
 import ocorrencias.grupo2.pda.estga.api.GeoApi
+import ocorrencias.grupo2.pda.estga.api.GeoItemDto
 import ocorrencias.grupo2.pda.estga.api.SessionStore
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 
@@ -39,11 +38,12 @@ data class AlertAreasState(
     val isAuthenticated: Boolean = false,
     val groups: List<AlertAreaGroup> = emptyList(),
     val distritos: List<DistritoDto> = emptyList(),
-    val concelhos: List<ConcelhoDto> = emptyList(),
-    val freguesias: List<FreguesiaSimpleDto> = emptyList(),
+    val concelhos: List<GeoItemDto> = emptyList(),
+    val freguesias: List<GeoItemDto> = emptyList(),
     val selectedDistrito: DistritoDto? = null,
-    val selectedConcelho: ConcelhoDto? = null,
-    val selectedFreguesia: FreguesiaSimpleDto? = null,
+    val selectedConcelho: GeoItemDto? = null,
+    /** Pela ordem em que foram marcadas; vazia é "Todas as freguesias". */
+    val selectedFreguesias: List<GeoItemDto> = emptyList(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     /** Chaves [removalKey] dos pedidos de remoção em curso. */
@@ -59,8 +59,8 @@ class AlertAreasViewModel(
     private val followArea: suspend (type: String, areaId: String) -> AppResult<Unit>,
     private val unfollowArea: suspend (type: String, areaId: String) -> AppResult<Unit>,
     private val loadDistritos: suspend () -> AppResult<List<DistritoDto>>,
-    private val loadConcelhos: suspend (distritoId: String) -> AppResult<List<ConcelhoDto>>,
-    private val loadFreguesias: suspend (concelhoId: String) -> AppResult<List<FreguesiaSimpleDto>>,
+    private val loadConcelhos: suspend (distritoId: String) -> AppResult<List<GeoItemDto>>,
+    private val loadFreguesias: suspend (concelhoId: String) -> AppResult<List<GeoItemDto>>,
     isAuthenticated: Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModelBase(dispatcher) {
@@ -75,8 +75,9 @@ class AlertAreasViewModel(
         followArea = alertsApi::followArea,
         unfollowArea = alertsApi::unfollowArea,
         loadDistritos = geoApi::getDistritos,
-        loadConcelhos = { geoApi.getConcelhos(it) },
-        loadFreguesias = { geoApi.getFreguesias(it) },
+        // As rotas /geo/distritos/{id}/concelhos e /geo/concelhos/{id}/freguesias devolvem só {id, name}.
+        loadConcelhos = geoApi::listConcelhos,
+        loadFreguesias = geoApi::listFreguesias,
         isAuthenticated = sessionStore.read() != null,
         dispatcher = dispatcher,
     )
@@ -111,7 +112,7 @@ class AlertAreasViewModel(
             it.copy(
                 selectedDistrito = null,
                 selectedConcelho = null,
-                selectedFreguesia = null,
+                selectedFreguesias = emptyList(),
                 concelhos = emptyList(),
                 freguesias = emptyList(),
                 formError = null,
@@ -135,7 +136,7 @@ class AlertAreasViewModel(
             it.copy(
                 selectedDistrito = distrito,
                 selectedConcelho = null,
-                selectedFreguesia = null,
+                selectedFreguesias = emptyList(),
                 concelhos = emptyList(),
                 freguesias = emptyList(),
                 formError = null,
@@ -155,12 +156,12 @@ class AlertAreasViewModel(
     }
 
     /** `null` é "Todos os concelhos". */
-    fun selectConcelho(concelho: ConcelhoDto?) {
+    fun selectConcelho(concelho: GeoItemDto?) {
         freguesiasJob?.cancel()
         _state.update {
             it.copy(
                 selectedConcelho = concelho,
-                selectedFreguesia = null,
+                selectedFreguesias = emptyList(),
                 freguesias = emptyList(),
                 formError = null,
             )
@@ -178,9 +179,23 @@ class AlertAreasViewModel(
         }
     }
 
-    /** `null` é "Todas as freguesias". */
-    fun selectFreguesia(freguesia: FreguesiaSimpleDto?) {
-        _state.update { it.copy(selectedFreguesia = freguesia, formError = null) }
+    /** Marca a freguesia, ou desmarca-a se já estava marcada. */
+    fun toggleFreguesia(freguesia: GeoItemDto) {
+        _state.update { current ->
+            val marked = current.selectedFreguesias.any { it.id == freguesia.id }
+            current.copy(
+                selectedFreguesias = if (marked) {
+                    current.selectedFreguesias.filterNot { it.id == freguesia.id }
+                } else {
+                    current.selectedFreguesias + freguesia
+                },
+                formError = null,
+            )
+        }
+    }
+
+    fun selectAllFreguesias() {
+        _state.update { it.copy(selectedFreguesias = emptyList(), formError = null) }
     }
 
     fun saveArea() {
@@ -191,25 +206,60 @@ class AlertAreasViewModel(
             _state.update { it.copy(formError = "Escolhe um distrito.") }
             return
         }
-        val (type, areaId) = when {
-            current.selectedFreguesia != null -> AlertAreaRequest.TYPE_FREGUESIA to current.selectedFreguesia.id
-            current.selectedConcelho != null -> AlertAreaRequest.TYPE_CONCELHO to current.selectedConcelho.id
-            else -> AlertAreaRequest.TYPE_DISTRITO to distrito.id
-        }
+        val freguesias = current.selectedFreguesias
+        val concelho = current.selectedConcelho
         _state.update { it.copy(isSaving = true, formError = null) }
         scope.launch {
             try {
-                when (val result = followArea(type, areaId)) {
-                    is AppResult.Success -> {
-                        fetchAreas()
-                        _state.update { it.copy(saved = true) }
+                if (freguesias.isEmpty()) {
+                    val (type, areaId) = if (concelho != null) {
+                        AlertAreaRequest.TYPE_CONCELHO to concelho.id
+                    } else {
+                        AlertAreaRequest.TYPE_DISTRITO to distrito.id
                     }
-                    is AppResult.Error -> _state.update { it.copy(formError = result.message) }
+                    when (val result = followArea(type, areaId)) {
+                        is AppResult.Success -> {
+                            fetchAreas()
+                            _state.update { it.copy(saved = true) }
+                        }
+                        is AppResult.Error -> _state.update { it.copy(formError = result.message) }
+                    }
+                    return@launch
                 }
+                saveFreguesias(freguesias)
             } finally {
                 _state.update { it.copy(isSaving = false) }
             }
         }
+    }
+
+    /**
+     * Não há rota para várias freguesias de uma vez: um pedido por freguesia, por ordem.
+     * As que falharem ficam marcadas, para o "Guardar" seguinte só repetir essas.
+     */
+    private suspend fun saveFreguesias(freguesias: List<GeoItemDto>) {
+        val failed = mutableListOf<GeoItemDto>()
+        var lastError: String? = null
+        for (freguesia in freguesias) {
+            when (val result = followArea(AlertAreaRequest.TYPE_FREGUESIA, freguesia.id)) {
+                is AppResult.Success -> Unit
+                is AppResult.Error -> {
+                    failed += freguesia
+                    lastError = result.message
+                }
+            }
+        }
+        if (failed.size < freguesias.size) fetchAreas()
+        if (failed.isEmpty()) {
+            _state.update { it.copy(saved = true) }
+            return
+        }
+        val message = if (freguesias.size == 1) {
+            lastError
+        } else {
+            "Não foi possível guardar: ${failed.joinToString { it.name }}. $lastError"
+        }
+        _state.update { it.copy(selectedFreguesias = failed, formError = message) }
     }
 
     fun removeGroup(group: AlertAreaGroup) = remove(group.removeType, group.removeId)
