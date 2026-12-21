@@ -129,7 +129,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
     val handleTabSelected: (MainNavTab) -> Unit = { tab ->
         when (tab) {
             MainNavTab.OCORRENCIAS -> navController.navigate("incidentsFeed") {
-                popUpTo("incidentsFeed") { inclusive = true }
+                popUpTo("incidentsFeed") { inclusive = false }
                 launchSingleTop = true
             }
             MainNavTab.AS_MINHAS -> navController.navigate("asMinhas") {
@@ -160,43 +160,53 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         AlertAreasViewModel(vm.apis.alerts, vm.apis.geo, vm.apis.client.sessionStore)
     }
 
-    NavHost(navController, startDestination = "incidentsFeed") {
-        composable("incidentsFeed") { entrada ->
-            IncidentsFeedScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarFeedViewModel() },
-                onMapClick = { navController.navigate("incidentsMap") },
-                onIncidentClick = { incident ->
-                    navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
-                },
-                onReportClick = { navController.navigate("reportIncident") },
-                onTabSelected = handleTabSelected,
-            )
-        }
-        composable(
-            route = "incidentsMap?$ARG_OCORRENCIA={$ARG_OCORRENCIA}&$ARG_LAT={$ARG_LAT}&$ARG_LON={$ARG_LON}",
-            arguments = argumentosMapa,
-        ) { entrada ->
-            val focusedId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
-            val focusedLat = entrada.arguments?.getString(ARG_LAT)?.toDoubleOrNull()
-            val focusedLon = entrada.arguments?.getString(ARG_LON)?.toDoubleOrNull()
-            val hasFocus = focusedLat != null && focusedLon != null
-            IncidentsMapScreen(
-                viewModel = modeloDeEcra(modelos, entrada) {
-                    IncidentsMapViewModel(
-                        stateRepository = estados,
-                        incidentRepository = ocorrencias,
-                        tilesApi = vm.apis.tiles,
-                        initialLat = focusedLat ?: IncidentsMapViewModel.DEFAULT_LAT,
-                        initialLon = focusedLon ?: IncidentsMapViewModel.DEFAULT_LON,
-                        initialZoom = if (hasFocus) IncidentsMapViewModel.FOCUSED_ZOOM else IncidentsMapViewModel.DEFAULT_ZOOM,
-                        focusedIncidentId = focusedId,
-                    )
-                },
-                onListClick = { navController.popBackStack() },
-                onIncidentClick = { incidentId -> navController.navigate("incidentDetail?$ARG_OCORRENCIA=$incidentId") },
-                onReportClick = { navController.navigate("reportIncident") },
-                onTabSelected = handleTabSelected,
-            )
+    NavHost(navController, startDestination = "feedGraph") {
+        navigation(startDestination = "incidentsFeed", route = "feedGraph") {
+            composable("incidentsFeed") { entrada ->
+                val feedEntry = remember(entrada) { navController.getBackStackEntry("feedGraph") }
+                IncidentsFeedScreen(
+                    viewModel = modeloDeEcra(modelos, feedEntry) { raiz.criarFeedViewModel() },
+                    onMapClick = { navController.navigate("incidentsMap") },
+                    onIncidentClick = { incident ->
+                        navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
+                    },
+                    onReportClick = { navController.navigate("reportIncident") },
+                    onTabSelected = handleTabSelected,
+                )
+            }
+            composable(
+                route = "incidentsMap?$ARG_OCORRENCIA={$ARG_OCORRENCIA}&$ARG_LAT={$ARG_LAT}&$ARG_LON={$ARG_LON}",
+                arguments = argumentosMapa,
+            ) { entrada ->
+                val feedEntry = remember(entrada) { navController.getBackStackEntry("feedGraph") }
+                val focusedId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+                val focusedLat = entrada.arguments?.getString(ARG_LAT)?.toDoubleOrNull()
+                val focusedLon = entrada.arguments?.getString(ARG_LON)?.toDoubleOrNull()
+                val hasFocus = focusedLat != null && focusedLon != null
+                IncidentsMapScreen(
+                    feedViewModel = modeloDeEcra(modelos, feedEntry) { raiz.criarFeedViewModel() },
+                    mapViewModel = modeloDeEcra(modelos, entrada) {
+                        IncidentsMapViewModel(
+                            tilesApi = vm.apis.tiles,
+                            initialLat = focusedLat ?: IncidentsMapViewModel.DEFAULT_LAT,
+                            initialLon = focusedLon ?: IncidentsMapViewModel.DEFAULT_LON,
+                            initialZoom = if (hasFocus) IncidentsMapViewModel.FOCUSED_ZOOM else IncidentsMapViewModel.DEFAULT_ZOOM,
+                            focusedIncidentId = focusedId,
+                            focusedLat = focusedLat,
+                            focusedLon = focusedLon,
+                        )
+                    },
+                    onListClick = {
+                        navController.navigate("incidentsFeed") {
+                            popUpTo("incidentsFeed") { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                    onIncidentClick = { incidentId -> navController.navigate("incidentDetail?$ARG_OCORRENCIA=$incidentId") },
+                    onReportClick = { navController.navigate("reportIncident") },
+                    onTabSelected = handleTabSelected,
+                )
+            }
         }
         composable("reportIncident") { entrada ->
             ReportIncidentScreen(
