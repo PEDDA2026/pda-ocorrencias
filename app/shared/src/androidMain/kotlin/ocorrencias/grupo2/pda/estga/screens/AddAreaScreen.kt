@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -159,19 +160,31 @@ fun AddAreaScreen(
                             },
                         )
 
+                        val marked = state.selectedFreguesias
+                        // Fica aberta enquanto se marcam freguesias; "Todas" fecha-a.
                         AreaSelectDropdown(
-                            label = "Freguesia",
-                            selectedText = state.selectedFreguesia?.name
-                                ?: if (state.selectedConcelho != null) ALL_FREGUESIAS else "Selecionar",
+                            label = "Freguesias",
+                            selectedText = when {
+                                state.selectedConcelho == null -> "Selecionar"
+                                marked.isEmpty() -> ALL_FREGUESIAS
+                                marked.size == 1 -> marked.single().name
+                                else -> "${marked.size} freguesias"
+                            },
                             enabled = state.selectedConcelho != null && !state.isSaving,
                             expanded = freguesiaExpanded,
                             onExpandedChange = { freguesiaExpanded = it },
                             items = state.freguesias,
                             itemLabel = { it.name },
                             allLabel = ALL_FREGUESIAS,
+                            isChecked = { item -> marked.any { it.id == item.id } },
+                            allChecked = marked.isEmpty(),
                             onItemSelect = {
-                                viewModel.selectFreguesia(it)
-                                freguesiaExpanded = false
+                                if (it == null) {
+                                    viewModel.selectAllFreguesias()
+                                    freguesiaExpanded = false
+                                } else {
+                                    viewModel.toggleFreguesia(it)
+                                }
                             },
                         )
                     }
@@ -225,7 +238,10 @@ fun AddAreaScreen(
 private const val ALL_CONCELHOS = "Todos os concelhos"
 private const val ALL_FREGUESIAS = "Todas as freguesias"
 
-/** Em [onItemSelect], `null` é a opção [allLabel] ("Todos"/"Todas"). */
+/**
+ * Em [onItemSelect], `null` é a opção [allLabel] ("Todos"/"Todas").
+ * Com [isChecked], cada opção mostra uma caixa de seleção (escolha múltipla).
+ */
 @Composable
 private fun <T> AreaSelectDropdown(
     label: String,
@@ -237,6 +253,8 @@ private fun <T> AreaSelectDropdown(
     itemLabel: (T) -> String,
     onItemSelect: (T?) -> Unit,
     allLabel: String? = null,
+    isChecked: ((T) -> Boolean)? = null,
+    allChecked: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -283,6 +301,7 @@ private fun <T> AreaSelectDropdown(
                     DropdownMenuItem(
                         text = { Text(allLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cor_preto) },
                         onClick = { onItemSelect(null) },
+                        leadingIcon = isChecked?.let { { Checkbox(checked = allChecked, onCheckedChange = null) } },
                     )
                 }
                 if (items.isEmpty() && allLabel == null) {
@@ -295,6 +314,9 @@ private fun <T> AreaSelectDropdown(
                         DropdownMenuItem(
                             text = { Text(itemLabel(item), fontSize = 15.sp, color = cor_preto) },
                             onClick = { onItemSelect(item) },
+                            leadingIcon = isChecked?.let { checked ->
+                                { Checkbox(checked = checked(item), onCheckedChange = null) }
+                            },
                         )
                     }
                 }
