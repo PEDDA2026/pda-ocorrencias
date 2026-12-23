@@ -144,6 +144,12 @@ suspend fun SessaoBd.incidentPage(
             filter.includeClosed,
             safePageSize,
             offset,
+            filter.text,
+            filter.categoryId,
+            filter.lat,
+            filter.lon,
+            filter.radiusMeters,
+            filter.order.name,
         ) { rs -> IncidentPageRow(rs.getInt("id"), rs.getLong("total")) }
     }
 

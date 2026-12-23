@@ -54,9 +54,9 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
 - [x] **Respostas à Ocorrência** (`IncidentResponseScreen` + `IncidentResponseViewModel`): Visualização da resposta da entidade técnica com nome do técnico, entidade, texto e fotos.
 
 ### G. Portal do Técnico (`ocorrencias.grupo2.pda.estga.technician`)
-- [x] **Tarefas do Técnico** (`TechTasksScreen` + `TechnicianViewModel`): Listagem de tarefas divididas em *"Por resolver"* e *"Concluídas"*, com barra inferior do técnico.
-- [x] **Mapa do Técnico** (`TechMapScreen`): Vista cartográfica para técnicos.
-- [x] **Detalhe e Resposta do Técnico** (`TechIncidentDetailScreen` e `TechResponseScreen`): Ecrãs isolados em package dedicated para gestão de estados de ocorrência e submissão de respostas técnicas.
+- [x] **Tarefas do Técnico** (`TechTasksScreen` + `FeedViewModel`): Tarefas atribuídas vindas do servidor, divididas em *"Por resolver"* e *"Concluídas"*, com pesquisa e filtros.
+- [x] **Mapa do Técnico** (`TechMapScreen` + `FeedViewModel` e `IncidentsMapViewModel`): Tarefas no mapa, com os mesmos filtros da lista (`IncidentsMapContent`, partilhado com o cidadão).
+- [x] **Detalhe e Resposta do Técnico** (`TechIncidentDetailScreen` + `TechnicianIncidentViewModel` e `TechResponseScreen` + `TechResponseViewModel`): Mudança de estado e respostas com fotos; sem rede a resposta fica na fila.
 
 ---
 

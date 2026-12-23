@@ -74,7 +74,10 @@ class PhotoSelectionViewModelTest {
 
     @Test
     fun techResponseViewModelTruncatesOverflowAndEnforcesMaxSix() {
-        val viewModel = TechResponseViewModel()
+        val viewModel = TechResponseViewModel(
+            sendResponse = { _, _ -> AppResult.NoConnection() },
+            saveForLater = { _, _ -> false },
+        )
         try {
             viewModel.addPhotos((1..4).map(::fakePhoto))
             assertEquals(4, viewModel.uiState.value.photos.size)
