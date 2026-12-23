@@ -59,6 +59,8 @@ import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 @Composable
 fun IncidentsFeedScreen(
     viewModel: FeedViewModel,
+    isAuthenticated: Boolean = true,
+    onLoginClick: () -> Unit = {},
     onMapClick: () -> Unit = {},
     onIncidentClick: (IncidentFeedItem) -> Unit = {},
     onReportClick: () -> Unit = {},
@@ -96,20 +98,26 @@ fun IncidentsFeedScreen(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 IncidentsTopBar(
+                    isAuthenticated = isAuthenticated,
                     onMapClick = {
                         viewModel.setMode(FeedMode.MAP)
                         onMapClick()
                     },
+                    onLoginClick = onLoginClick,
                 )
             },
             bottomBar = {
-                AppBottomBar(
-                    selectedTab = MainNavTab.OCORRENCIAS,
-                    onTabSelected = onTabSelected,
-                )
+                if (isAuthenticated) {
+                    AppBottomBar(
+                        selectedTab = MainNavTab.OCORRENCIAS,
+                        onTabSelected = onTabSelected,
+                    )
+                }
             },
             floatingActionButton = {
-                ReportIncidentFab(onClick = onReportClick)
+                if (isAuthenticated) {
+                    ReportIncidentFab(onClick = onReportClick)
+                }
             },
         ) { innerPadding ->
             Column(
@@ -149,7 +157,7 @@ fun IncidentsFeedScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (uiState.pendingCount > 0) {
+                if (isAuthenticated && uiState.pendingCount > 0) {
                     val pendingLabel = if (uiState.pendingCount == 1) {
                         "1 envio pendente por sincronizar."
                     } else {
@@ -218,7 +226,7 @@ fun IncidentsFeedScreen(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(bottom = 88.dp),
+                            contentPadding = PaddingValues(bottom = if (isAuthenticated) 88.dp else 24.dp),
                         ) {
                             items(
                                 items = uiState.incidents,
@@ -252,7 +260,9 @@ fun IncidentsFeedScreen(
 
 @Composable
 private fun IncidentsTopBar(
+    isAuthenticated: Boolean,
     onMapClick: () -> Unit,
+    onLoginClick: () -> Unit,
 ) {
     Surface(
         color = Color.White,
@@ -273,14 +283,29 @@ private fun IncidentsTopBar(
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,
             )
-            Text(
-                text = "Mapa",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = cor_primaria,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable(onClick = onMapClick),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Mapa",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = cor_primaria,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable(onClick = onMapClick),
+                )
+                if (!isAuthenticated) {
+                    Text(
+                        text = "Entrar",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cor_primaria,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClick = onLoginClick),
+                    )
+                }
+            }
         }
     }
 }
