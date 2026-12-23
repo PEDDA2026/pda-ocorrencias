@@ -816,4 +816,157 @@ class FeedViewModelTest {
             vm.limpar()
         }
     }
+
+    @Test
+    fun `refresh re-fetches all loaded pages keeping filter and position`() = runTest {
+        var revision = 1
+        val calls = mutableListOf<RequestCall>()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(page, "P$page-v$revision")), 3, page, pageSize, hasMore = page < 3))
+            },
+            pageSize = 1,
+            refreshIntervalMs = 0L,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            val filter = IncidentFilter(categoryId = 3)
+            vm.updateFilter(filter)
+            runCurrent()
+            vm.loadMore()
+            runCurrent()
+
+            calls.clear()
+            revision = 2
+            vm.refresh()
+            runCurrent()
+
+            assertEquals(listOf(RequestCall(filter, 1, 1), RequestCall(filter, 2, 1)), calls)
+            assertEquals(listOf("P1-v2", "P2-v2"), vm.uiState.value.incidents.map { it.title })
+            assertEquals(filter, vm.uiState.value.filter)
+            assertTrue(vm.uiState.value.hasMore)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh is not overwritten by a periodic refresh requested before it`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                val call = ++calls
+                if (call == 2) gate.await()
+                val title = when (call) {
+                    1 -> "Inicial"
+                    2 -> "Antigo"
+                    else -> "Novo"
+                }
+                AppResult.Success(Page(listOf(sampleDto(1, title)), 1, page, pageSize, hasMore = false))
+            },
+            refreshIntervalMs = 30_000L,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            advanceTimeBy(30_000L)
+            runCurrent()
+
+            vm.refresh()
+            runCurrent()
+            assertEquals("Novo", vm.uiState.value.incidents.single().title)
+
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals("Novo", vm.uiState.value.incidents.single().title)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh before any page is loaded requests the first page`() = runTest {
+        var result: AppResult<Page<IncidentSummaryDto>> = AppResult.NoConnection()
+        val vm = FeedViewModel(
+            listIncidents = { _, _, _ -> result },
+            refreshIntervalMs = 0L,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            result = AppResult.Success(Page(listOf(sampleDto(5)), 1, 1, 20, hasMore = false))
+            vm.refresh()
+            runCurrent()
+
+            assertEquals(listOf(5), vm.uiState.value.incidents.map { it.id })
+            assertNull(vm.uiState.value.errorMessage)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh while the first page is loading discards the older result`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                val call = ++calls
+                if (call == 1) gate.await()
+                val title = if (call == 1) "Antigo" else "Novo"
+                AppResult.Success(Page(listOf(sampleDto(1, title)), 1, page, pageSize, hasMore = false))
+            },
+            refreshIntervalMs = 0L,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.refresh()
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals("Novo", vm.uiState.value.incidents.single().title)
+            assertFalse(vm.uiState.value.isLoading)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh during loadMore does not leave isLoadingMore stuck`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                if (page == 2) gate.await()
+                AppResult.Success(Page(listOf(sampleDto(page)), 2, page, pageSize, hasMore = page < 2))
+            },
+            pageSize = 1,
+            refreshIntervalMs = 0L,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.loadMore()
+            runCurrent()
+            assertTrue(vm.uiState.value.isLoadingMore)
+
+            vm.refresh()
+            runCurrent()
+
+            assertFalse(vm.uiState.value.isLoadingMore)
+            assertEquals(listOf(1), vm.uiState.value.incidents.map { it.id })
+            assertTrue(vm.uiState.value.hasMore)
+        } finally {
+            vm.limpar()
+        }
+    }
 }

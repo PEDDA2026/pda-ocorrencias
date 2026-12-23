@@ -298,6 +298,123 @@ class IncidentsListingsDatabaseTest {
         assertEquals(listOf(entityAssignedTech1), tech1Ids)
     }
 
+    @Test
+    fun `technician tasks are filtered by text, category and radius`() = withFixture { fx ->
+        val baseLat = 40.6305
+        val baseLon = -8.6575
+        val farLat = 40.6600 // ~3.3 km
+
+        suspend fun insertTask(
+            title: String,
+            description: String = "Desc",
+            categoryId: Int = fx.category1Id,
+            lat: Double = 40.6310,
+            technicianId: Int = fx.tech1Id,
+            isHidden: Boolean = false,
+            minutesAgo: Int,
+        ): Int = fx.insertIncident(
+            title = title,
+            description = description,
+            reporterId = fx.citizen1Id,
+            stateId = fx.assignedStateId,
+            categoryIds = listOf(categoryId),
+            freguesiaId = fx.freguesia1Id,
+            lat = lat,
+            lon = baseLon,
+            isHidden = isHidden,
+            minutesAgo = minutesAgo,
+            technicianIds = listOf(technicianId),
+        )
+
+        val matchesAll = insertTask("Buraco 100% na_via", minutesAgo = 1)
+        val otherCategory = insertTask(
+            title = "Passeio",
+            description = "Grande buraco 100 na via",
+            categoryId = fx.category2Id,
+            minutesAgo = 2,
+        )
+        val otherText = insertTask("Semáforo", minutesAgo = 3)
+        val farAway = insertTask("Buraco antigo", lat = farLat, minutesAgo = 4)
+        val otherTechnician = insertTask("Buraco 100% na_via", technicianId = fx.tech2Id, minutesAgo = 5)
+        insertTask("Buraco 100% na_via", isHidden = true, minutesAgo = 6)
+
+        suspend fun taskIds(filter: IncidentFilter, technicianId: Int = fx.tech1Id): List<Int> =
+            fx.bd.incidentPage(IncidentScope.AssignedTo(technicianId), filter, pageSize = 50).items.map { it.id }
+
+        assertEquals(listOf(matchesAll, otherCategory, otherText, farAway), taskIds(IncidentFilter()))
+
+        // Title and description, case-insensitive; % and _ are plain characters
+        assertEquals(listOf(matchesAll, otherCategory, farAway), taskIds(IncidentFilter(text = "BURACO")))
+        assertEquals(listOf(matchesAll), taskIds(IncidentFilter(text = "100% na")))
+        assertEquals(listOf(matchesAll), taskIds(IncidentFilter(text = "na_via")))
+
+        assertEquals(
+            listOf(matchesAll, otherText, farAway),
+            taskIds(IncidentFilter(categoryId = fx.category1Id)),
+        )
+
+        val within500m = IncidentFilter(lat = baseLat, lon = baseLon, radiusMeters = 500)
+        assertEquals(listOf(matchesAll, otherCategory, otherText), taskIds(within500m))
+        assertEquals(
+            listOf(matchesAll, otherCategory, otherText, farAway),
+            taskIds(within500m.copy(radiusMeters = 5000)),
+        )
+
+        // Each of the three filters alone lets another task through
+        val combined = within500m.copy(text = "buraco", categoryId = fx.category1Id)
+        assertEquals(listOf(matchesAll), taskIds(combined))
+        assertEquals(listOf(otherTechnician), taskIds(combined, technicianId = fx.tech2Id))
+    }
+
+    @Test
+    fun `technician open tasks come before closed ones in every order and page`() = withFixture { fx ->
+        val baseLat = 40.6305
+        val baseLon = -8.6575
+
+        suspend fun insertTask(title: String, stateId: Int, lat: Double, minutesAgo: Int): Int = fx.insertIncident(
+            title = title,
+            reporterId = fx.citizen1Id,
+            stateId = stateId,
+            categoryIds = listOf(fx.category1Id),
+            freguesiaId = fx.freguesia1Id,
+            lat = lat,
+            lon = baseLon,
+            minutesAgo = minutesAgo,
+            technicianIds = listOf(fx.tech1Id),
+        )
+
+        // The closed tasks are the newest, and one of them is also the nearest
+        val openNear = insertTask("Aberta perto", fx.assignedStateId, lat = 40.6350, minutesAgo = 60)
+        val openFar = insertTask("Aberta longe", fx.assignedStateId, lat = 40.6600, minutesAgo = 30)
+        val closedNear = insertTask("Fechada perto", fx.closedStateId, lat = 40.6310, minutesAgo = 2)
+        val closedFar = insertTask("Fechada longe", fx.closedStateId, lat = 40.6500, minutesAgo = 1)
+
+        val scope = IncidentScope.AssignedTo(fx.tech1Id)
+        val byDistance = IncidentFilter(lat = baseLat, lon = baseLon, order = IncidentSortOrder.DISTANCE)
+        val expectedByDistance = listOf(openNear, openFar, closedNear, closedFar)
+
+        assertEquals(expectedByDistance, fx.bd.incidentPage(scope, byDistance).items.map { it.id })
+        assertEquals(
+            listOf(openFar, openNear, closedFar, closedNear),
+            fx.bd.incidentPage(scope, byDistance.copy(order = IncidentSortOrder.RECENT)).items.map { it.id },
+        )
+
+        for (pageSize in 1..2) {
+            val pageCount = expectedByDistance.size / pageSize
+            val pages = (1..pageCount).map { fx.bd.incidentPage(scope, byDistance, page = it, pageSize = pageSize) }
+            assertEquals(expectedByDistance, pages.flatMap { page -> page.items.map { it.id } })
+            assertTrue(pages.all { it.total == 4L })
+            assertEquals(List(pageCount - 1) { true } + false, pages.map { it.hasMore })
+        }
+
+        val openOnly = fx.bd.incidentPage(scope, byDistance.copy(includeClosed = false))
+        assertEquals(listOf(openNear, openFar), openOnly.items.map { it.id })
+        assertEquals(2L, openOnly.total)
+
+        val closedOnly = fx.bd.incidentPage(scope, byDistance.copy(stateId = fx.closedStateId))
+        assertEquals(listOf(closedNear, closedFar), closedOnly.items.map { it.id })
+    }
+
     private class Fixture(
         val bd: BaseDados,
         val unique: String,

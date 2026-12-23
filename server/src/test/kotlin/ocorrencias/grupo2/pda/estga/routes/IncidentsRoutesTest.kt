@@ -436,6 +436,39 @@ class IncidentsRoutesTest {
         )
     }
 
+    @Test
+    fun `technician filters assigned incidents by text, category and distance`() = listingsTest {
+        val res = client.get("/technician/assigned-incidents") {
+            bearerAuth(jwtService.generateToken(2))
+            parameter("q", "buraco")
+            parameter("categoryId", "4")
+            parameter("lat", "40.6305")
+            parameter("lon", "-8.6575")
+            parameter("radiusMeters", "1500")
+            parameter("order", "DISTANCE")
+        }
+
+        assertEquals(HttpStatusCode.OK, res.status)
+        assertEquals(
+            listOf(
+                ListingCall(
+                    scope = IncidentScope.AssignedTo(2),
+                    filter = IncidentFilter(
+                        text = "buraco",
+                        categoryId = 4,
+                        lat = 40.6305,
+                        lon = -8.6575,
+                        radiusMeters = 1500,
+                        order = IncidentSortOrder.DISTANCE,
+                    ),
+                    page = 1,
+                    pageSize = 20,
+                )
+            ),
+            calls,
+        )
+    }
+
     private data class CreationCall(
         val userId: Int,
         val request: CreateIncidentRequest,

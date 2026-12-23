@@ -11,16 +11,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.presentation.incidents.MyIncidentsViewModel
+import ocorrencias.grupo2.pda.estga.presentation.incidents.TechnicianIncidentViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
+import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import ocorrencias.grupo2.pda.estga.users.UserRoles
 import java.io.IOException
 
@@ -58,13 +60,43 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         pendingCount = pda.filaOffline.pendingCount,
     )
 
+    // O mapa só mostra as páginas carregadas: com o máximo por página e as abertas primeiro, chega.
+    internal fun criarTechnicianTasksViewModel() = FeedViewModel(
+        listIncidents = pda.apis.incidents::getTechnicianTasks,
+        listCategories = pda.categorias::load,
+        currentLocation = {
+            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
+        },
+        pendingCount = pda.filaOffline.pendingCount,
+        pageSize = IncidentFilter.MAX_PAGE_SIZE,
+    )
+
+    internal fun criarTechnicianIncidentViewModel(incidentId: Int?, onIncidentChanged: () -> Unit) =
+        TechnicianIncidentViewModel(
+            incidentId = incidentId,
+            getIncident = pda.apis.incidents::getIncident,
+            transitionIncident = pda.apis.entity::transitionIncident,
+            currentUserId = { pda.sessao.session.value?.user?.id },
+            pendingCount = pda.filaOffline.pendingCount,
+            onIncidentChanged = onIncidentChanged,
+        )
+
+    internal fun criarTechResponseViewModel(incidentId: Int) = TechResponseViewModel(
+        sendResponse = { pedido, fotos -> pda.apis.incidents.createResponse(incidentId, pedido, fotos) },
+        saveForLater = { pedido, fotos ->
+            guardarParaDepois(UserRoles.TECHNICIAN, PendingSubmission.Response(incidentId, pedido), fotos)
+        },
+    )
+
     internal fun criarMyIncidentsViewModel() = MyIncidentsViewModel(api = pda.apis.incidents)
 
     internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
         listCategories = pda.categorias::load,
         currentLocation = LocationTracker(pda)::currentLocation,
         createIncident = pda.apis.incidents::createIncident,
-        saveForLater = ::guardarParaDepois,
+        saveForLater = { pedido, fotos ->
+            guardarParaDepois(UserRoles.CITIZEN, PendingSubmission.Incident(pedido), fotos)
+        },
     )
 
     internal fun criarIncidentDetailViewModel(incidentId: Int?) = IncidentDetailViewModel(
@@ -75,14 +107,14 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         currentUserRole = { pda.sessao.session.value?.user?.role },
     )
 
-    private suspend fun guardarParaDepois(pedido: CreateIncidentRequest, fotos: List<LocalPhoto>): Boolean {
-        // Só os cidadãos podem criar ocorrências: o servidor recusaria o envio de qualquer outra conta.
-        val utilizador = pda.sessao.read()?.user?.takeIf { it.role == UserRoles.CITIZEN } ?: return false
+    private suspend fun guardarParaDepois(papel: String, envio: PendingSubmission, fotos: List<LocalPhoto>): Boolean {
+        // Só guarda para o [papel] que o servidor aceita neste envio: o de qualquer outra conta seria recusado.
+        val utilizador = pda.sessao.read()?.user?.takeIf { it.role == papel } ?: return false
         return try {
-            pda.filaOffline.add(utilizador.id, PendingSubmission.Incident(pedido), fotos)
+            pda.filaOffline.add(utilizador.id, envio, fotos)
             true
         } catch (erro: IOException) {
-            Log.w(TAG, "Ocorrência não guardada na fila", erro)
+            Log.w(TAG, "Envio não guardado na fila", erro)
             false
         }
     }

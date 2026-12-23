@@ -51,9 +51,7 @@ import ocorrencias.grupo2.pda.estga.screens.ReportIncidentScreen
 import ocorrencias.grupo2.pda.estga.technician.TechIncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.technician.TechMapScreen
 import ocorrencias.grupo2.pda.estga.technician.TechResponseScreen
-import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechTasksScreen
-import ocorrencias.grupo2.pda.estga.technician.TechnicianViewModel
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 
 @Composable
@@ -333,46 +331,92 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
 private fun NavegacaoTecnico(raiz: RaizViewModel, sair: () -> Unit) {
     val vm = raiz.app
     val modelos = raiz.modelosDeEcra
+    val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
+    val techName = sessao?.user?.name.orEmpty()
     val navController = rememberNavController()
-    NavHost(navController, startDestination = "techTasks") {
-        composable("techTasks") { entrada ->
-            TechTasksScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { TechnicianViewModel() },
-                onLogoutClick = sair,
-                onIncidentClick = { navController.navigate("techDetail") },
-                onMapTabClick = { navController.navigate("techMap") },
-            )
-        }
-        composable("techMap") { entrada ->
-            TechMapScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { TechnicianViewModel() },
-                onLogoutClick = sair,
-                onTasksTabClick = { navController.popBackStack("techTasks", inclusive = false) },
-                onReportClick = { navController.navigate("techReport") },
-            )
-        }
-        composable("techReport") { entrada ->
-            ReportIncidentScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarReportIncidentViewModel() },
-                onBackClick = { navController.popBackStack() },
-                onReportSubmitted = { navController.popBackStack() },
-            )
-        }
-        composable("techDetail?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
-            TechIncidentDetailScreen(
-                incidentId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 },
-                photosApi = vm.apis.photos,
-                onBackClick = { navController.popBackStack() },
-                onReplyClick = { navController.navigate("techResponse") },
-                onViewOnMapClick = { navController.navigate("techMap") },
-            )
-        }
-        composable("techResponse") { entrada ->
-            TechResponseScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { TechResponseViewModel() },
-                onBackClick = { navController.popBackStack() },
-                onSubmitClick = { navController.popBackStack() },
-            )
+    NavHost(navController, startDestination = "techGraph") {
+        navigation(startDestination = "techTasks", route = "techGraph") {
+            composable("techTasks") { entrada ->
+                val techEntry = remember(entrada) { navController.getBackStackEntry("techGraph") }
+                TechTasksScreen(
+                    viewModel = modeloDeEcra(modelos, techEntry) { raiz.criarTechnicianTasksViewModel() },
+                    techName = techName,
+                    onLogoutClick = sair,
+                    onIncidentClick = { navController.navigate("techDetail?$ARG_OCORRENCIA=$it") },
+                    onMapTabClick = { navController.navigate("techMap") { launchSingleTop = true } },
+                )
+            }
+            composable(
+                route = "techMap?$ARG_OCORRENCIA={$ARG_OCORRENCIA}&$ARG_LAT={$ARG_LAT}&$ARG_LON={$ARG_LON}",
+                arguments = argumentosMapa,
+            ) { entrada ->
+                val techEntry = remember(entrada) { navController.getBackStackEntry("techGraph") }
+                val focusedId = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+                val focusedLat = entrada.arguments?.getString(ARG_LAT)?.toDoubleOrNull()
+                val focusedLon = entrada.arguments?.getString(ARG_LON)?.toDoubleOrNull()
+                val hasFocus = focusedLat != null && focusedLon != null
+                TechMapScreen(
+                    feedViewModel = modeloDeEcra(modelos, techEntry) { raiz.criarTechnicianTasksViewModel() },
+                    mapViewModel = modeloDeEcra(modelos, entrada) {
+                        IncidentsMapViewModel(
+                            tilesApi = vm.apis.tiles,
+                            initialLat = focusedLat ?: IncidentsMapViewModel.DEFAULT_LAT,
+                            initialLon = focusedLon ?: IncidentsMapViewModel.DEFAULT_LON,
+                            initialZoom = if (hasFocus) IncidentsMapViewModel.FOCUSED_ZOOM else IncidentsMapViewModel.DEFAULT_ZOOM,
+                            focusedIncidentId = focusedId,
+                            focusedLat = focusedLat,
+                            focusedLon = focusedLon,
+                        )
+                    },
+                    techName = techName,
+                    onLogoutClick = sair,
+                    onTasksTabClick = { navController.popBackStack("techTasks", inclusive = false) },
+                    onIncidentClick = { navController.navigate("techDetail?$ARG_OCORRENCIA=$it") },
+                )
+            }
+            composable("techDetail?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
+                val techEntry = remember(entrada) { navController.getBackStackEntry("techGraph") }
+                val tarefas = modeloDeEcra(modelos, techEntry) { raiz.criarTechnicianTasksViewModel() }
+                val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+                TechIncidentDetailScreen(
+                    viewModel = modeloDeEcra(modelos, entrada) {
+                        raiz.criarTechnicianIncidentViewModel(id, tarefas::refresh)
+                    },
+                    photosApi = vm.apis.photos,
+                    onBackClick = { navController.popBackStack() },
+                    onReplyClick = {
+                        navController.navigate("techResponse?$ARG_OCORRENCIA=$id") { launchSingleTop = true }
+                    },
+                    onViewOnMapClick = { incidentId, lat, lon ->
+                        navController.navigate("techMap?$ARG_OCORRENCIA=$incidentId&$ARG_LAT=$lat&$ARG_LON=$lon")
+                    },
+                )
+            }
+            composable("techResponse?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
+                val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+                if (id == null) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
+                val techEntry = remember(entrada) { navController.getBackStackEntry("techGraph") }
+                val tarefas = modeloDeEcra(modelos, techEntry) { raiz.criarTechnicianTasksViewModel() }
+                // Pela rota preenchida: pode haver o detalhe de outra ocorrência no topo da pilha.
+                val detalheEntry = remember(entrada) {
+                    navController.getBackStackEntry("techDetail?$ARG_OCORRENCIA=$id")
+                }
+                val detalhe = modeloDeEcra(modelos, detalheEntry) {
+                    raiz.criarTechnicianIncidentViewModel(id, tarefas::refresh)
+                }
+                TechResponseScreen(
+                    viewModel = modeloDeEcra(modelos, entrada) { raiz.criarTechResponseViewModel(id) },
+                    techName = techName,
+                    onBackClick = { navController.popBackStack() },
+                    onSubmitted = { guardada ->
+                        if (guardada) detalhe.onResponseSaved() else detalhe.onResponseSent()
+                        navController.popBackStack()
+                    },
+                )
+            }
         }
     }
     AbrirOcorrenciaPendente(raiz, navController, "techDetail")

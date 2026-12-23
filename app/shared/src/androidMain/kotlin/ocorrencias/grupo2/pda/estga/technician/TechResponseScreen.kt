@@ -32,28 +32,35 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.photos.PhotoPickerSection
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
+import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
 @Composable
 fun TechResponseScreen(
-    viewModel: TechResponseViewModel = remember { TechResponseViewModel() },
+    viewModel: TechResponseViewModel,
+    techName: String,
     onBackClick: () -> Unit = {},
-    onSubmitClick: () -> Unit = {},
+    onSubmitted: (savedForLater: Boolean) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LaunchedEffect(uiState.submitted) {
+        if (uiState.submitted) onSubmitted(uiState.savedForLater)
+    }
     val scrollState = rememberScrollState()
 
     AppTheme {
@@ -72,24 +79,22 @@ fun TechResponseScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Nome do Técnico
-                OutlinedTextField(
-                    value = uiState.technicianName,
-                    onValueChange = viewModel::onTechnicianNameChanged,
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = cor_primaria,
-                        unfocusedBorderColor = cor_borda_input,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+                Text(
+                    text = techName,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cor_preto,
                 )
+
+                uiState.errorMessage?.let {
+                    MessageBanner(type = MessageType.ERROR, text = it)
+                }
 
                 // Texto da Resposta
                 OutlinedTextField(
                     value = uiState.responseText,
                     onValueChange = viewModel::onResponseTextChanged,
+                    label = { Text("Resposta") },
                     minLines = 5,
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -132,7 +137,8 @@ fun TechResponseScreen(
                     }
 
                     Button(
-                        onClick = onSubmitClick,
+                        onClick = viewModel::submit,
+                        enabled = uiState.responseText.isNotBlank() && !uiState.isSubmitting && !uiState.submitted,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -141,7 +147,7 @@ fun TechResponseScreen(
                     ) {
                         Icon(Icons.Rounded.Done, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Submeter", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        Text("Submeter", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
 

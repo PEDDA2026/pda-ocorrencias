@@ -82,7 +82,7 @@ private fun Route.incidentDetailRoute(incidents: IncidentsRepository) {
  *
  *   GET /accounts/me/incidents?lat=&lon=&page=&pageSize=                                           → Page<IncidentSummaryDto> (CITIZEN)
  *   GET /entity/incidents?q=&stateId=&categoryId=&freguesiaId=&withoutTechnician=&includeClosed=   → EntityIncidentsPageDto (ENTITY_MANAGER)
- *   GET /technician/assigned-incidents?stateId=&includeClosed=&lat=&lon=&page=&pageSize=           → Page<IncidentSummaryDto> (TECHNICIAN)
+ *   GET /technician/assigned-incidents?q=&stateId=&categoryId=&includeClosed=&lat=&lon=&radiusMeters=&order=&page=&pageSize= → Page<IncidentSummaryDto> (TECHNICIAN)
  */
 fun Route.incidentListingsRoutes(listings: IncidentListings) {
     requireRole(Roles.CITIZEN) {

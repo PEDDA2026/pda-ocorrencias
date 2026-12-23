@@ -245,6 +245,18 @@ class FeedViewModel(
         loadFirstPage(_uiState.value.filter)
     }
 
+    /** Atualiza já as páginas carregadas, por exemplo depois de uma tarefa mudar de estado. */
+    fun refresh() {
+        val state = _uiState.value
+        if (loadJob?.isActive == true && !state.isLoading) return // à espera da localização: o pedido ainda vai sair
+        if (loadedPages <= 0 || state.isLoading || state.isLoadingMore) {
+            loadFirstPage(state.filter)
+            return
+        }
+        ++generation // descarta uma atualização periódica pedida antes da mudança
+        scope.launch { refreshLoadedPages() }
+    }
+
     fun loadMore() {
         val state = _uiState.value
         if (!state.hasMore || state.isLoading || state.isLoadingMore || loadedPages <= 0) return
