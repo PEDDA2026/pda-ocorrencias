@@ -152,6 +152,21 @@ class IncidentsApi(
             }
         }
 
+    /**
+     * Transita o estado de uma ocorrência (PEDDA-86).
+     * Partilhada entre entidade e técnico para não duplicar o pedido.
+     */
+    suspend fun transitionIncident(
+        incidentId: Int,
+        request: TransitionIncidentRequest,
+    ): AppResult<Unit> =
+        client.request("Erro ao atualizar o estado da ocorrência.") {
+            post("incidents/$incidentId/transitions") {
+                contentType(ContentType.Application.Json)
+                setBody(request)
+            }
+        }
+
     suspend fun listCategories(): AppResult<List<CategoryDto>> =
         client.request("Erro ao carregar categorias.") {
             get("categorias")

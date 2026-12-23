@@ -270,6 +270,10 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
         rs.getString("foto")
     }
 
+    val forwardedEntities = chamarFuncao("fn_incident_forwarded_entities", id) { rs ->
+        rs.getString("entity_name")
+    }
+
     return IncidentDetailDto(
         id = base.id,
         title = base.title,
@@ -307,6 +311,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
         userValidated = base.userValidated,
         userInvalidated = base.userInvalidated,
         userInteracted = base.userInteracted,
+        forwardedEntities = forwardedEntities,
     )
 }
 

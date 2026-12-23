@@ -583,3 +583,45 @@ LANGUAGE sql
 AS $$
     SELECT foto FROM incident_foto WHERE incident_id = p_incident_id ORDER BY id;
 $$;
+
+DROP FUNCTION IF EXISTS fn_incident_forwarded_entities(integer);
+
+CREATE OR REPLACE FUNCTION fn_incident_forwarded_entities(
+    p_incident_id integer
+)
+RETURNS TABLE (
+    entity_name varchar(150)
+)
+LANGUAGE sql
+AS $$
+    SELECT DISTINCT e.name AS entity_name
+    FROM incident i
+    JOIN entity e ON (
+        (
+            NOT e.is_blocked
+            AND EXISTS (
+                SELECT 1
+                FROM incident_category ic
+                JOIN area_expertise ae ON ae.category_id = ic.category_id
+                WHERE ic.incident_id = i.id
+                  AND ae.entity_id = e.id
+            )
+            AND EXISTS (
+                SELECT 1
+                FROM area_operation ao
+                WHERE ao.entity_id = e.id
+                  AND ao.freguesia_id = i.freguesia_id
+            )
+        )
+        OR e.id = (
+            SELECT u.entity_id
+            FROM assignedTechnician a
+            JOIN users u ON u.id = a.assigned_technician_id
+            WHERE a.incident_id = i.id
+            ORDER BY a.id
+            LIMIT 1
+        )
+    )
+    WHERE i.id = p_incident_id
+    ORDER BY e.name ASC;
+$$;

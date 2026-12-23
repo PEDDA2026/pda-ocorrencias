@@ -6,6 +6,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.auth.JwtService
@@ -186,6 +187,125 @@ class IncidentsDatabaseTest {
             assertNull(fx.bd.getIncidentDetail(fx.incidentId, userId), "userId=$userId")
         }
     }
+
+    @Test
+    fun `incident detail lists all forwarded active entities matching category and freguesia plus responsible entity`() =
+        withTestDb { bd ->
+            Migracoes.migrar(bd)
+
+            val unique = UUID.randomUUID().toString().take(8)
+            val stateId = bd.executarSelect(
+                "SELECT id FROM state WHERE state = 'REPORTADA' LIMIT 1",
+            ) { rs -> rs.getInt("id") }.single()
+            val categoryId = bd.executarSelect(
+                "SELECT id FROM category ORDER BY id LIMIT 1",
+            ) { rs -> rs.getInt("id") }.single()
+            val freguesiaId = bd.executarSelect(
+                "SELECT id FROM freguesia ORDER BY id LIMIT 1",
+            ) { rs -> rs.getString("id") }.single()
+
+            val createdEntityIds = mutableListOf<Int>()
+            val createdUserIds = mutableListOf<Int>()
+            var incidentId: Int? = null
+
+            try {
+                suspend fun createEntity(name: String, blocked: Boolean = false): Int = bd.executarSelect(
+                    "INSERT INTO entity (name, is_blocked) VALUES (?, ?) RETURNING id",
+                    name,
+                    blocked,
+                ) { rs -> rs.getInt("id") }.single().also(createdEntityIds::add)
+
+                val authorId = bd.executarSelect(
+                    """
+                    INSERT INTO users (name, email, password, role_id)
+                    VALUES (?, ?, 'hash-placeholder', (SELECT id FROM roles WHERE role = 'CIDADAO'))
+                    RETURNING id
+                    """.trimIndent(),
+                    "Autor Encaminhamento $unique",
+                    "encaminhamento-autor-$unique@pda.pt",
+                ) { rs -> rs.getInt("id") }.single().also(createdUserIds::add)
+
+                val nameB = "Entidade B $unique"
+                val nameA = "Entidade A $unique"
+                val nameOnlyArea = "Entidade Só Área $unique"
+                val nameBlocked = "Entidade Bloqueada $unique"
+
+                val entityB = createEntity(nameB)
+                val entityA = createEntity(nameA)
+                val entityOnlyArea = createEntity(nameOnlyArea)
+                val entityBlocked = createEntity(nameBlocked, blocked = true)
+
+                for (entityId in listOf(entityA, entityB, entityBlocked)) {
+                    execUpdate(bd, "INSERT INTO area_expertise (entity_id, category_id) VALUES (?, ?)", entityId, categoryId)
+                    execUpdate(bd, "INSERT INTO area_operation (entity_id, freguesia_id) VALUES (?, ?)", entityId, freguesiaId)
+                }
+                execUpdate(bd, "INSERT INTO area_operation (entity_id, freguesia_id) VALUES (?, ?)", entityOnlyArea, freguesiaId)
+
+                incidentId = bd.executarSelect(
+                    """
+                    INSERT INTO incident (title, description, x, y, date, state_id, reporter_user_id, freguesia_id, is_hidden)
+                    VALUES (?, 'Desc', -8.6594, 40.6332, now(), ?, ?, ?, false)
+                    RETURNING id
+                    """.trimIndent(),
+                    "Ocorrência encaminhada $unique",
+                    stateId,
+                    authorId,
+                    freguesiaId,
+                ) { rs -> rs.getInt("id") }.single()
+                execUpdate(bd, "INSERT INTO incident_category (incident_id, category_id) VALUES (?, ?)", incidentId, categoryId)
+
+                val detailBefore = assertNotNull(bd.getIncidentDetail(incidentId, authorId))
+                assertTrue(nameA in detailBefore.forwardedEntities)
+                assertTrue(nameB in detailBefore.forwardedEntities)
+                assertFalse(nameOnlyArea in detailBefore.forwardedEntities)
+                assertFalse(nameBlocked in detailBefore.forwardedEntities)
+                assertTrue(
+                    detailBefore.forwardedEntities.indexOf(nameA) < detailBefore.forwardedEntities.indexOf(nameB),
+                    "Entidades encaminhadas devem vir ordenadas por nome.",
+                )
+
+                // HTTP GET /incidents/{id} exposes the same forwardedEntities list.
+                testApplication {
+                    application {
+                        module(
+                            versaoEsquema = 1,
+                            bd = bd,
+                            jwtService = jwtService,
+                            accountsRepository = AccountsRepository(bd),
+                        )
+                    }
+                    val response = client.get("/incidents/$incidentId")
+                    assertEquals(HttpStatusCode.OK, response.status)
+                    val dto = Json.decodeFromString<IncidentDetailDto>(response.bodyAsText())
+                    assertEquals(detailBefore.forwardedEntities, dto.forwardedEntities)
+                }
+
+                // Once a technician from entityOnlyArea takes over, that entity is also shown as forwarded/responsible.
+                val techId = bd.executarSelect(
+                    """
+                    INSERT INTO users (name, email, password, entity_id, role_id)
+                    VALUES (?, ?, 'hash-placeholder', ?, (SELECT id FROM roles WHERE role = 'TECNICO'))
+                    RETURNING id
+                    """.trimIndent(),
+                    "Técnico $unique",
+                    "encaminhamento-tec-$unique@pda.pt",
+                    entityOnlyArea,
+                ) { rs -> rs.getInt("id") }.single().also(createdUserIds::add)
+                execUpdate(
+                    bd,
+                    "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
+                    incidentId,
+                    techId,
+                )
+
+                val detailAfter = assertNotNull(bd.getIncidentDetail(incidentId, authorId))
+                assertTrue(nameOnlyArea in detailAfter.forwardedEntities)
+            } finally {
+                incidentId?.let { execUpdate(bd, "DELETE FROM incident WHERE id = ?", it) }
+                createdUserIds.forEach { execUpdate(bd, "DELETE FROM users WHERE id = ?", it) }
+                createdEntityIds.forEach { execUpdate(bd, "DELETE FROM entity WHERE id = ?", it) }
+            }
+        }
 
     private fun execUpdate(bd: BaseDados, sql: String, vararg params: Any?) {
         bd.dataSource.connection.use { conn ->

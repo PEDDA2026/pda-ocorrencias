@@ -89,6 +89,10 @@ import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.components.StateBadge
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
+import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailState
+import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailViewModel
+import ocorrencias.grupo2.pda.estga.presentation.incidents.ProximityStatus
+import ocorrencias.grupo2.pda.estga.presentation.incidents.VoteAction
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_em_analise
