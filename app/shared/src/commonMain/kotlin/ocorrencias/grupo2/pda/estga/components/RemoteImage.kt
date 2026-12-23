@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.PhotoSource
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -57,26 +59,33 @@ class RemoteImageComponent(
     val contentScale: ContentScale = ContentScale.Crop,
     val emptyText: String = "Sem imagem",
     val decodeErrorText: String = "Não foi possível abrir a imagem.",
+    val fallbackDrawable: DrawableResource? = null,
+    val fallbackBackgroundColor: Color = Color(0xFFF4F5F2),
     internal val previewBytes: ByteArray? = null,
     internal val previewError: String? = null,
 ) : UiComponent {
 
     @Composable
     override fun Render(modifier: Modifier) {
-        val initialState = remember(ref, previewBytes, previewError) {
+        val useFallbackDirectly = fallbackDrawable != null &&
+            previewBytes == null &&
+            previewError == null &&
+            ref.trim().equals(PhotosApi.DEFAULT_REF, ignoreCase = true)
+
+        val initialState = remember(ref, previewBytes, previewError, useFallbackDirectly) {
             when {
                 previewError != null -> RemoteImageLoadState.Error(previewError)
                 previewBytes != null -> decodeBytes(previewBytes)
-                ref.isBlank() -> RemoteImageLoadState.Empty
+                useFallbackDirectly || ref.isBlank() -> RemoteImageLoadState.Empty
                 else -> RemoteImageLoadState.Loading
             }
         }
 
-        var loadState by remember(ref, api, previewBytes, previewError) {
+        var loadState by remember(ref, api, previewBytes, previewError, useFallbackDirectly) {
             mutableStateOf(initialState)
         }
 
-        if (previewBytes == null && previewError == null && ref.isNotBlank()) {
+        if (previewBytes == null && previewError == null && !useFallbackDirectly && ref.isNotBlank()) {
             LaunchedEffect(ref, api) {
                 loadState = RemoteImageLoadState.Loading
                 loadState = when (val result = api.getPhoto(ref)) {
@@ -91,7 +100,11 @@ class RemoteImageComponent(
             contentAlignment = Alignment.Center,
         ) {
             when (val current = loadState) {
-                RemoteImageLoadState.Empty -> EmptyPlaceholder(emptyText)
+                RemoteImageLoadState.Empty -> if (fallbackDrawable != null) {
+                    FallbackPlaceholder(fallbackDrawable)
+                } else {
+                    EmptyPlaceholder(emptyText)
+                }
 
                 RemoteImageLoadState.Loading -> Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -114,8 +127,28 @@ class RemoteImageComponent(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                is RemoteImageLoadState.Error -> ErrorPlaceholder(current.message)
+                is RemoteImageLoadState.Error -> if (fallbackDrawable != null) {
+                    FallbackPlaceholder(fallbackDrawable)
+                } else {
+                    ErrorPlaceholder(current.message)
+                }
             }
+        }
+    }
+
+    @Composable
+    private fun FallbackPlaceholder(drawable: DrawableResource) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(12.dp),
+            color = fallbackBackgroundColor,
+        ) {
+            Image(
+                painter = painterResource(drawable),
+                contentDescription = contentDescription ?: "Imagem predefinida da ocorrência",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 
@@ -200,6 +233,7 @@ fun RemoteImage(
     contentScale: ContentScale = ContentScale.Crop,
     emptyText: String = "Sem imagem",
     decodeErrorText: String = "Não foi possível abrir a imagem.",
+    fallbackDrawable: DrawableResource? = null,
 ) = RemoteImageComponent(
     ref = ref,
     api = api,
@@ -207,6 +241,7 @@ fun RemoteImage(
     contentScale = contentScale,
     emptyText = emptyText,
     decodeErrorText = decodeErrorText,
+    fallbackDrawable = fallbackDrawable,
 ).Render(modifier)
 
 private class PreviewPhotoSource : PhotoSource {
