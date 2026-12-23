@@ -17,9 +17,9 @@ import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
+import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.presentation.incidents.MyIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
-import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.users.UserRoles
 import java.io.IOException
@@ -67,12 +67,17 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         saveForLater = ::guardarParaDepois,
     )
 
-    internal fun criarIncidentDetailViewModel(incidentId: Int?) = IncidentDetailViewModel(
+    internal fun criarIncidentDetailViewModel(
+        incidentId: Int?,
+        onEdit: (Int) -> Unit = {},
+    ) = IncidentDetailViewModel(
         incidentId = incidentId,
         incidentsApi = pda.apis.incidents,
-        currentLocation = LocationTracker(pda)::currentLocation,
-        currentUserId = { pda.sessao.session.value?.user?.id },
-        currentUserRole = { pda.sessao.session.value?.user?.role },
+        session = { pda.sessao.session.value },
+        currentLocation = {
+            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
+        },
+        onEdit = onEdit,
     )
 
     private suspend fun guardarParaDepois(pedido: CreateIncidentRequest, fotos: List<LocalPhoto>): Boolean {

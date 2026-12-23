@@ -21,13 +21,7 @@ class EntityApi(
     suspend fun transitionIncident(
         incidentId: Int,
         request: TransitionIncidentRequest,
-    ): AppResult<Unit> =
-        client.request("Erro ao atualizar o estado da ocorrência.") {
-            post("incidents/$incidentId/transitions") {
-                contentType(ContentType.Application.Json)
-                setBody(request)
-            }
-        }
+    ): AppResult<Unit> = IncidentsApi(client).transitionIncident(incidentId, request)
 
     suspend fun unassignTechnician(
         incidentId: Int,

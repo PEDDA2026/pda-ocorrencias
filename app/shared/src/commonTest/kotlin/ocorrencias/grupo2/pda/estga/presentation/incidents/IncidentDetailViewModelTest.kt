@@ -1,12 +1,9 @@
-package ocorrencias.grupo2.pda.estga.screens
+package ocorrencias.grupo2.pda.estga.presentation.incidents
 
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
@@ -17,10 +14,9 @@ import ocorrencias.grupo2.pda.estga.api.InvalidationsCountDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.ValidationsCountDto
-import ocorrencias.grupo2.pda.estga.incidents.UserLocation
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.users.UserRoles
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -32,45 +28,77 @@ import kotlin.time.Instant
 @OptIn(ExperimentalCoroutinesApi::class)
 class IncidentDetailViewModelTest {
 
-    private var userLocation: UserLocation? = UserLocation(latitude = 40.5744, longitude = -8.4437)
+    private var userLocation: Coordinate? = Coordinate(lat = 40.5744, lon = -8.4437)
     private var currentUserId: Int? = 20
     private var currentUserRole: String? = UserRoles.CITIZEN
     private var incidentDto: IncidentDetailDto = sampleIncident()
+    private var getIncidentResultOverride: AppResult<IncidentDetailDto>? = null
     private var fixedNowMillis: Long = Instant.parse("2026-12-20T16:00:00Z").toEpochMilliseconds()
 
+    private var getIncidentCalls = 0
     private val validationCalls = mutableListOf<Pair<Int, ValidateIncidentRequest>>()
     private val invalidationCalls = mutableListOf<Pair<Int, ValidateIncidentRequest>>()
     private val interactionCalls = mutableListOf<Pair<Int, Boolean>>()
+    private val editedIncidentIds = mutableListOf<Int>()
 
     private var validationResult: AppResult<ValidationsCountDto> = AppResult.Success(ValidationsCountDto(2))
     private var invalidationResult: AppResult<InvalidationsCountDto> = AppResult.Success(InvalidationsCountDto(3))
     private var interactionResult: AppResult<InteractionsCountDto> = AppResult.Success(InteractionsCountDto(5))
 
-    @BeforeTest
-    fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-    }
-
-    @AfterTest
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
-    private fun createVm() = IncidentDetailViewModel(
+    private fun createVm(
+        autoSyncServerDetailOnSuccess: Boolean = true,
+    ) = IncidentDetailViewModel(
         incidentId = incidentDto.id,
-        getIncident = { AppResult.Success(incidentDto) },
-        submitValidation = { id, pos -> validationResult.also { validationCalls += id to pos } },
-        submitInvalidation = { id, pos -> invalidationResult.also { invalidationCalls += id to pos } },
-        submitInteraction = { id, relevant -> interactionResult.also { interactionCalls += id to relevant } },
+        getIncident = {
+            getIncidentCalls++
+            getIncidentResultOverride ?: AppResult.Success(incidentDto)
+        },
+        submitValidation = { id, pos ->
+            validationCalls += id to pos
+            validationResult.also { result ->
+                if (autoSyncServerDetailOnSuccess && result is AppResult.Success) {
+                    incidentDto = incidentDto.copy(
+                        validationsCount = result.data.validationsCount,
+                        userValidated = true,
+                    )
+                }
+            }
+        },
+        submitInvalidation = { id, pos ->
+            invalidationCalls += id to pos
+            invalidationResult.also { result ->
+                if (autoSyncServerDetailOnSuccess && result is AppResult.Success) {
+                    incidentDto = incidentDto.copy(
+                        invalidationsCount = result.data.invalidationsCount,
+                        userInvalidated = true,
+                    )
+                }
+            }
+        },
+        submitInteraction = { id, relevant ->
+            interactionCalls += id to relevant
+            interactionResult.also { result ->
+                if (autoSyncServerDetailOnSuccess && result is AppResult.Success) {
+                    incidentDto = incidentDto.copy(
+                        interactionsCount = result.data.interactionsCount,
+                        userInteracted = relevant,
+                    )
+                }
+            }
+        },
         currentLocation = { userLocation },
         currentUserId = { currentUserId },
         currentUserRole = { currentUserRole },
+        onEdit = { editedIncidentIds += it },
         nowMillis = { fixedNowMillis },
+        dispatcher = UnconfinedTestDispatcher(),
     )
 
     @Test
-    fun `citizen validates incident using current GPS coordinates and updates count`() {
+    fun `citizen validates incident using current GPS coordinates and reloads detail`() {
         val vm = createVm()
+        assertEquals(1, getIncidentCalls)
+        assertEquals(setOf(DetailAction.VALIDATE, DetailAction.INVALIDATE, DetailAction.VOTE), vm.uiState.value.actions)
         assertTrue(vm.uiState.value.canVote)
 
         vm.validateIncident()
@@ -79,17 +107,39 @@ class IncidentDetailViewModelTest {
             listOf(7 to ValidateIncidentRequest(x = -8.4437, y = 40.5744)),
             validationCalls,
         )
+        assertEquals(2, getIncidentCalls)
         assertEquals(2, vm.uiState.value.validationsCount)
         assertTrue(vm.uiState.value.userValidated)
         assertFalse(vm.uiState.value.userInvalidated)
         assertFalse(vm.uiState.value.canVote)
         assertEquals(ProximityStatus.ALREADY_VALIDATED, vm.uiState.value.proximityStatus)
+        assertEquals(setOf(DetailAction.VOTE), vm.uiState.value.actions)
         assertNotNull(vm.uiState.value.actionMessage)
         assertNull(vm.uiState.value.actionErrorMessage)
     }
 
     @Test
-    fun `citizen invalidates incident using current GPS coordinates and updates count`() {
+    fun `validating far away computes distance and shows server rejection message`() {
+        val farPosition = Coordinate(lat = 40.6405, lon = -8.6538) // ~19 km from Águeda
+        validationResult = AppResult.Rejected("Está demasiado longe da ocorrência.", 403)
+        val vm = createVm()
+
+        vm.validateIncident(position = farPosition)
+
+        assertEquals(1, validationCalls.size)
+        assertEquals(1, getIncidentCalls)
+        val distance = assertNotNull(vm.uiState.value.distanceMeters)
+        assertTrue(distance > 10_000.0, "Expected distance > 10 km, got $distance")
+        assertEquals(ProximityStatus.OUTSIDE_RADIUS, vm.uiState.value.proximityStatus)
+        assertTrue(vm.uiState.value.distanceText.contains("fora do raio"))
+        assertEquals("Está demasiado longe da ocorrência.", vm.uiState.value.actionErrorMessage)
+        assertNull(vm.uiState.value.actionMessage)
+        assertFalse(vm.uiState.value.userValidated)
+        assertEquals(setOf(DetailAction.VALIDATE, DetailAction.INVALIDATE, DetailAction.VOTE), vm.uiState.value.actions)
+    }
+
+    @Test
+    fun `citizen invalidates incident using current GPS coordinates and reloads detail`() {
         val vm = createVm()
 
         vm.invalidateIncident()
@@ -98,11 +148,13 @@ class IncidentDetailViewModelTest {
             listOf(7 to ValidateIncidentRequest(x = -8.4437, y = 40.5744)),
             invalidationCalls,
         )
+        assertEquals(2, getIncidentCalls)
         assertEquals(3, vm.uiState.value.invalidationsCount)
         assertTrue(vm.uiState.value.userInvalidated)
         assertFalse(vm.uiState.value.userValidated)
         assertFalse(vm.uiState.value.canVote)
         assertEquals(ProximityStatus.ALREADY_INVALIDATED, vm.uiState.value.proximityStatus)
+        assertEquals(setOf(DetailAction.VOTE), vm.uiState.value.actions)
         assertTrue(vm.uiState.value.validationText.contains("3 invalidação(ões)"))
         assertNotNull(vm.uiState.value.actionMessage)
     }
@@ -135,13 +187,18 @@ class IncidentDetailViewModelTest {
     }
 
     @Test
-    fun `author cannot validate, invalidate or mark own incident as relevant`() {
+    fun `author only gets EDIT action while incident is REPORTED and cannot vote or validate`() {
         currentUserId = incidentDto.reporterId
         val vm = createVm()
 
+        assertEquals(setOf(DetailAction.EDIT), vm.uiState.value.actions)
+        assertTrue(vm.uiState.value.canEdit)
         assertFalse(vm.uiState.value.canVote)
         assertFalse(vm.uiState.value.canInteract)
         assertEquals(ProximityStatus.OWN_INCIDENT, vm.uiState.value.proximityStatus)
+
+        vm.editIncident()
+        assertEquals(listOf(7), editedIncidentIds)
 
         vm.validateIncident()
         vm.invalidateIncident()
@@ -153,17 +210,72 @@ class IncidentDetailViewModelTest {
     }
 
     @Test
-    fun `toggleRelevant sends PUT then DELETE and updates count`() {
+    fun `author has no actions when incident is no longer editable`() {
+        currentUserId = incidentDto.reporterId
+        incidentDto = sampleIncident().copy(state = StateDto(3, IncidentStates.IN_ANALYSIS, null, null))
         val vm = createVm()
+
+        assertTrue(vm.uiState.value.actions.isEmpty())
+        assertFalse(vm.uiState.value.canEdit)
+
+        vm.editIncident()
+        assertTrue(editedIncidentIds.isEmpty())
+    }
+
+    @Test
+    fun `non-author citizen cannot edit and keeps VOTE action in non-editable states`() {
+        incidentDto = sampleIncident().copy(state = StateDto(3, IncidentStates.IN_ANALYSIS, null, null))
+        val vm = createVm()
+
+        assertEquals(setOf(DetailAction.VOTE), vm.uiState.value.actions)
+        assertFalse(vm.uiState.value.canEdit)
+        assertFalse(vm.uiState.value.canVote)
+        assertTrue(vm.uiState.value.canInteract)
+
+        vm.editIncident()
+        assertTrue(editedIncidentIds.isEmpty())
+    }
+
+    @Test
+    fun `visitor without session has no actions`() {
+        currentUserId = null
+        currentUserRole = null
+        val vm = createVm()
+
+        assertTrue(vm.uiState.value.actions.isEmpty())
+        assertFalse(vm.uiState.value.canEdit)
+        assertFalse(vm.uiState.value.canVote)
+        assertFalse(vm.uiState.value.canInteract)
+        assertEquals(ProximityStatus.SIGN_IN_REQUIRED, vm.uiState.value.proximityStatus)
+    }
+
+    @Test
+    fun `hidden incident has no actions even for author or citizen`() {
+        incidentDto = sampleIncident().copy(isHidden = true)
+        val citizenVm = createVm()
+        assertTrue(citizenVm.uiState.value.actions.isEmpty())
+
+        currentUserId = incidentDto.reporterId
+        val authorVm = createVm()
+        assertTrue(authorVm.uiState.value.actions.isEmpty())
+        assertFalse(authorVm.uiState.value.canEdit)
+    }
+
+    @Test
+    fun `toggleRelevant sends PUT then DELETE and reloads detail each time`() {
+        val vm = createVm()
+        assertEquals(1, getIncidentCalls)
 
         vm.toggleRelevant()
         assertEquals(listOf(7 to true), interactionCalls)
+        assertEquals(2, getIncidentCalls)
         assertTrue(vm.uiState.value.userInteracted)
         assertEquals(5, vm.uiState.value.votesCount)
 
         interactionResult = AppResult.Success(InteractionsCountDto(4))
         vm.toggleRelevant()
         assertEquals(listOf(7 to true, 7 to false), interactionCalls)
+        assertEquals(3, getIncidentCalls)
         assertFalse(vm.uiState.value.userInteracted)
         assertEquals(4, vm.uiState.value.votesCount)
     }
@@ -177,6 +289,7 @@ class IncidentDetailViewModelTest {
         assertFalse(vm.uiState.value.userValidated)
         assertTrue(vm.uiState.value.userInteracted)
         assertFalse(vm.uiState.value.canVote)
+        assertEquals(setOf(DetailAction.VOTE), vm.uiState.value.actions)
         assertEquals(ProximityStatus.ALREADY_INVALIDATED, vm.uiState.value.proximityStatus)
         assertEquals("Já invalidaste esta ocorrência.", vm.uiState.value.distanceText)
     }
@@ -222,7 +335,7 @@ class IncidentDetailViewModelTest {
         assertEquals("0 m", withinVm.uiState.value.distanceBadgeText)
         assertEquals("1,0 km", withinVm.uiState.value.radiusText)
 
-        userLocation = UserLocation(latitude = 40.6000, longitude = -8.4437)
+        userLocation = Coordinate(lat = 40.6000, lon = -8.4437)
         val outsideVm = createVm()
         assertEquals(ProximityStatus.OUTSIDE_RADIUS, outsideVm.uiState.value.proximityStatus)
         assertNotNull(outsideVm.uiState.value.distanceBadgeText)
@@ -242,7 +355,7 @@ class IncidentDetailViewModelTest {
 
         currentUserRole = UserRoles.CITIZEN
         incidentDto = sampleIncident().copy(
-            state = StateDto(4, "FECHADA", "#6B6B6B", "#E5E7EB"),
+            state = StateDto(4, IncidentStates.CLOSED, "#6B6B6B", "#E5E7EB"),
         )
         val closedVm = createVm()
         assertEquals(ProximityStatus.STATE_CLOSED, closedVm.uiState.value.proximityStatus)
@@ -267,6 +380,7 @@ class IncidentDetailViewModelTest {
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
+            dispatcher = UnconfinedTestDispatcher(),
         )
 
         validateVm.validateIncident()
@@ -287,6 +401,7 @@ class IncidentDetailViewModelTest {
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
+            dispatcher = UnconfinedTestDispatcher(),
         )
 
         invalidateVm.invalidateIncident()
@@ -318,10 +433,11 @@ class IncidentDetailViewModelTest {
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
+            dispatcher = UnconfinedTestDispatcher(),
         )
 
         assertFalse(vm.uiState.value.hasLoaded)
-        assertEquals("Sem ligação ao servidor.", vm.uiState.value.errorMessage)
+        assertEquals(IncidentDetailViewModel.NO_CONNECTION_MESSAGE, vm.uiState.value.errorMessage)
 
         vm.reload()
 
@@ -329,6 +445,48 @@ class IncidentDetailViewModelTest {
         assertTrue(vm.uiState.value.hasLoaded)
         assertNull(vm.uiState.value.errorMessage)
         assertEquals(incidentDto.title, vm.uiState.value.title)
+    }
+
+    @Test
+    fun `forwarded entities are exposed in state with fallback when empty`() {
+        incidentDto = sampleIncident().copy(
+            forwardedEntities = listOf("Câmara Municipal de Águeda", "Águas da Região de Aveiro"),
+        )
+        val vmWithEntities = createVm()
+        assertEquals(
+            listOf("Câmara Municipal de Águeda", "Águas da Região de Aveiro"),
+            vmWithEntities.uiState.value.forwardedEntities,
+        )
+        assertEquals(
+            "Câmara Municipal de Águeda, Águas da Região de Aveiro",
+            vmWithEntities.uiState.value.forwardedTo,
+        )
+
+        incidentDto = sampleIncident().copy(forwardedEntities = emptyList())
+        val vmEmpty = createVm()
+        assertTrue(vmEmpty.uiState.value.forwardedEntities.isEmpty())
+        assertEquals(IncidentDetailViewModel.NO_FORWARDED_ENTITY_LABEL, vmEmpty.uiState.value.forwardedTo)
+    }
+
+    @Test
+    fun `network and server failures map to clear error messages on load and actions`() {
+        getIncidentResultOverride = AppResult.NoConnection()
+        val offlineVm = createVm()
+        assertEquals(IncidentDetailViewModel.NO_CONNECTION_MESSAGE, offlineVm.uiState.value.errorMessage)
+
+        getIncidentResultOverride = AppResult.ServerFailure()
+        offlineVm.reload()
+        assertEquals(IncidentDetailViewModel.SERVER_FAILURE_MESSAGE, offlineVm.uiState.value.errorMessage)
+
+        getIncidentResultOverride = null
+        val vm = createVm()
+        validationResult = AppResult.NoConnection()
+        vm.validateIncident()
+        assertEquals(IncidentDetailViewModel.NO_CONNECTION_MESSAGE, vm.uiState.value.actionErrorMessage)
+
+        interactionResult = AppResult.ServerFailure()
+        vm.toggleRelevant()
+        assertEquals(IncidentDetailViewModel.SERVER_FAILURE_MESSAGE, vm.uiState.value.actionErrorMessage)
     }
 
     private fun sampleIncident() = IncidentDetailDto(
@@ -339,7 +497,7 @@ class IncidentDetailViewModelTest {
         y = 40.5744,
         dateIso8601 = "2026-12-20T14:00:00Z",
         isHidden = false,
-        state = StateDto(1, "REPORTADA", "#E08A00", "#FEF3C7"),
+        state = StateDto(1, IncidentStates.REPORTED, "#E08A00", "#FEF3C7"),
         reporterName = "Cidadão Autor",
         reporterId = 10,
         freguesia = FreguesiaDto("010121", "Águeda e Borralha", "Águeda e Borralha", "0101", "Águeda", "01", "Aveiro"),
@@ -350,5 +508,6 @@ class IncidentDetailViewModelTest {
         interactionsCount = 4,
         assignedTechnicians = emptyList(),
         responses = emptyList(),
+        forwardedEntities = listOf("Câmara Municipal de Águeda"),
     )
 }

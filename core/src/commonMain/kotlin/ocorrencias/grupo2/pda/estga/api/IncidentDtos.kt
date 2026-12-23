@@ -43,6 +43,7 @@ data class IncidentDetailDto(
     val userValidated: Boolean = false,
     val userInvalidated: Boolean = false,
     val userInteracted: Boolean = false,
+    val forwardedEntities: List<String> = emptyList(),
 )
 
 @Serializable
