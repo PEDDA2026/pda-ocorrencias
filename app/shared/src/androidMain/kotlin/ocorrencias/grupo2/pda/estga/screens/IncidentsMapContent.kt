@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -52,15 +55,11 @@ import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.incidents.UserLocation
+import ocorrencias.grupo2.pda.estga.map.MapViewport
+import ocorrencias.grupo2.pda.estga.map.WebMercator
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
-import kotlin.math.PI
-import kotlin.math.atan
-import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.sinh
-import kotlin.math.tan
 
 /** Pesquisa, filtros e mapa de ocorrências, sem as barras de cada perfil. */
 @Composable
@@ -156,6 +155,14 @@ internal fun IncidentsMapContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        val density = LocalDensity.current
+        val tileSizePxInt = with(density) { 256.dp.roundToPx() }
+        val tileSizeDp = with(density) { tileSizePxInt.toDp() }
+        val tileSizePx = tileSizePxInt.toDouble()
+
+        val latestMapState by rememberUpdatedState(mapState)
+        val latestTileSizePx by rememberUpdatedState(tileSizePx)
+
         var offsetX by remember { mutableStateOf(0f) }
         var offsetY by remember { mutableStateOf(0f) }
 
@@ -165,55 +172,58 @@ internal fun IncidentsMapContent(
                 .weight(1f)
                 .background(Color(0xFFE5F5ED), RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
-                .pointerInput(mapState.zoom) {
+                .pointerInput(Unit) {
                     coroutineScope {
                         launch {
                             detectTapGestures(
                                 onDoubleTap = { tapOffset ->
-                                    val screenWidth = size.width.toFloat()
-                                    val screenHeight = size.height.toFloat()
-                                    val W = (1 shl mapState.zoom) * 256.0
-                                    val latRad = mapState.currentLat * PI / 180.0
-                                    val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
-                                    val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
-
-                                    val tapOffsetX = tapOffset.x - (screenWidth / 2f)
-                                    val tapOffsetY = tapOffset.y - (screenHeight / 2f)
-
-                                    val tappedWorldX = centerWorldX + tapOffsetX
-                                    val tappedWorldY = centerWorldY + tapOffsetY
-
-                                    val newLon = (tappedWorldX / W) * 360.0 - 180.0
-                                    val yNorm = 0.5 - (tappedWorldY / W)
-                                    val latRadNew = atan(sinh(yNorm * 2.0 * PI))
-                                    val newLat = latRadNew * 180.0 / PI
-
-                                    mapViewModel.zoomInAt(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
-                                }
+                                    val state = latestMapState
+                                    val gestureViewport = MapViewport(
+                                        centerLat = state.currentLat,
+                                        centerLon = state.currentLon,
+                                        zoom = state.zoom,
+                                        tileSizePx = latestTileSizePx,
+                                        viewportWidthPx = size.width.toDouble(),
+                                        viewportHeightPx = size.height.toDouble(),
+                                        panOffsetXPx = offsetX.toDouble(),
+                                        panOffsetYPx = offsetY.toDouble(),
+                                    )
+                                    val target = gestureViewport.screenToLatLon(
+                                        tapOffset.x.toDouble(),
+                                        tapOffset.y.toDouble(),
+                                    )
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                    mapViewModel.zoomInAt(target.lat, target.lon)
+                                },
                             )
                         }
                         launch {
                             detectDragGestures(
                                 onDragEnd = {
                                     if (offsetX != 0f || offsetY != 0f) {
-                                        val W = (1 shl mapState.zoom) * 256.0
-                                        val latRad = mapState.currentLat * PI / 180.0
-                                        val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
-                                        val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
-
-                                        val newWorldX = centerWorldX - offsetX
-                                        val newWorldY = centerWorldY - offsetY
-
-                                        val newLon = (newWorldX / W) * 360.0 - 180.0
-                                        val yNorm = 0.5 - (newWorldY / W)
-                                        val latRadNew = atan(sinh(yNorm * 2.0 * PI))
-                                        val newLat = latRadNew * 180.0 / PI
-
+                                        val state = latestMapState
+                                        val gestureViewport = MapViewport(
+                                            centerLat = state.currentLat,
+                                            centerLon = state.currentLon,
+                                            zoom = state.zoom,
+                                            tileSizePx = latestTileSizePx,
+                                            viewportWidthPx = size.width.toDouble(),
+                                            viewportHeightPx = size.height.toDouble(),
+                                        )
+                                        val newCenter = gestureViewport.centerAfterPan(
+                                            offsetX.toDouble(),
+                                            offsetY.toDouble(),
+                                        )
                                         offsetX = 0f
                                         offsetY = 0f
-                                        mapViewModel.onLocationUpdated(newLat.coerceIn(-90.0, 90.0), newLon.coerceIn(-180.0, 180.0))
+                                        mapViewModel.onLocationUpdated(newCenter.lat, newCenter.lon)
                                     }
-                                }
+                                },
+                                onDragCancel = {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                },
                             ) { change, dragAmount ->
                                 change.consume()
                                 offsetX += dragAmount.x
@@ -225,10 +235,17 @@ internal fun IncidentsMapContent(
         ) {
             val screenWidth = constraints.maxWidth.toFloat()
             val screenHeight = constraints.maxHeight.toFloat()
-            val W = (1 shl mapState.zoom) * 256.0
-            val latRad = mapState.currentLat * PI / 180.0
-            val centerWorldX = (mapState.currentLon + 180.0) / 360.0 * W
-            val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * W
+            val viewport = MapViewport(
+                centerLat = mapState.currentLat,
+                centerLon = mapState.currentLon,
+                zoom = mapState.zoom,
+                tileSizePx = tileSizePx,
+                viewportWidthPx = constraints.maxWidth.toDouble(),
+                viewportHeightPx = constraints.maxHeight.toDouble(),
+                panOffsetXPx = offsetX.toDouble(),
+                panOffsetYPx = offsetY.toDouble(),
+            )
+            val cullMarginPx = with(density) { 80.dp.toPx() }
 
             val tiles = mapState.tiles
             val error = mapState.tileLoadError
@@ -238,24 +255,21 @@ internal fun IncidentsMapContent(
                     tiles.entries.sortedWith(compareBy({ it.key.second }, { it.key.first })).forEach { (key, bitmap) ->
                         val tx = key.first
                         val ty = key.second
-                        val tileWorldX = tx * 256.0
-                        val tileWorldY = ty * 256.0
-
-                        val screenX = (tileWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                        val screenY = (tileWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+                        val pos = viewport.tileTopLeft(tx, ty)
 
                         Box(
                             modifier = Modifier
-                                .size(256.dp)
+                                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                                .size(tileSizeDp)
                                 .graphicsLayer(
-                                    translationX = screenX.toFloat(),
-                                    translationY = screenY.toFloat()
-                                )
+                                    translationX = pos.x,
+                                    translationY = pos.y,
+                                ),
                         ) {
                             Image(
                                 bitmap = bitmap,
                                 contentDescription = "Tile $tx,$ty",
-                                contentScale = ContentScale.None,
+                                contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -301,29 +315,26 @@ internal fun IncidentsMapContent(
                 feedState.incidents
                     .sortedBy { it.id == focusedId }
                     .forEach { item ->
-                        if (item.x != 0.0 && item.y != 0.0) {
-                            val incLatRad = item.y * PI / 180.0
-                            val incWorldX = (item.x + 180.0) / 360.0 * W
-                            val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
+                        if (item.x != 0.0 || item.y != 0.0) {
+                            val isFocused = item.id == focusedId
+                            val pinSize = if (isFocused) 44.dp else 36.dp
+                            val pinPx = with(density) { pinSize.toPx().toDouble() }
+                            val markerCenter = viewport.latLonToScreen(item.y, item.x)
 
-                            val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                            val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
-
-                            if (markerScreenX in -150f..(screenWidth + 150f) &&
-                                markerScreenY in -150f..(screenHeight + 150f)
+                            if (markerCenter.x in -cullMarginPx..(screenWidth + cullMarginPx) &&
+                                markerCenter.y in -cullMarginPx..(screenHeight + cullMarginPx)
                             ) {
-                                val isFocused = item.id == focusedId
+                                val markerPos = viewport.markerTopLeft(item.y, item.x, pinPx)
                                 val icon = item.categoryIcon().ifBlank { "📍" }
                                 val pinBgColor = item.state.backgroundColor
                                 val pinBorderColor = if (isFocused) cor_primaria else item.state.textColor
-                                val pinSize = if (isFocused) 44.dp else 36.dp
-                                val halfPinPx = if (isFocused) 22f else 18f
 
                                 Surface(
                                     modifier = Modifier
+                                        .wrapContentSize(align = Alignment.TopStart, unbounded = true)
                                         .graphicsLayer(
-                                            translationX = markerScreenX.toFloat() - halfPinPx,
-                                            translationY = markerScreenY.toFloat() - halfPinPx,
+                                            translationX = markerPos.x,
+                                            translationY = markerPos.y,
                                         )
                                         .clickable { onIncidentClick(item.id) },
                                     shape = RoundedCornerShape(50),
@@ -346,21 +357,20 @@ internal fun IncidentsMapContent(
                     val focusedLat = mapState.focusedLat
                     val focusedLon = mapState.focusedLon
                     if (focusedLat != null && focusedLon != null) {
-                        val incLatRad = focusedLat * PI / 180.0
-                        val incWorldX = (focusedLon + 180.0) / 360.0 * W
-                        val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * W
+                        val pinSize = 44.dp
+                        val pinPx = with(density) { pinSize.toPx().toDouble() }
+                        val markerCenter = viewport.latLonToScreen(focusedLat, focusedLon)
 
-                        val markerScreenX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                        val markerScreenY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
-
-                        if (markerScreenX in -150f..(screenWidth + 150f) &&
-                            markerScreenY in -150f..(screenHeight + 150f)
+                        if (markerCenter.x in -cullMarginPx..(screenWidth + cullMarginPx) &&
+                            markerCenter.y in -cullMarginPx..(screenHeight + cullMarginPx)
                         ) {
+                            val markerPos = viewport.markerTopLeft(focusedLat, focusedLon, pinPx)
                             Surface(
                                 modifier = Modifier
+                                    .wrapContentSize(align = Alignment.TopStart, unbounded = true)
                                     .graphicsLayer(
-                                        translationX = markerScreenX.toFloat() - 22f,
-                                        translationY = markerScreenY.toFloat() - 22f,
+                                        translationX = markerPos.x,
+                                        translationY = markerPos.y,
                                     )
                                     .clickable { onIncidentClick(focusedId) },
                                 shape = RoundedCornerShape(50),
@@ -369,7 +379,7 @@ internal fun IncidentsMapContent(
                                 border = BorderStroke(3.dp, cor_primaria),
                             ) {
                                 Box(
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(pinSize),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(text = "📍", fontSize = 22.sp)
@@ -381,19 +391,17 @@ internal fun IncidentsMapContent(
 
                 val userLoc = mapState.userLocation
                 if (userLoc != null) {
-                    val userLatRad = userLoc.latitude * PI / 180.0
-                    val userWorldX = (userLoc.longitude + 180.0) / 360.0 * W
-                    val userWorldY = (1.0 - ln(tan(userLatRad) + 1.0 / cos(userLatRad)) / PI) / 2.0 * W
-
-                    val markerScreenX = (userWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                    val markerScreenY = (userWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+                    val userDotSize = 32.dp
+                    val userDotPx = with(density) { userDotSize.toPx().toDouble() }
+                    val userPos = viewport.markerTopLeft(userLoc.latitude, userLoc.longitude, userDotPx)
 
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                            .size(userDotSize)
                             .graphicsLayer(
-                                translationX = markerScreenX.toFloat() - 16f,
-                                translationY = markerScreenY.toFloat() - 16f
+                                translationX = userPos.x,
+                                translationY = userPos.y,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -407,6 +415,8 @@ internal fun IncidentsMapContent(
                     }
                 }
 
+                val canZoomIn = mapState.zoom < WebMercator.MAX_ZOOM
+                val canZoomOut = mapState.zoom > WebMercator.MIN_ZOOM
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -416,7 +426,7 @@ internal fun IncidentsMapContent(
                     Surface(
                         modifier = Modifier
                             .size(38.dp)
-                            .clickable { mapViewModel.zoomIn() },
+                            .clickable(enabled = canZoomIn) { mapViewModel.zoomIn() },
                         shape = RoundedCornerShape(8.dp),
                         color = Color.White,
                         shadowElevation = 2.dp,
@@ -426,14 +436,14 @@ internal fun IncidentsMapContent(
                                 text = "+",
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = cor_preto,
+                                color = if (canZoomIn) cor_preto else cor_preto.copy(alpha = 0.3f),
                             )
                         }
                     }
                     Surface(
                         modifier = Modifier
                             .size(38.dp)
-                            .clickable { mapViewModel.zoomOut() },
+                            .clickable(enabled = canZoomOut) { mapViewModel.zoomOut() },
                         shape = RoundedCornerShape(8.dp),
                         color = Color.White,
                         shadowElevation = 2.dp,
@@ -443,7 +453,7 @@ internal fun IncidentsMapContent(
                                 text = "–",
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = cor_preto,
+                                color = if (canZoomOut) cor_preto else cor_preto.copy(alpha = 0.3f),
                             )
                         }
                     }
