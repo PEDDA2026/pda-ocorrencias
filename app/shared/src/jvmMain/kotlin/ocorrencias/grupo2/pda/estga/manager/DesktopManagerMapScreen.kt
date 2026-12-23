@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -29,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,15 +48,10 @@ import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.map.MapViewport
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
-import kotlin.math.PI
-import kotlin.math.atan
-import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.sinh
-import kotlin.math.tan
 
 @Composable
 fun DesktopManagerMapScreen(
@@ -76,13 +74,20 @@ fun DesktopManagerMapScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Esquerda - MAPA + PINS DAS OCORRÊNCIAS DA ENTIDADE
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .background(Color.White),
             ) {
+                val density = LocalDensity.current
+                val tileSizePxInt = with(density) { 256.dp.roundToPx() }
+                val tileSizeDp = with(density) { tileSizePxInt.toDp() }
+                val tileSizePx = tileSizePxInt.toDouble()
+
+                val latestUiState by rememberUpdatedState(uiState)
+                val latestTileSizePx by rememberUpdatedState(tileSizePx)
+
                 var offsetX by remember { mutableStateOf(0f) }
                 var offsetY by remember { mutableStateOf(0f) }
 
@@ -91,26 +96,29 @@ fun DesktopManagerMapScreen(
                         .fillMaxSize()
                         .background(Color(0xFFE5F5ED), RoundedCornerShape(12.dp))
                         .clip(RoundedCornerShape(12.dp))
-                        .pointerInput(uiState.zoom, uiState.currentLat, uiState.currentLon) {
+                        .pointerInput(Unit) {
                             coroutineScope {
                                 launch {
                                     detectTapGestures(
                                         onDoubleTap = { tapOffset ->
-                                            val screenWidth = size.width.toFloat()
-                                            val screenHeight = size.height.toFloat()
-                                            val worldSize = (1 shl uiState.zoom) * 256.0
-                                            val latRad = uiState.currentLat * PI / 180.0
-                                            val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * worldSize
-                                            val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * worldSize
-
-                                            val tappedWorldX = centerWorldX + (tapOffset.x - screenWidth / 2f)
-                                            val tappedWorldY = centerWorldY + (tapOffset.y - screenHeight / 2f)
-
-                                            val newLon = (tappedWorldX / worldSize) * 360.0 - 180.0
-                                            val yNorm = 0.5 - (tappedWorldY / worldSize)
-                                            val newLat = atan(sinh(yNorm * 2.0 * PI)) * 180.0 / PI
-
-                                            viewModel.zoomInAt(newLat.coerceIn(-85.0, 85.0), newLon.coerceIn(-180.0, 180.0))
+                                            val state = latestUiState
+                                            val gestureViewport = MapViewport(
+                                                centerLat = state.currentLat,
+                                                centerLon = state.currentLon,
+                                                zoom = state.zoom,
+                                                tileSizePx = latestTileSizePx,
+                                                viewportWidthPx = size.width.toDouble(),
+                                                viewportHeightPx = size.height.toDouble(),
+                                                panOffsetXPx = offsetX.toDouble(),
+                                                panOffsetYPx = offsetY.toDouble(),
+                                            )
+                                            val target = gestureViewport.screenToLatLon(
+                                                tapOffset.x.toDouble(),
+                                                tapOffset.y.toDouble(),
+                                            )
+                                            offsetX = 0f
+                                            offsetY = 0f
+                                            viewModel.zoomInAt(target.lat, target.lon)
                                         },
                                     )
                                 }
@@ -118,22 +126,27 @@ fun DesktopManagerMapScreen(
                                     detectDragGestures(
                                         onDragEnd = {
                                             if (offsetX != 0f || offsetY != 0f) {
-                                                val worldSize = (1 shl uiState.zoom) * 256.0
-                                                val latRad = uiState.currentLat * PI / 180.0
-                                                val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * worldSize
-                                                val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * worldSize
-
-                                                val newWorldX = centerWorldX - offsetX
-                                                val newWorldY = centerWorldY - offsetY
-
-                                                val newLon = (newWorldX / worldSize) * 360.0 - 180.0
-                                                val yNorm = 0.5 - (newWorldY / worldSize)
-                                                val newLat = atan(sinh(yNorm * 2.0 * PI)) * 180.0 / PI
-
+                                                val state = latestUiState
+                                                val gestureViewport = MapViewport(
+                                                    centerLat = state.currentLat,
+                                                    centerLon = state.currentLon,
+                                                    zoom = state.zoom,
+                                                    tileSizePx = latestTileSizePx,
+                                                    viewportWidthPx = size.width.toDouble(),
+                                                    viewportHeightPx = size.height.toDouble(),
+                                                )
+                                                val newCenter = gestureViewport.centerAfterPan(
+                                                    offsetX.toDouble(),
+                                                    offsetY.toDouble(),
+                                                )
                                                 offsetX = 0f
                                                 offsetY = 0f
-                                                viewModel.onLocationUpdated(newLat.coerceIn(-85.0, 85.0), newLon.coerceIn(-180.0, 180.0))
+                                                viewModel.onLocationUpdated(newCenter.lat, newCenter.lon)
                                             }
+                                        },
+                                        onDragCancel = {
+                                            offsetX = 0f
+                                            offsetY = 0f
                                         },
                                     ) { change, dragAmount ->
                                         change.consume()
@@ -146,10 +159,17 @@ fun DesktopManagerMapScreen(
                 ) {
                     val screenWidth = constraints.maxWidth.toFloat()
                     val screenHeight = constraints.maxHeight.toFloat()
-                    val worldSize = (1 shl uiState.zoom) * 256.0
-                    val latRad = uiState.currentLat * PI / 180.0
-                    val centerWorldX = (uiState.currentLon + 180.0) / 360.0 * worldSize
-                    val centerWorldY = (1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0 * worldSize
+                    val viewport = MapViewport(
+                        centerLat = uiState.currentLat,
+                        centerLon = uiState.currentLon,
+                        zoom = uiState.zoom,
+                        tileSizePx = tileSizePx,
+                        viewportWidthPx = constraints.maxWidth.toDouble(),
+                        viewportHeightPx = constraints.maxHeight.toDouble(),
+                        panOffsetXPx = offsetX.toDouble(),
+                        panOffsetYPx = offsetY.toDouble(),
+                    )
+                    val cullMarginPx = with(density) { 40.dp.toPx() }
 
                     val tiles = uiState.tiles
                     val error = uiState.tileLoadError
@@ -159,24 +179,21 @@ fun DesktopManagerMapScreen(
                             tiles.entries.sortedWith(compareBy({ it.key.second }, { it.key.first })).forEach { (key, bitmap) ->
                                 val tx = key.first
                                 val ty = key.second
-                                val tileWorldX = tx * 256.0
-                                val tileWorldY = ty * 256.0
-
-                                val screenX = (tileWorldX - centerWorldX) + (screenWidth / 2f) + offsetX
-                                val screenY = (tileWorldY - centerWorldY) + (screenHeight / 2f) + offsetY
+                                val pos = viewport.tileTopLeft(tx, ty)
 
                                 Box(
                                     modifier = Modifier
-                                        .size(256.dp)
+                                        .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                                        .size(tileSizeDp)
                                         .graphicsLayer(
-                                            translationX = screenX.toFloat(),
-                                            translationY = screenY.toFloat(),
+                                            translationX = pos.x,
+                                            translationY = pos.y,
                                         ),
                                 ) {
                                     Image(
                                         bitmap = bitmap,
                                         contentDescription = "Tile $tx,$ty",
-                                        contentScale = ContentScale.None,
+                                        contentScale = ContentScale.FillBounds,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -198,46 +215,45 @@ fun DesktopManagerMapScreen(
                             }
                         }
 
-                        // Marcadores das ocorrências reais da entidade (selecionada desenhada por cima)
                         uiState.incidents
                             .sortedBy { it.id == uiState.selectedIncident?.id }
                             .forEach { incident ->
-                            if (incident.x != 0.0 || incident.y != 0.0) {
-                                val incLatRad = incident.y.coerceIn(-85.0, 85.0) * PI / 180.0
-                                val incWorldX = (incident.x + 180.0) / 360.0 * worldSize
-                                val incWorldY = (1.0 - ln(tan(incLatRad) + 1.0 / cos(incLatRad)) / PI) / 2.0 * worldSize
-
-                                val pinSizePx = 28f
-                                val pinX = (incWorldX - centerWorldX) + (screenWidth / 2f) + offsetX - (pinSizePx / 2f)
-                                val pinY = (incWorldY - centerWorldY) + (screenHeight / 2f) + offsetY - (pinSizePx / 2f)
-
-                                if (pinX in -40f..(screenWidth + 40f) && pinY in -40f..(screenHeight + 40f)) {
+                                if (incident.x != 0.0 || incident.y != 0.0) {
                                     val isSelected = uiState.selectedIncident?.id == incident.id
-                                    Surface(
-                                        modifier = Modifier
-                                            .size(if (isSelected) 34.dp else 28.dp)
-                                            .graphicsLayer(
-                                                translationX = pinX.toFloat(),
-                                                translationY = pinY.toFloat(),
-                                            )
-                                            .clickable { viewModel.selectIncident(incident) },
-                                        shape = CircleShape,
-                                        color = if (isSelected) cor_primaria else incident.state.textColor,
-                                        border = BorderStroke(2.dp, Color.White),
-                                        shadowElevation = if (isSelected) 6.dp else 3.dp,
+                                    val pinSize = if (isSelected) 34.dp else 28.dp
+                                    val pinSizePx = with(density) { pinSize.toPx().toDouble() }
+                                    val pinCenter = viewport.latLonToScreen(incident.y, incident.x)
+
+                                    if (pinCenter.x in -cullMarginPx..(screenWidth + cullMarginPx) &&
+                                        pinCenter.y in -cullMarginPx..(screenHeight + cullMarginPx)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "#${incident.id}",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                            )
+                                        val pinPos = viewport.markerTopLeft(incident.y, incident.x, pinSizePx)
+                                        Surface(
+                                            modifier = Modifier
+                                                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                                                .size(pinSize)
+                                                .graphicsLayer(
+                                                    translationX = pinPos.x,
+                                                    translationY = pinPos.y,
+                                                )
+                                                .clickable { viewModel.selectIncident(incident) },
+                                            shape = CircleShape,
+                                            color = if (isSelected) cor_primaria else incident.state.textColor,
+                                            border = BorderStroke(2.dp, Color.White),
+                                            shadowElevation = if (isSelected) 6.dp else 3.dp,
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "#${incident.id}",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
                         // Barra superior flutuante: contagem + filtro incluir fechadas
                         Row(
