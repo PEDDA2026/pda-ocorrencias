@@ -57,6 +57,7 @@ import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.incidents.UserLocation
@@ -101,6 +102,7 @@ fun IncidentsMapScreen(
             }
             if (location != null) {
                 mapViewModel.updateUserLocation(location)
+                feedViewModel.updateUserLocation(Coordinate(lat = location.latitude, lon = location.longitude))
             } else {
                 snackbar.showSnackbar(
                     message = "Localização indisponível. Confirma se está ativa e tenta novamente.",

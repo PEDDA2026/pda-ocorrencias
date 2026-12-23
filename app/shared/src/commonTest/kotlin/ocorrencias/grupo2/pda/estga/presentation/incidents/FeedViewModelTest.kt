@@ -13,11 +13,14 @@ import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -34,6 +37,8 @@ class FeedViewModelTest {
         id: Int,
         title: String = "Ocorrência #$id",
         distanceMeters: Int = 0,
+        x: Double = -8.6594,
+        y: Double = 40.6332,
     ) = IncidentSummaryDto(
         id = id,
         title = title,
@@ -47,8 +52,8 @@ class FeedViewModelTest {
         dateIso8601 = "2026-12-16T12:00:00.000000Z",
         isHidden = false,
         photos = emptyList(),
-        x = -8.6594,
-        y = 40.6332,
+        x = x,
+        y = y,
     )
 
     @Test
@@ -641,6 +646,172 @@ class FeedViewModelTest {
             runCurrent()
             assertTrue(vm.uiState.value.filter.includeClosed)
             assertTrue(calls.last().filter.includeClosed)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `initial load with currentLocation computes Haversine distance even with nearMe false and dto distance 0`() = runTest {
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val expectedMeters = distanceMeters(userLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { userLocation },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertFalse(vm.uiState.value.filter.nearMe)
+            assertEquals(expectedMeters, vm.uiState.value.incidents.single().distanceMeters)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `initial load retroactively populates distanceMeters when currentLocation resolves after listIncidents`() = runTest {
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val expectedMeters = distanceMeters(userLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+        val locationDeferred = CompletableDeferred<Coordinate?>()
+        val calls = mutableListOf<RequestCall>()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { locationDeferred.await() },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(1, calls.size)
+            assertNull(vm.uiState.value.incidents.single().distanceMeters)
+
+            locationDeferred.complete(userLocation)
+            runCurrent()
+
+            assertEquals(1, calls.size)
+            assertEquals(expectedMeters, vm.uiState.value.incidents.single().distanceMeters)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `initial load without currentLocation leaves distanceMeters null`() = runTest {
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { null },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertNull(vm.uiState.value.incidents.single().distanceMeters)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `disabling nearMe clears filter coordinates while keeping Haversine distanceMeters`() = runTest {
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val expectedMeters = distanceMeters(userLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { userLocation },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            vm.toggleNearMe()
+            runCurrent()
+            assertTrue(vm.uiState.value.filter.nearMe)
+            assertEquals(expectedMeters, vm.uiState.value.incidents.single().distanceMeters)
+
+            vm.toggleNearMe()
+            runCurrent()
+            val state = vm.uiState.value
+            assertFalse(state.filter.nearMe)
+            assertNull(state.filter.lat)
+            assertNull(state.filter.lon)
+            assertEquals(expectedMeters, state.incidents.single().distanceMeters)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `updateUserLocation recalculates distanceMeters without calling listIncidents`() = runTest {
+        val calls = mutableListOf<RequestCall>()
+        val firstLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val secondLocation = Coordinate(lat = 40.6410, lon = -8.6536)
+        val expectedFirst = distanceMeters(firstLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+        val expectedSecond = distanceMeters(secondLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
+            },
+            currentLocation = { null },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(1, calls.size)
+            assertNull(vm.uiState.value.incidents.single().distanceMeters)
+
+            vm.updateUserLocation(firstLocation)
+            assertEquals(1, calls.size)
+            assertEquals(expectedFirst, vm.uiState.value.incidents.single().distanceMeters)
+
+            vm.updateUserLocation(secondLocation)
+            assertEquals(1, calls.size)
+            assertEquals(expectedSecond, vm.uiState.value.incidents.single().distanceMeters)
+            assertNotEquals(expectedFirst, expectedSecond)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `loadMore applies cached userLocation to newly appended pages`() = runTest {
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val page1Dto = sampleDto(1, distanceMeters = 0, x = -8.6594, y = 40.6332)
+        val page2Dto = sampleDto(2, distanceMeters = 0, x = -8.6500, y = 40.6400)
+        val expected1 = distanceMeters(userLocation, Coordinate(lat = page1Dto.y, lon = page1Dto.x)).roundToInt()
+        val expected2 = distanceMeters(userLocation, Coordinate(lat = page2Dto.y, lon = page2Dto.x)).roundToInt()
+        val vm = FeedViewModel(
+            listIncidents = { _, page, pageSize ->
+                when (page) {
+                    1 -> AppResult.Success(Page(listOf(page1Dto), 2, 1, pageSize, hasMore = true))
+                    2 -> AppResult.Success(Page(listOf(page2Dto), 2, 2, pageSize, hasMore = false))
+                    else -> error("Unexpected page $page")
+                }
+            },
+            currentLocation = { userLocation },
+            pageSize = 1,
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+            assertEquals(listOf(expected1), vm.uiState.value.incidents.map { it.distanceMeters })
+
+            vm.loadMore()
+            runCurrent()
+            assertEquals(listOf(expected1, expected2), vm.uiState.value.incidents.map { it.distanceMeters })
         } finally {
             vm.limpar()
         }
