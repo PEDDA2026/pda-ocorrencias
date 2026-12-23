@@ -9,11 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,8 +41,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,6 +68,13 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.PhotoSource
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import ocorrencias.grupo2.pda.estga.components.DetailCategoryPills
+import ocorrencias.grupo2.pda.estga.components.DetailConsensusBar
+import ocorrencias.grupo2.pda.estga.components.DetailInfoIconBox
+import ocorrencias.grupo2.pda.estga.components.DetailInfoRow
+import ocorrencias.grupo2.pda.estga.components.DetailMetricTile
+import ocorrencias.grupo2.pda.estga.components.DetailSectionCard
+import ocorrencias.grupo2.pda.estga.components.DetailSectionLabel
 import ocorrencias.grupo2.pda.estga.components.IncidentPhotoGallery
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
@@ -371,7 +373,6 @@ private fun DetailTopBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroCard(uiState: IncidentDetailState) {
     val badgeState = uiState.state ?: uiState.stateLabel.takeIf { it.isNotBlank() }?.let {
@@ -421,27 +422,7 @@ private fun HeroCard(uiState: IncidentDetailState) {
             )
         }
 
-        if (categoryPills.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                categoryPills.forEach { category ->
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = cor_fundo_feed,
-                    ) {
-                        Text(
-                            text = category,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = cor_preto,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
-        }
+        DetailCategoryPills(categories = categoryPills)
 
         if (uiState.description.isNotBlank()) {
             HorizontalDivider(color = cor_fundo_feed)
@@ -467,14 +448,14 @@ private fun LocationAndInfoCard(
     val canOpenMap = mapId != null && mapLat != null && mapLon != null
 
     DetailSectionCard {
-        SectionLabel("INFORMAÇÕES")
+        DetailSectionLabel("INFORMAÇÕES")
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            InfoIconBox(
+            DetailInfoIconBox(
                 icon = Icons.Rounded.Place,
                 containerColor = cor_light_green,
                 iconTint = cor_primaria,
@@ -528,7 +509,7 @@ private fun LocationAndInfoCard(
 
         HorizontalDivider(color = cor_fundo_feed)
 
-        InfoRow(
+        DetailInfoRow(
             icon = Icons.Rounded.Person,
             iconContainerColor = cor_fundo_feed,
             iconTint = cor_texto_secundario,
@@ -539,7 +520,7 @@ private fun LocationAndInfoCard(
         HorizontalDivider(color = cor_fundo_feed)
 
         if (uiState.assignedTechnicians.isNotEmpty()) {
-            InfoRow(
+            DetailInfoRow(
                 icon = Icons.Rounded.Engineering,
                 iconContainerColor = SoftPurpleBg,
                 iconTint = cor_tecnico_atribuido,
@@ -547,7 +528,7 @@ private fun LocationAndInfoCard(
                 value = uiState.assignedTechnicians.joinToString(", "),
             )
         } else {
-            InfoRow(
+            DetailInfoRow(
                 icon = Icons.Rounded.AccountBalance,
                 iconContainerColor = cor_fundo_feed,
                 iconTint = cor_texto_secundario,
@@ -567,7 +548,7 @@ private fun LocationAndInfoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                InfoIconBox(
+                DetailInfoIconBox(
                     icon = Icons.Rounded.Forum,
                     containerColor = SoftBlueBg,
                     iconTint = cor_em_analise,
@@ -608,23 +589,21 @@ private fun CommunityCard(
     uiState: IncidentDetailState,
     onToggleRelevantClick: () -> Unit,
 ) {
-    val totalVotes = uiState.validationsCount + uiState.invalidationsCount
-
     DetailSectionCard {
-        SectionLabel("COMUNIDADE")
+        DetailSectionLabel("COMUNIDADE")
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MetricTile(
+            DetailMetricTile(
                 value = uiState.validationsCount.toString(),
                 label = "Validações",
                 containerColor = cor_light_green.copy(alpha = 0.45f),
                 valueColor = cor_primaria,
                 modifier = Modifier.weight(1f),
             )
-            MetricTile(
+            DetailMetricTile(
                 value = uiState.invalidationsCount.toString(),
                 label = "Invalidações",
                 containerColor = SoftRedBg.copy(alpha = 0.6f),
@@ -632,7 +611,7 @@ private fun CommunityCard(
                 modifier = Modifier.weight(1f),
             )
             uiState.radiusText?.let { radius ->
-                MetricTile(
+                DetailMetricTile(
                     value = radius,
                     label = "Raio",
                     containerColor = SoftBlueBg.copy(alpha = 0.55f),
@@ -642,31 +621,10 @@ private fun CommunityCard(
             }
         }
 
-        if (totalVotes > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(50)),
-            ) {
-                if (uiState.validationsCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .weight(uiState.validationsCount.toFloat())
-                            .fillMaxHeight()
-                            .background(cor_primaria),
-                    )
-                }
-                if (uiState.invalidationsCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .weight(uiState.invalidationsCount.toFloat())
-                            .fillMaxHeight()
-                            .background(cor_light_red),
-                    )
-                }
-            }
-        }
+        DetailConsensusBar(
+            validationsCount = uiState.validationsCount,
+            invalidationsCount = uiState.invalidationsCount,
+        )
 
         if (uiState.isCitizenSession) {
             val highlightRelevance = uiState.userInteracted
@@ -750,7 +708,7 @@ private fun LocalValidationCard(
     onInvalidateClick: () -> Unit,
 ) {
     DetailSectionCard {
-        SectionLabel("CONFIRMAR NO LOCAL")
+        DetailSectionLabel("CONFIRMAR NO LOCAL")
 
         if (uiState.distanceText.isNotBlank()) {
             ProximityNoticeStrip(
@@ -957,137 +915,6 @@ private fun ProximityNoticeStrip(
                     color = cor_primaria,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun DetailSectionCard(
-    content: @Composable () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.6.sp,
-        color = cor_texto_secundario,
-    )
-}
-
-@Composable
-private fun InfoIconBox(
-    icon: ImageVector,
-    containerColor: Color,
-    iconTint: Color,
-) {
-    Surface(
-        modifier = Modifier.size(36.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun InfoRow(
-    icon: ImageVector,
-    iconContainerColor: Color,
-    iconTint: Color,
-    label: String,
-    value: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        InfoIconBox(
-            icon = icon,
-            containerColor = iconContainerColor,
-            iconTint = iconTint,
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                color = cor_texto_secundario,
-            )
-            Text(
-                text = value,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = cor_preto,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MetricTile(
-    value: String,
-    label: String,
-    containerColor: Color,
-    valueColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = value,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = cor_texto_secundario,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
