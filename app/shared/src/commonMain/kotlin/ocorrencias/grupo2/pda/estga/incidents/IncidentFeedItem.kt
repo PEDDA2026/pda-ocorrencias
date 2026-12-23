@@ -9,7 +9,7 @@ data class IncidentFeedItem(
     val state: IncidentStateUi,
     val freguesiaName: String,
     val concelhoName: String,
-    val distanceMeters: Int,
+    val distanceMeters: Int? = null,
     val validationsCount: Int,
     val likesCount: Int,
     val minutesAgo: Int,
@@ -40,23 +40,23 @@ data class IncidentFeedItem(
         }
     }
 
-    fun formatDistance(): String {
-        return if (distanceMeters < 1000) {
-            "a $distanceMeters m"
+    fun formatDistance(): String? {
+        val meters = distanceMeters ?: return null
+        return if (meters < 1000) {
+            "a $meters m"
         } else {
-            val km = distanceMeters / 1000
-            val tenths = (distanceMeters % 1000) / 100
+            val km = meters / 1000
+            val tenths = (meters % 1000) / 100
             if (tenths == 0) "a $km km" else "a $km,$tenths km"
         }
     }
 
     fun formatLocationLine(): String =
-        listOf(freguesiaName, concelhoName)
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
-            .let { place ->
-                if (place.isBlank()) formatDistance() else "$place · ${formatDistance()}"
-            }
+        listOfNotNull(
+            freguesiaName.takeIf { it.isNotBlank() },
+            concelhoName.takeIf { it.isNotBlank() },
+            formatDistance(),
+        ).joinToString(" · ")
 
     fun formatRelativeTime(): String = relativeTimeFromMinutes(minutesAgo)
 

@@ -6,9 +6,14 @@ import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.ResponseDto
 import ocorrencias.grupo2.pda.estga.api.StateDto
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.distanceMeters
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class IncidentMapperTest {
 
@@ -40,6 +45,113 @@ class IncidentMapperTest {
         assertEquals(350, feedItem.distanceMeters)
         assertEquals(5, feedItem.validationsCount)
         assertEquals(12, feedItem.likesCount)
+    }
+
+    @Test
+    fun toFeedItem_comUserLocationCalculaDistanciaHaversineMesmoComDtoZero() {
+        val summary = IncidentSummaryDto(
+            id = 11,
+            title = "Buraco na estrada",
+            category = "🕳️ Buraco na via pública",
+            state = StateDto(id = 1, state = "REPORTADA", textColor = "#E08A00", bgColor = "#FEF3C7"),
+            freguesiaName = "Glória e Vera Cruz",
+            concelhoName = "Aveiro",
+            distanceMeters = 0,
+            validationsCount = 2,
+            interactionsCount = 3,
+            dateIso8601 = "2026-12-16T12:00:00.000Z",
+            isHidden = false,
+            photos = emptyList(),
+            x = -8.6594,
+            y = 40.6332,
+        )
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val expectedMeters = distanceMeters(userLocation, Coordinate(lat = 40.6332, lon = -8.6594)).roundToInt()
+
+        val feedItem = IncidentMapper.toFeedItem(summary, userLocation = userLocation)
+
+        assertTrue(expectedMeters > 0)
+        assertEquals(expectedMeters, feedItem.distanceMeters)
+        assertEquals("a $expectedMeters m", feedItem.formatDistance())
+        assertEquals("Glória e Vera Cruz · Aveiro · a $expectedMeters m", feedItem.formatLocationLine())
+    }
+
+    @Test
+    fun toFeedItem_semUserLocationEComDtoZeroOmiteDistancia() {
+        val summary = IncidentSummaryDto(
+            id = 12,
+            title = "Poste apagado",
+            category = "💡 Iluminação pública",
+            state = StateDto(id = 1, state = "REPORTADA", textColor = "#E08A00", bgColor = "#FEF3C7"),
+            freguesiaName = "Glória e Vera Cruz",
+            concelhoName = "Aveiro",
+            distanceMeters = 0,
+            validationsCount = 1,
+            interactionsCount = 0,
+            dateIso8601 = "2026-12-16T12:00:00.000Z",
+            isHidden = false,
+            photos = emptyList(),
+            x = -8.6594,
+            y = 40.6332,
+        )
+
+        val feedItem = IncidentMapper.toFeedItem(summary)
+
+        assertNull(feedItem.distanceMeters)
+        assertNull(feedItem.formatDistance())
+        assertEquals("Glória e Vera Cruz · Aveiro", feedItem.formatLocationLine())
+    }
+
+    @Test
+    fun toFeedItem_comUserLocationNasMesmasCoordenadasDevolveZero() {
+        val summary = IncidentSummaryDto(
+            id = 13,
+            title = "Passadeira desgastada",
+            category = "🕳️ Buraco na via pública",
+            state = StateDto(id = 1, state = "REPORTADA", textColor = "#E08A00", bgColor = "#FEF3C7"),
+            freguesiaName = "Glória e Vera Cruz",
+            concelhoName = "Aveiro",
+            distanceMeters = 0,
+            validationsCount = 0,
+            interactionsCount = 0,
+            dateIso8601 = "2026-12-16T12:00:00.000Z",
+            isHidden = false,
+            photos = emptyList(),
+            x = -8.6594,
+            y = 40.6332,
+        )
+        val userLocation = Coordinate(lat = 40.6332, lon = -8.6594)
+
+        val feedItem = IncidentMapper.toFeedItem(summary, userLocation = userLocation)
+
+        assertEquals(0, feedItem.distanceMeters)
+        assertEquals("a 0 m", feedItem.formatDistance())
+        assertEquals("Glória e Vera Cruz · Aveiro · a 0 m", feedItem.formatLocationLine())
+    }
+
+    @Test
+    fun toFeedItem_comCoordenadasZeroUsaFallbackDoDto() {
+        val userLocation = Coordinate(lat = 40.6305, lon = -8.6575)
+        val summaryWithPositiveFallback = IncidentSummaryDto(
+            id = 14,
+            title = "Sem coordenadas com fallback",
+            category = "🕳️ Buraco na via pública",
+            state = StateDto(id = 1, state = "REPORTADA", textColor = "#E08A00", bgColor = "#FEF3C7"),
+            freguesiaName = "Glória e Vera Cruz",
+            concelhoName = "Aveiro",
+            distanceMeters = 420,
+            validationsCount = 0,
+            interactionsCount = 0,
+            dateIso8601 = "2026-12-16T12:00:00.000Z",
+            isHidden = false,
+            photos = emptyList(),
+            x = 0.0,
+            y = 0.0,
+        )
+        val summaryWithZeroFallback = summaryWithPositiveFallback.copy(id = 15, distanceMeters = 0)
+
+        assertEquals(420, IncidentMapper.toFeedItem(summaryWithPositiveFallback, userLocation).distanceMeters)
+        assertNull(IncidentMapper.toFeedItem(summaryWithZeroFallback, userLocation).distanceMeters)
     }
 
     @Test
