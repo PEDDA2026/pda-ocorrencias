@@ -22,6 +22,7 @@ data class AdminManagedIncidentItem(
     val feedItem: IncidentFeedItem,
     val isHidden: Boolean,
     val invalidationsCount: Int,
+    val isPossibleFalseReport: Boolean = false,
 ) {
     val id: Int get() = feedItem.id
 }
@@ -89,6 +90,7 @@ class DesktopAdminIncidentsViewModel(
                             feedItem = IncidentMapper.toFeedItem(managed.incident),
                             isHidden = managed.incident.isHidden,
                             invalidationsCount = managed.invalidationsCount,
+                            isPossibleFalseReport = managed.isPossibleFalseReport,
                         )
                     }
                     val refreshedSelection = _uiState.value.selectedIncident?.let { selected ->

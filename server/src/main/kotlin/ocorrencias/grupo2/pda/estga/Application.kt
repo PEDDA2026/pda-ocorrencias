@@ -11,6 +11,7 @@ import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
+import ocorrencias.grupo2.pda.estga.api.FalseReportThreshold
 import ocorrencias.grupo2.pda.estga.auth.AccountService
 import ocorrencias.grupo2.pda.estga.auth.AuthService
 import ocorrencias.grupo2.pda.estga.auth.JwtService
@@ -237,7 +238,7 @@ private fun iniciarServidor() {
             jwtService = jwtService,
             accountsRepository = accountsRepository,
             publishPush = pushQueue::publish,
-            flaggedInvalidations = config.limiteInvalidacoes,
+            falseReportThreshold = config.falsoReporteLimite,
         )
     }.start(wait = true)
 }
@@ -313,8 +314,8 @@ fun Application.module(
     managementCategories: ManagementCategories? = bd?.let(::DatabaseManagementCategories),
     platformManagers: PlatformManagers? = bd?.let(::DatabasePlatformManagers),
     managementUsers: ManagementUsers? = bd?.let(::DatabaseManagementUsers),
-    flaggedInvalidations: Int = Configuracao.LIMITE_INVALIDACOES_OMISSAO,
-    incidentModeration: IncidentModeration? = bd?.let { DatabaseIncidentModeration(it, flaggedInvalidations) },
+    falseReportThreshold: FalseReportThreshold = FalseReportThreshold.DEFAULT,
+    incidentModeration: IncidentModeration? = bd?.let { DatabaseIncidentModeration(it, falseReportThreshold) },
     managementEntities: ManagementEntities? = bd?.let(::DatabaseManagementEntities),
 ) {
     install(CallLogging)

@@ -2,39 +2,54 @@
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
 DROP FUNCTION IF EXISTS fn_management_incidents(text, boolean, integer, varchar, integer, integer);
+DROP FUNCTION IF EXISTS fn_management_incidents(text, boolean, boolean, integer, integer, varchar, integer, integer);
 DROP FUNCTION IF EXISTS pr_remove_incident(integer);
 
--- Ocorrências visíveis E removidas: só para as rotas /management.
---   p_is_hidden          NULL = todas
---   p_min_invalidations  NULL = não filtra
 CREATE OR REPLACE FUNCTION fn_management_incidents(
-    p_text              text DEFAULT NULL,
-    p_is_hidden         boolean DEFAULT NULL,
-    p_min_invalidations integer DEFAULT NULL,
-    p_freguesia_id      varchar(6) DEFAULT NULL,
-    p_limit             integer DEFAULT 20,
-    p_offset            integer DEFAULT 0
+    p_text                     text DEFAULT NULL,
+    p_is_hidden                boolean DEFAULT NULL,
+    p_only_flagged             boolean DEFAULT false,
+    p_min_total_votes          integer DEFAULT 10,
+    p_min_invalidation_percent integer DEFAULT 20,
+    p_freguesia_id             varchar(6) DEFAULT NULL,
+    p_limit                    integer DEFAULT 20,
+    p_offset                   integer DEFAULT 0
 )
 RETURNS TABLE (
-    id                  integer,
-    invalidations_count bigint,
-    total               bigint
+    id                       integer,
+    invalidations_count      bigint,
+    is_possible_false_report boolean,
+    total                    bigint
 )
 LANGUAGE sql
 STABLE
 AS $$
     SELECT
         i.id,
-        votes.total AS invalidations_count,
+        votes.invalidations_count,
+        votes.is_flagged AS is_possible_false_report,
         count(*) OVER ()::bigint AS total
     FROM incident i
     CROSS JOIN LATERAL (
-        SELECT count(*)::bigint AS total
-          FROM invalid inv
-         WHERE inv.incident_id = i.id
+        SELECT
+            inv_c.total AS invalidations_count,
+            (
+                (val_c.total + inv_c.total) >= GREATEST(COALESCE(p_min_total_votes, 10), 1)
+                AND inv_c.total * 100 >= GREATEST(COALESCE(p_min_invalidation_percent, 20), 1) * (val_c.total + inv_c.total)
+            ) AS is_flagged
+        FROM (
+            SELECT count(*)::bigint AS total
+              FROM invalid inv
+             WHERE inv.incident_id = i.id
+        ) inv_c
+        CROSS JOIN (
+            SELECT count(*)::bigint AS total
+              FROM valid v
+             WHERE v.incident_id = i.id
+        ) val_c
     ) votes
     WHERE (p_is_hidden IS NULL OR i.is_hidden = p_is_hidden)
-      AND (p_min_invalidations IS NULL OR votes.total >= p_min_invalidations)
+      AND (NOT COALESCE(p_only_flagged, false) OR votes.is_flagged)
       AND (NULLIF(btrim(p_freguesia_id), '') IS NULL OR i.freguesia_id = btrim(p_freguesia_id))
       AND (
           NULLIF(btrim(p_text), '') IS NULL

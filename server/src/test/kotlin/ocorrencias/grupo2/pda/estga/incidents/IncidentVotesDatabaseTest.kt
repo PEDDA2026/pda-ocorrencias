@@ -14,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
+import ocorrencias.grupo2.pda.estga.api.FalseReportThreshold
 import ocorrencias.grupo2.pda.estga.api.InvalidationsCountDto
 import ocorrencias.grupo2.pda.estga.api.ManagedIncidentDto
 import ocorrencias.grupo2.pda.estga.api.Page
@@ -246,7 +247,7 @@ class IncidentVotesDatabaseTest {
     }
 
     @Test
-    fun `crossing the invalidation limit flags the incident for management without changing state`() =
+    fun `crossing the false report threshold flags the incident for management without changing state`() =
         withIncidentFixture { fx ->
             val jwtService = JwtService(
                 secret = "integration-secret-invalidations",
@@ -267,11 +268,10 @@ class IncidentVotesDatabaseTest {
                         bd = fx.bd,
                         jwtService = jwtService,
                         accountsRepository = AccountsRepository(fx.bd),
-                        flaggedInvalidations = 3,
+                        falseReportThreshold = FalseReportThreshold.DEFAULT,
                     )
                 }
 
-                // Own incident -> 409; far away -> 403
                 assertEquals(
                     HttpStatusCode.Conflict,
                     client.post("/incidents/${fx.incidentId}/invalidations") {
@@ -289,21 +289,19 @@ class IncidentVotesDatabaseTest {
                     }.status,
                 )
 
-                // First two invalidations: below limit -> not flagged yet
-                for ((index, citizenId) in listOf(citizen1, citizen2).withIndex()) {
-                    val resp = client.post("/incidents/${fx.incidentId}/invalidations") {
-                        bearerAuth(jwtService.generateToken(citizenId))
-                        contentType(ContentType.Application.Json)
-                        setBody(nearBody)
-                    }
-                    assertEquals(HttpStatusCode.Created, resp.status)
-                    assertEquals(
-                        InvalidationsCountDto(index + 1),
-                        Json.decodeFromString<InvalidationsCountDto>(resp.bodyAsText()),
-                    )
-                }
+                repeat(8) { fx.validate(fx.newUser(Roles.CITIZEN)) }
 
-                // Repeated invalidation and validation after invalidation -> 409
+                val firstInv = client.post("/incidents/${fx.incidentId}/invalidations") {
+                    bearerAuth(jwtService.generateToken(citizen1))
+                    contentType(ContentType.Application.Json)
+                    setBody(nearBody)
+                }
+                assertEquals(HttpStatusCode.Created, firstInv.status)
+                assertEquals(
+                    InvalidationsCountDto(1),
+                    Json.decodeFromString<InvalidationsCountDto>(firstInv.bodyAsText()),
+                )
+
                 assertEquals(
                     HttpStatusCode.Conflict,
                     client.post("/incidents/${fx.incidentId}/invalidations") {
@@ -321,36 +319,58 @@ class IncidentVotesDatabaseTest {
                     }.status,
                 )
 
-                val beforeLimit = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                val atNineVotes = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
                     bearerAuth(jwtService.generateToken(fx.platformManagerId))
                 }
-                assertEquals(HttpStatusCode.OK, beforeLimit.status)
-                assertEquals(0L, Json.decodeFromString<Page<ManagedIncidentDto>>(beforeLimit.bodyAsText()).total)
+                assertEquals(HttpStatusCode.OK, atNineVotes.status)
+                assertEquals(0L, Json.decodeFromString<Page<ManagedIncidentDto>>(atNineVotes.bodyAsText()).total)
 
-                // Third invalidation crosses the limit -> appears in flagged filter, state stays REPORTADA
-                val thirdResp = client.post("/incidents/${fx.incidentId}/invalidations") {
+                fx.validate(fx.newUser(Roles.CITIZEN))
+                val atTenPercent = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                    bearerAuth(jwtService.generateToken(fx.platformManagerId))
+                }
+                assertEquals(HttpStatusCode.OK, atTenPercent.status)
+                assertEquals(0L, Json.decodeFromString<Page<ManagedIncidentDto>>(atTenPercent.bodyAsText()).total)
+
+                val secondInv = client.post("/incidents/${fx.incidentId}/invalidations") {
+                    bearerAuth(jwtService.generateToken(citizen2))
+                    contentType(ContentType.Application.Json)
+                    setBody(nearBody)
+                }
+                assertEquals(HttpStatusCode.Created, secondInv.status)
+                assertEquals(
+                    InvalidationsCountDto(2),
+                    Json.decodeFromString<InvalidationsCountDto>(secondInv.bodyAsText()),
+                )
+                val belowTwentyPercent = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                    bearerAuth(jwtService.generateToken(fx.platformManagerId))
+                }
+                assertEquals(HttpStatusCode.OK, belowTwentyPercent.status)
+                assertEquals(0L, Json.decodeFromString<Page<ManagedIncidentDto>>(belowTwentyPercent.bodyAsText()).total)
+
+                val thirdInv = client.post("/incidents/${fx.incidentId}/invalidations") {
                     bearerAuth(jwtService.generateToken(citizen3))
                     contentType(ContentType.Application.Json)
                     setBody(nearBody)
                 }
-                assertEquals(HttpStatusCode.Created, thirdResp.status)
+                assertEquals(HttpStatusCode.Created, thirdInv.status)
                 assertEquals(
                     InvalidationsCountDto(3),
-                    Json.decodeFromString<InvalidationsCountDto>(thirdResp.bodyAsText()),
+                    Json.decodeFromString<InvalidationsCountDto>(thirdInv.bodyAsText()),
                 )
 
-                val afterLimit = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
+                val afterThreshold = client.get("/management/incidents?q=${fx.unique}&flagged=true") {
                     bearerAuth(jwtService.generateToken(fx.platformManagerId))
                 }
-                assertEquals(HttpStatusCode.OK, afterLimit.status)
-                val flaggedPage = Json.decodeFromString<Page<ManagedIncidentDto>>(afterLimit.bodyAsText())
+                assertEquals(HttpStatusCode.OK, afterThreshold.status)
+                val flaggedPage = Json.decodeFromString<Page<ManagedIncidentDto>>(afterThreshold.bodyAsText())
                 val flagged = flaggedPage.items.single()
                 assertEquals(fx.incidentId, flagged.incident.id)
                 assertEquals(3, flagged.invalidationsCount)
+                assertTrue(flagged.isPossibleFalseReport)
                 assertEquals("REPORTADA", flagged.incident.state.state)
                 assertFalse(flagged.incident.isHidden)
 
-                // Hidden incident -> 404 on invalidation
                 fx.hideIncident()
                 val citizen4 = fx.newUser(Roles.CITIZEN)
                 assertEquals(

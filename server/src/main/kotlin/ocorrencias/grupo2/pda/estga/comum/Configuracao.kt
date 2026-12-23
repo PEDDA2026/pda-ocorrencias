@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.comum
 
+import ocorrencias.grupo2.pda.estga.api.FalseReportThreshold
 import ocorrencias.grupo2.pda.estga.bd.DbConfig
 import java.io.File
 
@@ -25,11 +26,9 @@ data class Configuracao(
      * Opcional: sem ela o servidor arranca na mesma e não envia notificações.
      */
     val firebaseChave: File? = null,
-    /** Número de invalidações a partir do qual uma ocorrência conta como sinalizada na moderação (PEDDA-80). */
-    val limiteInvalidacoes: Int = LIMITE_INVALIDACOES_OMISSAO,
+    val falsoReporteLimite: FalseReportThreshold = FalseReportThreshold.DEFAULT,
 ) {
     companion object {
-        const val LIMITE_INVALIDACOES_OMISSAO = 3
         private const val PORTA_OMISSAO = 8080
 
         fun lerDoAmbiente(
@@ -73,12 +72,24 @@ data class Configuracao(
                 File(caminho).let { if (it.isAbsolute) it else File(rootDir, caminho) }
             }
 
-            val limiteInvalidacoes = ler("PDA_LIMITE_INVALIDACOES")?.let { texto ->
+            val minVotosFalsoReporte = ler("PDA_MIN_VOTOS_FALSO_REPORTE")?.let { texto ->
                 texto.toIntOrNull()?.takeIf { it > 0 }
                     ?: throw IllegalArgumentException(
-                        "PDA_LIMITE_INVALIDACOES inválida ('$texto'). Use um número inteiro maior do que zero.",
+                        "PDA_MIN_VOTOS_FALSO_REPORTE inválida ('$texto'). Use um número inteiro maior do que zero.",
                     )
-            } ?: LIMITE_INVALIDACOES_OMISSAO
+            } ?: FalseReportThreshold.DEFAULT_MIN_TOTAL_VOTES
+
+            val percentagemInvalidacoesFalsoReporte = ler("PDA_PERCENTAGEM_INVALIDACOES_FALSO_REPORTE")?.let { texto ->
+                texto.toIntOrNull()?.takeIf { it in 1..100 }
+                    ?: throw IllegalArgumentException(
+                        "PDA_PERCENTAGEM_INVALIDACOES_FALSO_REPORTE inválida ('$texto'). Use um número inteiro entre 1 e 100.",
+                    )
+            } ?: FalseReportThreshold.DEFAULT_MIN_INVALIDATION_PERCENT
+
+            val falsoReporteLimite = FalseReportThreshold(
+                minTotalVotes = minVotosFalsoReporte,
+                minInvalidationPercent = percentagemInvalidacoesFalsoReporte,
+            )
 
             return Configuracao(
                 porta = porta,
@@ -88,7 +99,7 @@ data class Configuracao(
                 tilesInternoUrl = tilesInternoUrl,
                 freguesiasFicheiro = lerFicheiro("PDA_FREGUESIAS_FICHEIRO"),
                 firebaseChave = lerFicheiro("PDA_FIREBASE_CHAVE"),
-                limiteInvalidacoes = limiteInvalidacoes,
+                falsoReporteLimite = falsoReporteLimite,
             )
         }
     }
