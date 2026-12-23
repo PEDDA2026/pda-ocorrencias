@@ -357,14 +357,13 @@ fun DesktopManagerMapScreen(
                 }
             }
 
-            // Direita - DETALHES + AÇÕES DA OCORRÊNCIA SELECIONADA
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(cor_fundo_feed)
-                    .padding(24.dp),
+                    .padding(20.dp),
             ) {
                 val selected = uiState.selectedIncident
                 if (selected == null) {
