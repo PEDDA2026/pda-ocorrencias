@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,11 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -34,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +52,7 @@ import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopAdminIncidentsScreen(
     viewModel: DesktopAdminIncidentsViewModel,
@@ -86,12 +93,18 @@ fun DesktopAdminIncidentsScreen(
                     ),
                 )
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val chipColors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Color(0xFFD0F0C0),
+                    )
+                    val flaggedChipColors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFFEF3C7),
+                        selectedLabelColor = Color(0xFF92400E),
+                        selectedLeadingIconColor = Color(0xFFB45309),
                     )
                     FilterChip(
                         selected = uiState.removed == null,
@@ -114,8 +127,15 @@ fun DesktopAdminIncidentsScreen(
                     FilterChip(
                         selected = uiState.flagged,
                         onClick = { viewModel.onFlaggedToggled() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
                         label = { Text("Sinalizadas") },
-                        colors = chipColors,
+                        colors = flaggedChipColors,
                     )
                 }
 
@@ -162,14 +182,22 @@ fun DesktopAdminIncidentsScreen(
                                         onClick = { viewModel.onIncidentSelected(item) },
                                         border = if (isSelected) BorderStroke(1.dp, Color.Black) else null,
                                     )
-                                    if (item.isHidden || item.invalidationsCount > 0) {
-                                        Row(
+                                    if (item.isPossibleFalseReport || item.isHidden || item.invalidationsCount > 0) {
+                                        FlowRow(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
+                                            if (item.isPossibleFalseReport) {
+                                                ModerationBadge(
+                                                    text = "Possível Falso Reporte",
+                                                    bgColor = Color(0xFFFEE2E2),
+                                                    textColor = Color(0xFFB91C1C),
+                                                    leadingIcon = Icons.Rounded.WarningAmber,
+                                                )
+                                            }
                                             if (item.isHidden) {
                                                 ModerationBadge(
                                                     text = "Removida",
@@ -224,21 +252,40 @@ fun DesktopAdminIncidentsScreen(
 }
 
 @Composable
-private fun ModerationBadge(text: String, bgColor: Color, textColor: Color) {
+private fun ModerationBadge(
+    text: String,
+    bgColor: Color,
+    textColor: Color,
+    leadingIcon: ImageVector? = null,
+) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = bgColor,
     ) {
-        Text(
-            text = text,
-            color = textColor,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
+        Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = textColor,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            Text(
+                text = text,
+                color = textColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminIncidentDetailPanel(
     item: AdminManagedIncidentItem,
@@ -250,6 +297,8 @@ private fun AdminIncidentDetailPanel(
     onRestoreClick: () -> Unit,
 ) {
     val incident = item.feedItem
+    val validations = detail?.validationsCount ?: incident.validationsCount
+    val invalidations = detail?.invalidationsCount ?: item.invalidationsCount
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -266,7 +315,18 @@ private fun AdminIncidentDetailPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Detalhes da ocorrência", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (item.isPossibleFalseReport) {
+                        ModerationBadge(
+                            text = "Possível Falso Reporte",
+                            bgColor = Color(0xFFFEE2E2),
+                            textColor = Color(0xFFB91C1C),
+                            leadingIcon = Icons.Rounded.WarningAmber,
+                        )
+                    }
                     if (item.isHidden) {
                         ModerationBadge("Removida", Color(0xFFFFEBEE), Color(0xFFC62828))
                     }
@@ -287,6 +347,43 @@ private fun AdminIncidentDetailPanel(
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(text = detail?.title ?: incident.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            if (item.isPossibleFalseReport) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val total = validations + invalidations
+                val percent = if (total > 0) (invalidations * 100) / total else 0
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFFFEE2E2),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = Color(0xFFB91C1C),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Possível Falso Reporte",
+                                color = Color(0xFFB91C1C),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Sinalizada com $invalidations invalidações em $total votos ($percent%).",
+                                color = Color(0xFF991B1B),
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -302,8 +399,6 @@ private fun AdminIncidentDetailPanel(
                 }
                 Column {
                     Text("Votos", fontSize = 11.sp, color = Color.Gray)
-                    val validations = detail?.validationsCount ?: incident.validationsCount
-                    val invalidations = detail?.invalidationsCount ?: item.invalidationsCount
                     Text("$validations val. · $invalidations inval.", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.Black)
                 }
             }

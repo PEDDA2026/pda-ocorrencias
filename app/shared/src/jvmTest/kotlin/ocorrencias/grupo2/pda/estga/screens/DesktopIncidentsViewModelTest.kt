@@ -62,9 +62,11 @@ class DesktopIncidentsViewModelTest {
         stateCode: String = "REPORTADA",
         isHidden: Boolean = false,
         invalidationsCount: Int = 0,
+        isPossibleFalseReport: Boolean = false,
     ) = ManagedIncidentDto(
         incident = incidentSummary(id, stateCode, isHidden),
         invalidationsCount = invalidationsCount,
+        isPossibleFalseReport = isPossibleFalseReport,
     )
 
     private fun incidentDetail(
@@ -301,8 +303,8 @@ class DesktopIncidentsViewModelTest {
     @Test
     fun `admin view model loads moderation incidents filters loads detail and removes or restores`() = runTest {
         val loaded = listOf(
-            managedIncident(10, "REPORTADA", isHidden = false, invalidationsCount = 3),
-            managedIncident(11, "FECHADA", isHidden = true, invalidationsCount = 0),
+            managedIncident(10, "REPORTADA", isHidden = false, invalidationsCount = 3, isPossibleFalseReport = true),
+            managedIncident(11, "FECHADA", isHidden = true, invalidationsCount = 0, isPossibleFalseReport = false),
         )
         var nextResult: AppResult<Page<ManagedIncidentDto>> = AppResult.Rejected("Erro ao carregar.", 500)
         var lastFilterArgs: Triple<String?, Boolean?, Boolean>? = null
@@ -338,6 +340,8 @@ class DesktopIncidentsViewModelTest {
             assertNull(vm.uiState.value.errorMessage)
             assertEquals(2, vm.uiState.value.incidents.size)
             assertEquals(3, vm.uiState.value.incidents.first().invalidationsCount)
+            assertTrue(vm.uiState.value.incidents[0].isPossibleFalseReport)
+            assertFalse(vm.uiState.value.incidents[1].isPossibleFalseReport)
 
             val first = vm.uiState.value.incidents.first()
             vm.onIncidentSelected(first)
@@ -347,6 +351,7 @@ class DesktopIncidentsViewModelTest {
 
             vm.onFlaggedToggled()
             runCurrent()
+            assertTrue(vm.uiState.value.flagged)
             assertEquals(Triple(null, null, true), lastFilterArgs)
 
             vm.onRemovedFilterChanged(true)
