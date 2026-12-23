@@ -57,6 +57,7 @@ import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
 import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.incidents.UserLocation
@@ -77,6 +78,8 @@ import kotlin.math.tan
 fun IncidentsMapScreen(
     feedViewModel: FeedViewModel,
     mapViewModel: IncidentsMapViewModel,
+    isAuthenticated: Boolean = true,
+    onLoginClick: () -> Unit = {},
     onListClick: () -> Unit = {},
     onIncidentClick: (Int) -> Unit = {},
     onReportClick: () -> Unit = {},
@@ -101,6 +104,7 @@ fun IncidentsMapScreen(
             }
             if (location != null) {
                 mapViewModel.updateUserLocation(location)
+                feedViewModel.updateUserLocation(Coordinate(lat = location.latitude, lon = location.longitude))
             } else {
                 snackbar.showSnackbar(
                     message = "Localização indisponível. Confirma se está ativa e tenta novamente.",
@@ -132,20 +136,26 @@ fun IncidentsMapScreen(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 MapTopBar(
+                    isAuthenticated = isAuthenticated,
                     onListClick = {
                         feedViewModel.setMode(FeedMode.LIST)
                         onListClick()
                     },
+                    onLoginClick = onLoginClick,
                 )
             },
             bottomBar = {
-                AppBottomBar(
-                    selectedTab = MainNavTab.OCORRENCIAS,
-                    onTabSelected = onTabSelected,
-                )
+                if (isAuthenticated) {
+                    AppBottomBar(
+                        selectedTab = MainNavTab.OCORRENCIAS,
+                        onTabSelected = onTabSelected,
+                    )
+                }
             },
             floatingActionButton = {
-                ReportIncidentFab(onClick = onReportClick)
+                if (isAuthenticated) {
+                    ReportIncidentFab(onClick = onReportClick)
+                }
             },
         ) { innerPadding ->
             Column(
@@ -515,7 +525,9 @@ fun IncidentsMapScreen(
 
 @Composable
 private fun MapTopBar(
+    isAuthenticated: Boolean,
     onListClick: () -> Unit,
+    onLoginClick: () -> Unit,
 ) {
     Surface(
         color = Color.White,
@@ -536,14 +548,29 @@ private fun MapTopBar(
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,
             )
-            Text(
-                text = "Lista",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = cor_primaria,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable(onClick = onListClick),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Lista",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = cor_primaria,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable(onClick = onListClick),
+                )
+                if (!isAuthenticated) {
+                    Text(
+                        text = "Entrar",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cor_primaria,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClick = onLoginClick),
+                    )
+                }
+            }
         }
     }
 }

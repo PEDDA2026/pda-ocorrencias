@@ -80,6 +80,7 @@ class FeedViewModel(
 
     private var loadedPages = 0
     private var generation = 0L
+    private var userLocation: Coordinate? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
     private var searchJob: Job? = null
@@ -96,6 +97,12 @@ class FeedViewModel(
                 _uiState.update { it.copy(categories = result.data) }
             }
         }
+        scope.launch {
+            val location = currentLocation()
+            if (location != null && userLocation == null) {
+                updateUserLocation(location)
+            }
+        }
         reload()
         if (refreshIntervalMs > 0L) {
             scope.launch {
@@ -103,6 +110,28 @@ class FeedViewModel(
                     delay(refreshIntervalMs)
                     refreshLoadedPages()
                 }
+            }
+        }
+    }
+
+    fun updateUserLocation(location: Coordinate) {
+        userLocation = location
+        _uiState.update { current ->
+            if (current.incidents.isEmpty()) {
+                current
+            } else {
+                current.copy(
+                    incidents = current.incidents.map { item ->
+                        item.copy(
+                            distanceMeters = IncidentMapper.computeDistanceMeters(
+                                incidentLat = item.y,
+                                incidentLon = item.x,
+                                userLocation = location,
+                                fallbackDistanceMeters = item.distanceMeters,
+                            ),
+                        )
+                    },
+                )
             }
         }
     }
@@ -144,13 +173,16 @@ class FeedViewModel(
                 }
 
                 newFilter.nearMe || newFilter.radiusMeters != null -> {
-                    if (newFilter.lat != null && newFilter.lon != null) {
+                    val filterLat = newFilter.lat
+                    val filterLon = newFilter.lon
+                    if (filterLat != null && filterLon != null) {
+                        userLocation = Coordinate(lat = filterLat, lon = filterLon)
                         newFilter.copy(
                             nearMe = true,
                             order = IncidentSortOrder.DISTANCE,
                         )
                     } else {
-                        val location = currentLocation()
+                        val location = userLocation ?: currentLocation()
                         if (currentGen != generation) return@launch
                         if (location == null) {
                             _uiState.update {
@@ -162,6 +194,7 @@ class FeedViewModel(
                             }
                             return@launch
                         }
+                        userLocation = location
                         newFilter.copy(
                             nearMe = true,
                             lat = location.lat,
@@ -227,7 +260,7 @@ class FeedViewModel(
 
             when (result) {
                 is AppResult.Success -> {
-                    val newItems = result.data.items.map(IncidentMapper::toFeedItem)
+                    val newItems = result.data.items.map { IncidentMapper.toFeedItem(it, userLocation) }
                     loadedPages = nextPage
                     _uiState.update { current ->
                         val seenIds = current.incidents.mapTo(HashSet()) { it.id }
@@ -293,7 +326,7 @@ class FeedViewModel(
                 loadedPages = IncidentFilter.DEFAULT_PAGE
                 _uiState.update {
                     it.copy(
-                        incidents = result.data.items.map(IncidentMapper::toFeedItem),
+                        incidents = result.data.items.map { dto -> IncidentMapper.toFeedItem(dto, userLocation) },
                         hasMore = result.data.hasMore,
                         isLoading = false,
                         errorMessage = null,
@@ -331,7 +364,7 @@ class FeedViewModel(
                     if (currentGen != generation) return
                     for (dto in result.data.items) {
                         if (seenIds.add(dto.id)) {
-                            refreshed += IncidentMapper.toFeedItem(dto)
+                            refreshed += IncidentMapper.toFeedItem(dto, userLocation)
                         }
                     }
                     refreshedPages = page

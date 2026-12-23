@@ -2,17 +2,45 @@ package ocorrencias.grupo2.pda.estga.incidents
 
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.places.Concelho
 import ocorrencias.grupo2.pda.estga.places.Distrito
 import ocorrencias.grupo2.pda.estga.places.Freguesia
 import ocorrencias.grupo2.pda.estga.users.Role
 import ocorrencias.grupo2.pda.estga.users.User
+import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 object IncidentMapper {
 
-    fun toFeedItem(dto: IncidentSummaryDto): IncidentFeedItem {
+    fun computeDistanceMeters(
+        incidentLat: Double,
+        incidentLon: Double,
+        userLocation: Coordinate?,
+        fallbackDistanceMeters: Int? = null,
+    ): Int? {
+        if (
+            userLocation != null &&
+            incidentLat.isFinite() &&
+            incidentLon.isFinite() &&
+            incidentLat in Coordinate.MIN_LATITUDE..Coordinate.MAX_LATITUDE &&
+            incidentLon in Coordinate.MIN_LONGITUDE..Coordinate.MAX_LONGITUDE &&
+            (incidentLat != 0.0 || incidentLon != 0.0)
+        ) {
+            return distanceMeters(
+                userLocation,
+                Coordinate(lat = incidentLat, lon = incidentLon),
+            ).roundToInt()
+        }
+        return fallbackDistanceMeters?.takeIf { it > 0 }
+    }
+
+    fun toFeedItem(
+        dto: IncidentSummaryDto,
+        userLocation: Coordinate? = null,
+    ): IncidentFeedItem {
         val now = Clock.System.now()
         val incidentTime = Instant.parse(dto.dateIso8601)
         val minutesAgo = (now - incidentTime).inWholeMinutes.toInt().coerceAtLeast(0)
@@ -24,7 +52,12 @@ object IncidentMapper {
             state = IncidentStateUi.fromDto(dto.state),
             freguesiaName = dto.freguesiaName,
             concelhoName = dto.concelhoName,
-            distanceMeters = dto.distanceMeters,
+            distanceMeters = computeDistanceMeters(
+                incidentLat = dto.y,
+                incidentLon = dto.x,
+                userLocation = userLocation,
+                fallbackDistanceMeters = dto.distanceMeters,
+            ),
             validationsCount = dto.validationsCount,
             likesCount = dto.interactionsCount,
             minutesAgo = minutesAgo,

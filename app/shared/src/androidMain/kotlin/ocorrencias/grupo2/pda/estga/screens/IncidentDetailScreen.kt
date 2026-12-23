@@ -902,54 +902,74 @@ private fun CommunityCard(
             }
         }
 
-        val highlightRelevance = uiState.userInteracted
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(50))
-                .clickable(enabled = uiState.canInteract, onClick = onToggleRelevantClick),
-            shape = RoundedCornerShape(50),
-            color = if (highlightRelevance) RelevanceActiveBg else Color.White,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (highlightRelevance) AmberAccent else NeutralBorder,
-            ),
-        ) {
-            Row(
+        if (uiState.isCitizenSession) {
+            val highlightRelevance = uiState.userInteracted
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = uiState.canInteract, onClick = onToggleRelevantClick),
+                shape = RoundedCornerShape(50),
+                color = if (highlightRelevance) RelevanceActiveBg else Color.White,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (highlightRelevance) AmberAccent else NeutralBorder,
+                ),
             ) {
-                if (uiState.isUpdatingRelevance) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = AmberAccent,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.ThumbUp,
-                        contentDescription = null,
-                        tint = if (highlightRelevance || uiState.canInteract) {
-                            AmberAccent
-                        } else {
-                            cor_texto_secundario
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    if (uiState.isUpdatingRelevance) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = AmberAccent,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ThumbUp,
+                            contentDescription = null,
+                            tint = if (highlightRelevance || uiState.canInteract) {
+                                AmberAccent
+                            } else {
+                                cor_texto_secundario
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Muito relevante (${uiState.votesCount})",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            highlightRelevance -> AmberText
+                            uiState.canInteract -> cor_preto
+                            else -> cor_texto_secundario
                         },
-                        modifier = Modifier.size(16.dp),
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ThumbUp,
+                    contentDescription = null,
+                    tint = cor_texto_secundario,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text(
                     text = "Muito relevante (${uiState.votesCount})",
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = when {
-                        highlightRelevance -> AmberText
-                        uiState.canInteract -> cor_preto
-                        else -> cor_texto_secundario
-                    },
+                    color = cor_texto_secundario,
                 )
             }
         }
@@ -982,88 +1002,90 @@ private fun LocalValidationCard(
             MessageBanner(type = MessageType.ERROR, text = it)
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            val isInvalidating = uiState.submittingVoteAction == VoteAction.INVALIDATE
-            val isValidating = uiState.submittingVoteAction == VoteAction.VALIDATE
+        if (uiState.isCitizenSession) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val isInvalidating = uiState.submittingVoteAction == VoteAction.INVALIDATE
+                val isValidating = uiState.submittingVoteAction == VoteAction.VALIDATE
 
-            OutlinedButton(
-                onClick = onInvalidateClick,
-                enabled = uiState.canVote,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (uiState.canVote || uiState.userInvalidated) {
-                        cor_light_red
+                OutlinedButton(
+                    onClick = onInvalidateClick,
+                    enabled = uiState.canVote,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (uiState.canVote || uiState.userInvalidated) {
+                            cor_light_red
+                        } else {
+                            cor_borda_input.copy(alpha = 0.45f)
+                        },
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (uiState.userInvalidated) SoftRedBg else Color.Transparent,
+                        contentColor = cor_light_red,
+                        disabledContainerColor = if (uiState.userInvalidated) SoftRedBg else Color.Transparent,
+                        disabledContentColor = if (uiState.userInvalidated) cor_light_red else cor_texto_secundario,
+                    ),
+                ) {
+                    if (isInvalidating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = cor_light_red,
+                        )
                     } else {
-                        cor_borda_input.copy(alpha = 0.45f)
-                    },
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (uiState.userInvalidated) SoftRedBg else Color.Transparent,
-                    contentColor = cor_light_red,
-                    disabledContainerColor = if (uiState.userInvalidated) SoftRedBg else Color.Transparent,
-                    disabledContentColor = if (uiState.userInvalidated) cor_light_red else cor_texto_secundario,
-                ),
-            ) {
-                if (isInvalidating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = cor_light_red,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (uiState.userInvalidated) "Invalidada" else "Invalidar",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                    )
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.userInvalidated) "Invalidada" else "Invalidar",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                    }
                 }
-            }
 
-            Button(
-                onClick = onValidateClick,
-                enabled = uiState.canVote,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cor_primaria,
-                    contentColor = Color.White,
-                    disabledContainerColor = if (uiState.userValidated) cor_light_green else cor_fundo_feed,
-                    disabledContentColor = if (uiState.userValidated) cor_primaria else cor_texto_secundario,
-                ),
-            ) {
-                if (isValidating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = Color.White,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Done,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (uiState.userValidated) "Validada" else "Validar",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                    )
+                Button(
+                    onClick = onValidateClick,
+                    enabled = uiState.canVote,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cor_primaria,
+                        contentColor = Color.White,
+                        disabledContainerColor = if (uiState.userValidated) cor_light_green else cor_fundo_feed,
+                        disabledContentColor = if (uiState.userValidated) cor_primaria else cor_texto_secundario,
+                    ),
+                ) {
+                    if (isValidating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = Color.White,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Done,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.userValidated) "Validada" else "Validar",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                    }
                 }
             }
         }

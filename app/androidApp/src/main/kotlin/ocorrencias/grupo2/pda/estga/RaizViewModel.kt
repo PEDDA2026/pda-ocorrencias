@@ -17,6 +17,7 @@ import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
+import ocorrencias.grupo2.pda.estga.presentation.incidents.MyIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
@@ -56,6 +57,8 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         },
         pendingCount = pda.filaOffline.pendingCount,
     )
+
+    internal fun criarMyIncidentsViewModel() = MyIncidentsViewModel(api = pda.apis.incidents)
 
     internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
         listCategories = pda.categorias::load,

@@ -23,8 +23,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import ocorrencias.grupo2.pda.estga.incidents.ApiIncidentRepository
-import ocorrencias.grupo2.pda.estga.incidents.ApiStateRepository
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.notifications.NotificationPermissionButton
 import ocorrencias.grupo2.pda.estga.presentation.alerts.AlertAreasViewModel
@@ -35,7 +33,6 @@ import ocorrencias.grupo2.pda.estga.presentation.raiz.DestinoApp
 import ocorrencias.grupo2.pda.estga.screens.AddAreaScreen
 import ocorrencias.grupo2.pda.estga.screens.AlertsScreen
 import ocorrencias.grupo2.pda.estga.screens.AsMinhasScreen
-import ocorrencias.grupo2.pda.estga.screens.AsMinhasViewModel
 import ocorrencias.grupo2.pda.estga.screens.ChangePasswordScreen
 import ocorrencias.grupo2.pda.estga.screens.ConfiguredAreasScreen
 import ocorrencias.grupo2.pda.estga.screens.CreateAccountScreen
@@ -123,26 +120,37 @@ private fun NavegacaoLogin(vm: AppViewModel, modelos: ModelosDeEcra, erroRaiz: S
 private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
     val vm = raiz.app
     val modelos = raiz.modelosDeEcra
-    val estados = remember(vm) { ApiStateRepository(vm.apis.states) }
-    val ocorrencias = remember(vm) { ApiIncidentRepository(vm.apis.incidents) }
+    val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
+    val isAuthenticated = sessao != null
     val navController = rememberNavController()
+    val handleReportClick: () -> Unit = {
+        if (isAuthenticated) {
+            navController.navigate("reportIncident")
+        } else {
+            sair()
+        }
+    }
     val handleTabSelected: (MainNavTab) -> Unit = { tab ->
-        when (tab) {
-            MainNavTab.OCORRENCIAS -> navController.navigate("incidentsFeed") {
-                popUpTo("incidentsFeed") { inclusive = false }
-                launchSingleTop = true
-            }
-            MainNavTab.AS_MINHAS -> navController.navigate("asMinhas") {
-                popUpTo("asMinhas") { inclusive = true }
-                launchSingleTop = true
-            }
-            MainNavTab.ALERTAS -> navController.navigate("alerts") {
-                popUpTo("alerts") { inclusive = true }
-                launchSingleTop = true
-            }
-            MainNavTab.PERFIL -> navController.navigate("profileGraph") {
-                popUpTo("profileGraph") { inclusive = true }
-                launchSingleTop = true
+        if (!isAuthenticated && tab != MainNavTab.OCORRENCIAS) {
+            sair()
+        } else {
+            when (tab) {
+                MainNavTab.OCORRENCIAS -> navController.navigate("incidentsFeed") {
+                    popUpTo("incidentsFeed") { inclusive = false }
+                    launchSingleTop = true
+                }
+                MainNavTab.AS_MINHAS -> navController.navigate("asMinhas") {
+                    popUpTo("asMinhas") { inclusive = true }
+                    launchSingleTop = true
+                }
+                MainNavTab.ALERTAS -> navController.navigate("alerts") {
+                    popUpTo("alerts") { inclusive = true }
+                    launchSingleTop = true
+                }
+                MainNavTab.PERFIL -> navController.navigate("profileGraph") {
+                    popUpTo("profileGraph") { inclusive = true }
+                    launchSingleTop = true
+                }
             }
         }
     }
@@ -166,11 +174,13 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                 val feedEntry = remember(entrada) { navController.getBackStackEntry("feedGraph") }
                 IncidentsFeedScreen(
                     viewModel = modeloDeEcra(modelos, feedEntry) { raiz.criarFeedViewModel() },
+                    isAuthenticated = isAuthenticated,
+                    onLoginClick = sair,
                     onMapClick = { navController.navigate("incidentsMap") },
                     onIncidentClick = { incident ->
                         navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
                     },
-                    onReportClick = { navController.navigate("reportIncident") },
+                    onReportClick = handleReportClick,
                     onTabSelected = handleTabSelected,
                 )
             }
@@ -196,6 +206,8 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                             focusedLon = focusedLon,
                         )
                     },
+                    isAuthenticated = isAuthenticated,
+                    onLoginClick = sair,
                     onListClick = {
                         navController.navigate("incidentsFeed") {
                             popUpTo("incidentsFeed") { inclusive = false }
@@ -203,7 +215,7 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                         }
                     },
                     onIncidentClick = { incidentId -> navController.navigate("incidentDetail?$ARG_OCORRENCIA=$incidentId") },
-                    onReportClick = { navController.navigate("reportIncident") },
+                    onReportClick = handleReportClick,
                     onTabSelected = handleTabSelected,
                 )
             }
@@ -233,7 +245,6 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
             composable("configuredAreas") { entrada ->
                 val areasEntry = remember(entrada) { navController.getBackStackEntry("alertAreasGraph") }
                 val areasViewModel = modeloDeEcra(modelos, areasEntry, createAlertAreasViewModel)
-                val sessao by vm.apis.client.sessionStore.session.collectAsStateWithLifecycle()
                 ConfiguredAreasScreen(
                     viewModel = areasViewModel,
                     onBackClick = { navController.popBackStack() },
@@ -258,16 +269,11 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
         }
         composable("asMinhas") { entrada ->
             AsMinhasScreen(
-                viewModel = modeloDeEcra(modelos, entrada) {
-                    AsMinhasViewModel(
-                        stateRepository = estados,
-                        incidentRepository = ocorrencias,
-                    )
-                },
+                viewModel = modeloDeEcra(modelos, entrada) { raiz.criarMyIncidentsViewModel() },
                 onIncidentClick = { incident ->
                     navController.navigate("incidentDetail?$ARG_OCORRENCIA=${incident.id}")
                 },
-                onReportClick = { navController.navigate("reportIncident") },
+                onReportClick = handleReportClick,
                 onTabSelected = handleTabSelected,
             )
         }
