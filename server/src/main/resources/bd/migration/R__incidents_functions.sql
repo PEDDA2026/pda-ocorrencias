@@ -111,8 +111,8 @@ AS $$
 $$;
 
 -- Encaminhamento, aqui e em fn_entity_incident_counts: uma categoria e a freguesia da entidade, ou a entidade
--- que assumiu a ocorrência, mesmo que as áreas e categorias mudem depois. Esta última repete a regra de
--- fn_incident_responsible_entity, que o Flyway só cria depois deste ficheiro.
+-- com algum técnico na ocorrência, mesmo que as áreas e categorias mudem depois. Esta última repete a regra de
+-- fn_entity_has_technician, que o Flyway só cria depois deste ficheiro.
 CREATE OR REPLACE FUNCTION fn_incidents_by_entity(
     p_entity_id integer,
     p_text text DEFAULT NULL,
@@ -152,13 +152,12 @@ AS $$
                     AND ao.freguesia_id = i.freguesia_id
               )
           )
-          OR p_entity_id = (
-              SELECT u.entity_id
+          OR EXISTS (
+              SELECT 1
               FROM assignedTechnician a
               JOIN users u ON u.id = a.assigned_technician_id
               WHERE a.incident_id = i.id
-              ORDER BY a.id
-              LIMIT 1
+                AND u.entity_id = p_entity_id
           )
       )
       AND (
@@ -303,13 +302,12 @@ AS $$
                      AND ao.freguesia_id = i.freguesia_id
                )
            )
-           OR p_entity_id = (
-               SELECT u.entity_id
+           OR EXISTS (
+               SELECT 1
                FROM assignedTechnician a
                JOIN users u ON u.id = a.assigned_technician_id
                WHERE a.incident_id = i.id
-               ORDER BY a.id
-               LIMIT 1
+                 AND u.entity_id = p_entity_id
            )
        )
     GROUP BY s.id, s.state
@@ -523,21 +521,35 @@ AS $$
 $$;
 
 DROP FUNCTION IF EXISTS fn_incident_assigned_technicians(integer);
+DROP FUNCTION IF EXISTS fn_incident_assigned_technicians(integer, integer);
 
+-- is_own_entity: o técnico é da entidade de p_viewer_id; falso sem sessão ou para quem não tem entidade.
+-- p_viewer_id não tem valor por omissão: assim não colide com a versão antiga, de um só parâmetro.
 CREATE OR REPLACE FUNCTION fn_incident_assigned_technicians(
-    p_incident_id integer
+    p_incident_id integer,
+    p_viewer_id integer
 )
 RETURNS TABLE (
     id integer,
     technician_id integer,
-    technician_name varchar(100)
+    technician_name varchar(100),
+    entity_name varchar(150),
+    is_own_entity boolean
 )
 LANGUAGE sql
 AS $$
-    SELECT a.id, u.id as technician_id, u.name as technician_name
+    SELECT
+        a.id,
+        u.id as technician_id,
+        u.name as technician_name,
+        e.name as entity_name,
+        COALESCE(u.entity_id = viewer.entity_id, false) as is_own_entity
     FROM assignedTechnician a
     JOIN users u ON a.assigned_technician_id = u.id
-    WHERE a.incident_id = p_incident_id;
+    LEFT JOIN entity e ON e.id = u.entity_id
+    LEFT JOIN users viewer ON viewer.id = p_viewer_id
+    WHERE a.incident_id = p_incident_id
+    ORDER BY a.id;
 $$;
 
 DROP FUNCTION IF EXISTS fn_incident_responses(integer);
@@ -613,13 +625,12 @@ AS $$
                   AND ao.freguesia_id = i.freguesia_id
             )
         )
-        OR e.id = (
-            SELECT u.entity_id
+        OR EXISTS (
+            SELECT 1
             FROM assignedTechnician a
             JOIN users u ON u.id = a.assigned_technician_id
             WHERE a.incident_id = i.id
-            ORDER BY a.id
-            LIMIT 1
+              AND u.entity_id = e.id
         )
     )
     WHERE i.id = p_incident_id

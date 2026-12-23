@@ -1,20 +1,22 @@
 -- Funções e procedures das respostas a ocorrências (PEDDA-88).
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
--- Entidade responsável: a do primeiro técnico atribuído; nulo se ninguém assumiu.
-CREATE OR REPLACE FUNCTION fn_incident_responsible_entity(
-    p_incident_id integer
+-- Diz se a entidade tem algum técnico seu atribuído à ocorrência.
+CREATE OR REPLACE FUNCTION fn_entity_has_technician(
+    p_incident_id integer,
+    p_entity_id   integer
 )
-RETURNS integer
+RETURNS boolean
 LANGUAGE sql
 STABLE
 AS $$
-    SELECT u.entity_id
-      FROM assignedTechnician a
-      INNER JOIN users u ON u.id = a.assigned_technician_id
-     WHERE a.incident_id = p_incident_id
-     ORDER BY a.id
-     LIMIT 1;
+    SELECT EXISTS (
+        SELECT 1
+          FROM assignedTechnician a
+          INNER JOIN users u ON u.id = a.assigned_technician_id
+         WHERE a.incident_id = p_incident_id
+           AND u.entity_id = p_entity_id
+    );
 $$;
 
 DROP FUNCTION IF EXISTS pr_create_response(integer, integer, text, text[]);
@@ -37,14 +39,13 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_role               varchar(30);
-    v_entity_id          integer;
-    v_description        text := btrim(p_description);
-    v_state_id           integer;
-    v_author_id          integer;
-    v_responsible_entity integer;
-    v_response_id        integer;
-    v_repeated_incident  integer;
+    v_role              varchar(30);
+    v_entity_id         integer;
+    v_description       text := btrim(p_description);
+    v_state_id          integer;
+    v_author_id         integer;
+    v_response_id       integer;
+    v_repeated_incident integer;
 BEGIN
     SELECT r.role, u.entity_id INTO v_role, v_entity_id
       FROM users u
@@ -96,18 +97,14 @@ BEGIN
             RAISE EXCEPTION 'Apenas técnicos atribuídos à ocorrência podem responder.'
                 USING ERRCODE = 'PD403';
         END IF;
-    ELSE
-        v_responsible_entity := fn_incident_responsible_entity(p_incident_id);
-
-        IF v_responsible_entity IS NULL THEN
+    ELSIF NOT fn_entity_has_technician(p_incident_id, v_entity_id) THEN
+        IF NOT EXISTS (SELECT 1 FROM assignedTechnician a WHERE a.incident_id = p_incident_id) THEN
             RAISE EXCEPTION 'A ocorrência ainda não foi assumida por nenhuma entidade.'
                 USING ERRCODE = 'PD409';
         END IF;
 
-        IF v_responsible_entity IS DISTINCT FROM v_entity_id THEN
-            RAISE EXCEPTION 'A ocorrência é da responsabilidade de outra entidade.'
-                USING ERRCODE = 'PD403';
-        END IF;
+        RAISE EXCEPTION 'A sua entidade não tem técnicos atribuídos à ocorrência.'
+            USING ERRCODE = 'PD403';
     END IF;
 
     INSERT INTO response (incident_id, user_id, description, client_id)

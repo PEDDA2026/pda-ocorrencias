@@ -192,7 +192,7 @@ class AreaAlertsDatabaseTest {
     }
 
     @Test
-    fun `entity keeps seeing the incident it took on after losing its area and category`() = withIncidentFixture { fx ->
+    fun `every entity with a technician keeps seeing the incident after losing its area and category`() = withIncidentFixture { fx ->
         val (pothole, danger) = fx.routingCategories()
         fx.setScope(fx.entityId, FREGUESIA, pothole)
         fx.setScope(fx.otherEntityId, FREGUESIA, pothole)
@@ -203,11 +203,10 @@ class AreaAlertsDatabaseTest {
             fx.managerId,
             TransitionIncidentRequest("TÉCNICO ATRIBUÍDO", fx.technicianId),
         )
-        // Not the first technician, so the other entity is not responsible.
-        fx.update(
-            "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
+        fx.bd.transitionIncident(
             takenId,
-            fx.otherTechnicianId,
+            fx.otherManagerId,
+            TransitionIncidentRequest("TÉCNICO ATRIBUÍDO", fx.otherTechnicianId),
         )
         assertEquals(listOf(fx.entityId, fx.otherEntityId), fx.entitiesSeeing(takenId))
 
@@ -219,8 +218,9 @@ class AreaAlertsDatabaseTest {
 
         fx.setScope(fx.otherEntityId, OTHER_FREGUESIA, danger)
 
-        assertEquals(listOf(fx.entityId), fx.entitiesSeeing(takenId))
-        assertEquals(0L, fx.assignedCount(fx.otherEntityId))
+        assertEquals(listOf(fx.entityId, fx.otherEntityId), fx.entitiesSeeing(takenId))
+        assertEquals(emptyList(), fx.entitiesSeeing(untakenId))
+        assertEquals(1L, fx.assignedCount(fx.otherEntityId))
     }
 
     private suspend fun IncidentFixture.newFollower(freguesiaId: String = FREGUESIA): Int =

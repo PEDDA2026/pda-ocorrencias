@@ -41,14 +41,15 @@ $$;
 
 -- Muda o estado da ocorrência e devolve o id do autor:
 --   GESTOR_ENTIDADE:
---     - REPORTADA -> TÉCNICO ATRIBUÍDO (ou adicionar outro técnico em TÉCNICO ATRIBUÍDO):
---       exige p_technician_id ativo da mesma entidade; suporta vários técnicos atribuídos.
---     - REPORTADA / TÉCNICO ATRIBUÍDO / EM ANÁLISE -> FECHADA: fecha a ocorrência.
+--     - Atribuir um técnico (TÉCNICO ATRIBUÍDO) em qualquer estado aberto: exige p_technician_id ativo da
+--       mesma entidade, e a ocorrência encaminhada para ela ou já com um técnico seu.
+--     - REPORTADA / TÉCNICO ATRIBUÍDO / EM ANÁLISE -> FECHADA: fecha a ocorrência para todas as entidades.
+--       Exige um técnico seu na ocorrência ou, se ninguém pegou nela, que esteja encaminhada para a entidade.
 --     - Voltar a REPORTADA não é manual: acontece apenas ao remover o último técnico (pr_unassign_technician).
 --     - Passar a EM ANÁLISE é exclusivo do técnico atribuído.
 --   TECNICO (atribuído à ocorrência):
---     - TÉCNICO ATRIBUÍDO <-> EM ANÁLISE (nos dois sentidos).
--- A entidade do primeiro técnico atribuído fica responsável (fn_incident_responsible_entity).
+--     - TÉCNICO ATRIBUÍDO <-> EM ANÁLISE; só recua se não houver técnicos de outra entidade.
+-- Várias entidades podem trabalhar na mesma ocorrência, que tem um só estado: o de maior peso (state.weight).
 CREATE OR REPLACE FUNCTION pr_transition_incident(
     p_incident_id   integer,
     p_user_id       integer,
@@ -64,8 +65,6 @@ DECLARE
     v_state_id           integer;
     v_state              varchar(30);
     v_author_id          integer;
-    v_responsible_entity integer;
-    v_already_assigned   boolean;
     v_technician_role    varchar(30);
     v_technician_entity  integer;
     v_technician_blocked boolean;
@@ -103,7 +102,7 @@ BEGIN
             USING ERRCODE = 'PD404';
     END IF;
 
-    -- A autorização vem antes do estado: quem perde a corrida para assumir recebe PD403.
+    -- A autorização vem antes do estado.
     IF v_role = 'TECNICO' THEN
         IF NOT EXISTS (
             SELECT 1
@@ -114,16 +113,15 @@ BEGIN
             RAISE EXCEPTION 'Apenas técnicos atribuídos à ocorrência podem mudar o estado.'
                 USING ERRCODE = 'PD403';
         END IF;
-    ELSE
-        v_responsible_entity := fn_incident_responsible_entity(p_incident_id);
+    ELSIF NOT fn_entity_has_technician(p_incident_id, v_entity_id) THEN
+        IF NOT fn_incident_routed_to_entity(p_incident_id, v_entity_id) THEN
+            RAISE EXCEPTION 'A ocorrência não está encaminhada para a sua entidade.'
+                USING ERRCODE = 'PD403';
+        END IF;
 
-        IF v_responsible_entity IS NULL THEN
-            IF NOT fn_incident_routed_to_entity(p_incident_id, v_entity_id) THEN
-                RAISE EXCEPTION 'A ocorrência não está encaminhada para a sua entidade.'
-                    USING ERRCODE = 'PD403';
-            END IF;
-        ELSIF v_responsible_entity IS DISTINCT FROM v_entity_id THEN
-            RAISE EXCEPTION 'A ocorrência é da responsabilidade de outra entidade.'
+        IF p_state = 'FECHADA'
+           AND EXISTS (SELECT 1 FROM assignedTechnician a WHERE a.incident_id = p_incident_id) THEN
+            RAISE EXCEPTION 'Só pode fechar a ocorrência uma entidade com técnicos atribuídos.'
                 USING ERRCODE = 'PD403';
         END IF;
     END IF;
@@ -150,6 +148,17 @@ BEGIN
             RAISE EXCEPTION 'A ocorrência já está no estado %.', v_state
                 USING ERRCODE = 'PD409';
         END IF;
+
+        IF p_state = 'TÉCNICO ATRIBUÍDO' AND EXISTS (
+            SELECT 1
+              FROM assignedTechnician a
+              INNER JOIN users u ON u.id = a.assigned_technician_id
+             WHERE a.incident_id = p_incident_id
+               AND u.entity_id <> v_entity_id
+        ) THEN
+            RAISE EXCEPTION 'A ocorrência tem técnicos de outra entidade e não pode recuar para %.', p_state
+                USING ERRCODE = 'PD409';
+        END IF;
     ELSE
         IF p_state = 'REPORTADA' THEN
             RAISE EXCEPTION 'Para voltar a REPORTADA remova os técnicos atribuídos.'
@@ -162,7 +171,7 @@ BEGIN
         END IF;
 
         IF p_state = 'TÉCNICO ATRIBUÍDO' THEN
-            IF v_state NOT IN ('REPORTADA', 'TÉCNICO ATRIBUÍDO') THEN
+            IF v_state = 'FECHADA' THEN
                 RAISE EXCEPTION 'A ocorrência não pode passar de % para %.', v_state, p_state
                     USING ERRCODE = 'PD409';
             END IF;
@@ -196,21 +205,14 @@ BEGIN
                     USING ERRCODE = 'PD400';
             END IF;
 
-            SELECT EXISTS (
-                SELECT 1
-                  FROM assignedTechnician a
-                 WHERE a.incident_id = p_incident_id
-                   AND a.assigned_technician_id = p_technician_id
-            ) INTO v_already_assigned;
-
-            IF v_state = 'TÉCNICO ATRIBUÍDO' AND v_already_assigned THEN
-                RAISE EXCEPTION 'Este técnico já está atribuído à ocorrência.'
-                    USING ERRCODE = 'PD409';
-            END IF;
-
             INSERT INTO assignedTechnician (incident_id, assigned_technician_id)
             VALUES (p_incident_id, p_technician_id)
             ON CONFLICT (incident_id, assigned_technician_id) DO NOTHING;
+
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'Este técnico já está atribuído à ocorrência.'
+                    USING ERRCODE = 'PD409';
+            END IF;
 
         ELSIF p_state = 'FECHADA' THEN
             IF p_technician_id IS NOT NULL THEN
@@ -225,17 +227,25 @@ BEGIN
         END IF;
     END IF;
 
+    -- O gestor nunca faz a ocorrência recuar: entre o estado atual e o pedido fica o de maior peso.
     UPDATE incident
-       SET state_id = (SELECT s.id FROM state s WHERE s.state = p_state)
+       SET state_id = (
+           SELECT s.id
+             FROM state s
+            WHERE s.state = p_state
+               OR (v_role = 'GESTOR_ENTIDADE' AND s.id = v_state_id)
+            ORDER BY s.weight DESC
+            LIMIT 1
+       )
      WHERE id = p_incident_id;
 
     RETURN v_author_id;
 END;
 $$;
 
--- Remove um técnico atribuído à ocorrência (apenas GESTOR_ENTIDADE da entidade responsável,
+-- Remove um técnico atribuído à ocorrência (apenas GESTOR_ENTIDADE da entidade do técnico,
 -- enquanto a ocorrência não estiver FECHADA).
--- Se deixar de haver técnicos atribuídos, volta automaticamente a REPORTADA.
+-- O estado mantém-se enquanto houver técnicos, de qualquer entidade; sem nenhum, volta a REPORTADA.
 CREATE OR REPLACE FUNCTION pr_unassign_technician(
     p_incident_id   integer,
     p_user_id       integer,
@@ -248,14 +258,14 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_role               varchar(30);
-    v_entity_id          integer;
-    v_state_id           integer;
-    v_state              varchar(30);
-    v_author_id          integer;
-    v_responsible_entity integer;
-    v_has_remaining      boolean;
-    v_reverted           boolean := false;
+    v_role              varchar(30);
+    v_entity_id         integer;
+    v_state_id          integer;
+    v_state             varchar(30);
+    v_author_id         integer;
+    v_technician_entity integer;
+    v_has_remaining     boolean;
+    v_reverted          boolean := false;
 BEGIN
     SELECT r.role, u.entity_id INTO v_role, v_entity_id
       FROM users u
@@ -284,12 +294,19 @@ BEGIN
             USING ERRCODE = 'PD404';
     END IF;
 
-    v_responsible_entity := fn_incident_responsible_entity(p_incident_id);
-    IF v_responsible_entity IS NULL THEN
+    SELECT u.entity_id INTO v_technician_entity
+      FROM assignedTechnician a
+      INNER JOIN users u ON u.id = a.assigned_technician_id
+     WHERE a.incident_id = p_incident_id
+       AND a.assigned_technician_id = p_technician_id;
+
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Técnico não está atribuído a esta ocorrência.'
             USING ERRCODE = 'PD404';
-    ELSIF v_responsible_entity IS DISTINCT FROM v_entity_id THEN
-        RAISE EXCEPTION 'A ocorrência é da responsabilidade de outra entidade.'
+    END IF;
+
+    IF v_technician_entity IS DISTINCT FROM v_entity_id THEN
+        RAISE EXCEPTION 'O técnico é de outra entidade.'
             USING ERRCODE = 'PD403';
     END IF;
 
@@ -302,11 +319,6 @@ BEGIN
     DELETE FROM assignedTechnician
      WHERE incident_id = p_incident_id
        AND assigned_technician_id = p_technician_id;
-
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'Técnico não está atribuído a esta ocorrência.'
-            USING ERRCODE = 'PD404';
-    END IF;
 
     SELECT EXISTS (
         SELECT 1
@@ -324,3 +336,6 @@ BEGIN
     RETURN QUERY SELECT v_author_id, v_reverted;
 END;
 $$;
+
+-- Regra antiga (só a entidade do primeiro técnico): apagada aqui, quando já nenhuma rotina a chama.
+DROP FUNCTION IF EXISTS fn_incident_responsible_entity(integer);

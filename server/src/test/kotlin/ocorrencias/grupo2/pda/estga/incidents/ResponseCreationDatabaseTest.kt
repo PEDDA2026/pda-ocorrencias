@@ -34,7 +34,7 @@ class ResponseCreationDatabaseTest {
     }
 
     @Test
-    fun `manager of the responsible entity can respond`() = withFixture { fx ->
+    fun `manager of an entity with an assigned technician can respond`() = withFixture { fx ->
         fx.assign(fx.technicianId)
         val photos = listOf(fx.photo(2), fx.photo(1))
 
@@ -115,20 +115,19 @@ class ResponseCreationDatabaseTest {
     }
 
     @Test
-    fun `first assigned technician defines the responsible entity`() = withFixture { fx ->
-        // The second one has the lower user id, so ordering by user would fail the test.
+    fun `every entity with an assigned technician can respond`() = withFixture { fx ->
         fx.assign(fx.technicianId)
-        fx.assign(fx.otherTechnicianId)
-
         fx.assertRejected("PD403", fx.otherManagerId)
-        val responderIds = listOf(fx.managerId, fx.technicianId, fx.otherTechnicianId)
+
+        fx.assign(fx.otherTechnicianId)
+        val responderIds = listOf(fx.managerId, fx.otherManagerId, fx.technicianId, fx.otherTechnicianId)
         for (userId in responderIds) fx.respond(userId)
 
         assertEquals(responderIds, fx.detail().responses.map { it.userId })
     }
 
     @Test
-    fun `deleted technician cannot respond but the entity stays responsible`() = withFixture { fx ->
+    fun `deleted technician cannot respond but the entity still can`() = withFixture { fx ->
         fx.assign(fx.technicianId)
         fx.bd.deleteAccount(fx.technicianId)
 

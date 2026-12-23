@@ -189,7 +189,7 @@ class IncidentsDatabaseTest {
     }
 
     @Test
-    fun `incident detail lists all forwarded active entities matching category and freguesia plus responsible entity`() =
+    fun `incident detail lists all forwarded active entities matching category and freguesia plus those with technicians`() =
         withTestDb { bd ->
             Migracoes.migrar(bd)
 
@@ -280,26 +280,33 @@ class IncidentsDatabaseTest {
                     assertEquals(detailBefore.forwardedEntities, dto.forwardedEntities)
                 }
 
-                // Once a technician from entityOnlyArea takes over, that entity is also shown as forwarded/responsible.
-                val techId = bd.executarSelect(
-                    """
-                    INSERT INTO users (name, email, password, entity_id, role_id)
-                    VALUES (?, ?, 'hash-placeholder', ?, (SELECT id FROM roles WHERE role = 'TECNICO'))
-                    RETURNING id
-                    """.trimIndent(),
-                    "Técnico $unique",
-                    "encaminhamento-tec-$unique@pda.pt",
-                    entityOnlyArea,
-                ) { rs -> rs.getInt("id") }.single().also(createdUserIds::add)
-                execUpdate(
-                    bd,
-                    "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
-                    incidentId,
-                    techId,
-                )
+                // Every entity with a technician on the incident is also listed, once each, even without its area.
+                val nameNoScope = "Entidade Vizinha $unique"
+                val entityNoScope = createEntity(nameNoScope)
+                listOf(entityOnlyArea, entityNoScope, entityNoScope, entityA).forEachIndexed { index, entityId ->
+                    val techId = bd.executarSelect(
+                        """
+                        INSERT INTO users (name, email, password, entity_id, role_id)
+                        VALUES (?, ?, 'hash-placeholder', ?, (SELECT id FROM roles WHERE role = 'TECNICO'))
+                        RETURNING id
+                        """.trimIndent(),
+                        "Técnico $unique",
+                        "encaminhamento-tec-$unique-$index@pda.pt",
+                        entityId,
+                    ) { rs -> rs.getInt("id") }.single().also(createdUserIds::add)
+                    execUpdate(
+                        bd,
+                        "INSERT INTO assignedTechnician (incident_id, assigned_technician_id) VALUES (?, ?)",
+                        incidentId,
+                        techId,
+                    )
+                }
 
                 val detailAfter = assertNotNull(bd.getIncidentDetail(incidentId, authorId))
-                assertTrue(nameOnlyArea in detailAfter.forwardedEntities)
+                assertEquals(
+                    listOf(nameA, nameB, nameOnlyArea, nameNoScope),
+                    detailAfter.forwardedEntities.filter { unique in it },
+                )
             } finally {
                 incidentId?.let { execUpdate(bd, "DELETE FROM incident WHERE id = ?", it) }
                 createdUserIds.forEach { execUpdate(bd, "DELETE FROM users WHERE id = ?", it) }
