@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,11 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
@@ -207,7 +211,17 @@ fun DesktopManagerIncidentsScreen(
                     }
 
                     else -> {
+                        // The list keeps the first visible key in place, which would leave an incident that
+                        // arrives on top out of sight.
+                        val listState = rememberLazyListState()
+                        val isAtTop = Snapshot.withoutReadObservation {
+                            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        }
+                        if (isAtTop) {
+                            SideEffect { listState.requestScrollToItem(0) }
+                        }
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -217,6 +231,7 @@ fun DesktopManagerIncidentsScreen(
                                     incident = incident,
                                     onClick = { viewModel.onIncidentSelected(incident) },
                                     border = if (isSelected) BorderStroke(1.dp, Color.Black) else null,
+                                    isNew = incident.id in uiState.newIncidentIds,
                                 )
                             }
                         }
@@ -317,6 +332,31 @@ private fun CategoryFilterDropdown(
     }
 }
 
+/** What the server accepts from an entity manager on an incident. */
+internal data class ManagerIncidentActions(
+    val canAssign: Boolean,
+    val hasOwnTechnician: Boolean,
+    val canRespond: Boolean,
+    val canClose: Boolean,
+    val removableTechnicianIds: Set<Int>,
+)
+
+internal fun managerIncidentActions(
+    stateCode: String,
+    assignedTechnicians: List<AssignedTechnicianDto>,
+): ManagerIncidentActions {
+    val isOpen = stateCode != IncidentStates.CLOSED
+    val ownIds = assignedTechnicians.filter { it.isOwnEntity }.map { it.technicianId }.toSet()
+    val hasOwn = ownIds.isNotEmpty()
+    return ManagerIncidentActions(
+        canAssign = isOpen,
+        hasOwnTechnician = hasOwn,
+        canRespond = isOpen && hasOwn,
+        canClose = isOpen && (hasOwn || assignedTechnicians.isEmpty()),
+        removableTechnicianIds = if (isOpen) ownIds else emptySet(),
+    )
+}
+
 @Composable
 internal fun ManagerIncidentDetailPanel(
     incident: IncidentFeedItem,
@@ -336,13 +376,10 @@ internal fun ManagerIncidentDetailPanel(
     onViewOnMapClick: ((incidentId: Int, lat: Double, lon: Double) -> Unit)? = null,
 ) {
     val stateCode = IncidentStates.normalize(detail?.state?.state ?: incident.state.dbCode)
-    val isClosed = stateCode == IncidentStates.CLOSED
-    val canAddTechnician = stateCode == IncidentStates.REPORTED || stateCode == IncidentStates.ASSIGNED_TECHNICIAN
     val assignedTechnicians = detail?.assignedTechnicians.orEmpty()
     val assignedIds = assignedTechnicians.map { it.technicianId }.toSet()
     val availableToAssign = technicians.filter { it.id !in assignedIds }
-    val hasAssignedTechnicians = assignedTechnicians.isNotEmpty()
-    val canRespond = hasAssignedTechnicians && !isClosed
+    val actions = managerIncidentActions(stateCode, assignedTechnicians)
 
     Column(
         modifier = Modifier
@@ -372,7 +409,8 @@ internal fun ManagerIncidentDetailPanel(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
-                if (!isClosed) {
+                // Without the detail it is unknown whether another entity has technicians here.
+                if (detail != null && actions.canClose) {
                     Button(
                         onClick = onCloseIncidentClick,
                         enabled = !isSubmitting,
@@ -491,13 +529,18 @@ internal fun ManagerIncidentDetailPanel(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = assigned.technicianName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.Black,
-                            )
-                            if (!isClosed) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = assigned.technicianName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.Black,
+                                )
+                                assigned.entityName?.let {
+                                    Text(text = it, fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                            if (assigned.technicianId in actions.removableTechnicianIds) {
                                 TextButton(
                                     onClick = { onUnassignTechnicianClick(assigned.technicianId) },
                                     enabled = !isSubmitting,
@@ -511,7 +554,7 @@ internal fun ManagerIncidentDetailPanel(
             }
         }
 
-        if (canAddTechnician) {
+        if (actions.canAssign) {
             if (technicians.isEmpty()) {
                 Text(
                     "Sem técnicos disponíveis na entidade. Cria um técnico no separador Técnicos.",
@@ -571,7 +614,7 @@ internal fun ManagerIncidentDetailPanel(
                         colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
                         shape = RoundedCornerShape(20.dp),
                     ) {
-                        val label = if (hasAssignedTechnicians) "Adicionar" else "Atribuir"
+                        val label = if (actions.hasOwnTechnician) "Adicionar" else "Atribuir"
                         Text(if (isSubmitting) "A atribuir..." else label)
                     }
                 }
@@ -579,7 +622,7 @@ internal fun ManagerIncidentDetailPanel(
         }
 
         // Responder à ocorrência (apenas quando assumida pela entidade e ainda aberta)
-        if (canRespond) {
+        if (actions.canRespond) {
             HorizontalDivider()
             Text("Responder à ocorrência", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             OutlinedTextField(
