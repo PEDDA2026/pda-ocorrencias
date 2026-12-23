@@ -10,6 +10,7 @@ DROP FUNCTION IF EXISTS fn_incidents_feed(text, integer, double precision, doubl
 DROP FUNCTION IF EXISTS fn_incidents_by_author(integer, integer, integer);
 DROP FUNCTION IF EXISTS fn_incidents_by_entity(integer, text, integer, integer, varchar, boolean, boolean, integer, integer);
 DROP FUNCTION IF EXISTS fn_incidents_by_technician(integer, integer, boolean, integer, integer);
+DROP FUNCTION IF EXISTS fn_incidents_by_technician(integer, integer, boolean, integer, integer, text, integer, double precision, double precision, integer, text);
 DROP FUNCTION IF EXISTS fn_entity_incident_counts(integer);
 DROP FUNCTION IF EXISTS fn_incidents_details(integer[], double precision, double precision);
 DROP FUNCTION IF EXISTS fn_incidents_categories(integer[]);
@@ -191,12 +192,20 @@ AS $$
     OFFSET GREATEST(COALESCE(p_offset, 0), 0);
 $$;
 
+-- As abertas vêm sempre antes das fechadas. Os parâmetros depois de p_offset ficam no fim para continuarem
+-- a servir as chamadas só com os 5 primeiros.
 CREATE OR REPLACE FUNCTION fn_incidents_by_technician(
     p_technician_id integer,
     p_state_id integer DEFAULT NULL,
     p_include_closed boolean DEFAULT true,
     p_limit integer DEFAULT 20,
-    p_offset integer DEFAULT 0
+    p_offset integer DEFAULT 0,
+    p_text text DEFAULT NULL,
+    p_category_id integer DEFAULT NULL,
+    p_lat double precision DEFAULT NULL,
+    p_lon double precision DEFAULT NULL,
+    p_radius_m integer DEFAULT NULL,
+    p_order text DEFAULT 'RECENT'
 )
 RETURNS TABLE (
     id integer,
@@ -217,8 +226,47 @@ AS $$
             AND a.assigned_technician_id = p_technician_id
       )
       AND (p_state_id IS NULL OR i.state_id = p_state_id)
+      AND (
+          NULLIF(btrim(p_text), '') IS NULL
+          OR i.title ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+          OR i.description ILIKE '%' || replace(replace(replace(btrim(p_text), '\', '\\'), '%', '\%'), '_', '\_') || '%' ESCAPE '\'
+      )
+      AND (
+          p_category_id IS NULL
+          OR EXISTS (
+              SELECT 1
+              FROM incident_category ic
+              WHERE ic.incident_id = i.id
+                AND ic.category_id = p_category_id
+          )
+      )
       AND (COALESCE(p_include_closed, true) OR upper(s.state) <> 'FECHADA')
-    ORDER BY i.date DESC, i.id DESC
+      AND (
+          p_lat IS NULL OR p_lon IS NULL OR p_radius_m IS NULL
+          OR (
+              i.y BETWEEN p_lat - (p_radius_m::double precision / 111320.0)
+                      AND p_lat + (p_radius_m::double precision / 111320.0)
+              AND i.x BETWEEN p_lon - (p_radius_m::double precision / (111320.0 * GREATEST(cos(radians(p_lat)), 0.000001)))
+                          AND p_lon + (p_radius_m::double precision / (111320.0 * GREATEST(cos(radians(p_lat)), 0.000001)))
+              AND (6371000.0 * acos(LEAST(1.0, GREATEST(-1.0,
+                  cos(radians(p_lat)) * cos(radians(i.y)) * cos(radians(i.x) - radians(p_lon)) +
+                  sin(radians(p_lat)) * sin(radians(i.y))
+              )))) <= p_radius_m::double precision
+          )
+      )
+    ORDER BY
+        (upper(s.state) = 'FECHADA') ASC,
+        CASE
+            WHEN upper(COALESCE(p_order, 'RECENT')) = 'DISTANCE'
+                 AND p_lat IS NOT NULL AND p_lon IS NOT NULL
+            THEN 6371000.0 * acos(LEAST(1.0, GREATEST(-1.0,
+                cos(radians(p_lat)) * cos(radians(i.y)) * cos(radians(i.x) - radians(p_lon)) +
+                sin(radians(p_lat)) * sin(radians(i.y))
+            )))
+            ELSE NULL
+        END ASC NULLS LAST,
+        i.date DESC,
+        i.id DESC
     LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 50)
     OFFSET GREATEST(COALESCE(p_offset, 0), 0);
 $$;
