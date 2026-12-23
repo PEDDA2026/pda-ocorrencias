@@ -23,9 +23,10 @@ import ocorrencias.grupo2.pda.estga.repositories.ModerationFilter
  *   POST   /management/incidents/{id}/removal                                      → 204
  *   DELETE /management/incidents/{id}/removal                                      → 204 (restores the incident)
  *
- * Without `removed` the listing has visible and removed incidents; `flagged=true` keeps those with
- * enough invalidations (PDA_LIMITE_INVALIDACOES). The author is notified of a removal only by push,
- * and a push failure never fails the request.
+ * Without `removed` the listing has visible and removed incidents; `flagged=true` keeps those
+ * flagged as possible false reports (PDA_MIN_VOTOS_FALSO_REPORTE total votes and
+ * PDA_PERCENTAGEM_INVALIDACOES_FALSO_REPORTE% invalidations). The author is notified of a removal
+ * only by push, and a push failure never fails the request.
  */
 fun Route.incidentModerationRoutes(
     moderation: IncidentModeration,

@@ -83,21 +83,47 @@ class IncidentModerationDatabaseTest {
     }
 
     @Test
-    fun `an incident is flagged from the third invalidation on`() = withManagementFixture { fx ->
-        val id = fx.incidents.incidentId
-        suspend fun invalidate() = fx.incidents.update(
-            "INSERT INTO invalid (incident_id, user_id) VALUES (?, ?)",
-            id,
-            fx.incidents.newUser(Roles.CITIZEN),
-        )
+    fun `an incident is flagged only with at least 10 total votes and 20 percent invalidations`() =
+        withManagementFixture { fx ->
+            suspend fun validate(incidentId: Int) = fx.incidents.update(
+                "INSERT INTO valid (incident_id, user_id) VALUES (?, ?)",
+                incidentId,
+                fx.incidents.newUser(Roles.CITIZEN),
+            )
 
-        repeat(2) { invalidate() }
-        assertEquals(0L, fx.moderated("&flagged=true").total)
-        assertEquals(2, fx.moderated().items.single { it.incident.id == id }.invalidationsCount)
+            suspend fun invalidate(incidentId: Int) = fx.incidents.update(
+                "INSERT INTO invalid (incident_id, user_id) VALUES (?, ?)",
+                incidentId,
+                fx.incidents.newUser(Roles.CITIZEN),
+            )
 
-        invalidate()
-        val flagged = fx.moderated("&flagged=true").items.single()
-        assertEquals(id, flagged.incident.id)
-        assertEquals(3, flagged.invalidationsCount)
-    }
+            val belowTotalId = fx.incidents.incidentId
+            repeat(9) { invalidate(belowTotalId) }
+            assertEquals(0L, fx.moderated("&flagged=true").total)
+            val belowTotalItem = fx.moderated().items.single { it.incident.id == belowTotalId }
+            assertEquals(9, belowTotalItem.invalidationsCount)
+            assertFalse(belowTotalItem.isPossibleFalseReport)
+
+            val belowPercentId = fx.incidents.newIncident()
+            repeat(9) { validate(belowPercentId) }
+            invalidate(belowPercentId)
+            assertEquals(0L, fx.moderated("&flagged=true").total)
+            val belowPercentItem = fx.moderated().items.single { it.incident.id == belowPercentId }
+            assertEquals(1, belowPercentItem.invalidationsCount)
+            assertFalse(belowPercentItem.isPossibleFalseReport)
+
+            val flaggedId = fx.incidents.newIncident()
+            repeat(8) { validate(flaggedId) }
+            repeat(2) { invalidate(flaggedId) }
+            val flagged = fx.moderated("&flagged=true").items.single()
+            assertEquals(flaggedId, flagged.incident.id)
+            assertEquals(2, flagged.invalidationsCount)
+            assertTrue(flagged.isPossibleFalseReport)
+
+            validate(flaggedId)
+            assertEquals(0L, fx.moderated("&flagged=true").total)
+            val unflaggedItem = fx.moderated().items.single { it.incident.id == flaggedId }
+            assertEquals(2, unflaggedItem.invalidationsCount)
+            assertFalse(unflaggedItem.isPossibleFalseReport)
+        }
 }

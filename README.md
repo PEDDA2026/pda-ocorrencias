@@ -89,7 +89,8 @@ Modelo em [`.env.exemplo`](./.env.exemplo):
 | `PDA_TILES_INTERNO_URL` | Não | — (sem ela `/tiles` dá 503) | Endereço interno do contentor de tiles: `http://127.0.0.1:8081/styles/pda` (ver [Mapa](#mapa-tiles)) |
 | `PDA_FREGUESIAS_FICHEIRO` | Não | — (sem ela `/geo/freguesia` dá 503) | Polígonos das freguesias: `mapa/dados/freguesias.geojsonl` (ver [Freguesia de um ponto](#freguesia-de-um-ponto)) |
 | `PDA_FIREBASE_CHAVE` | Não | — (sem ela não se enviam notificações) | Chave da conta de serviço do Firebase: `secrets/firebase.json`, **nunca no git** (ver [`secrets/README.md`](./secrets/README.md)) |
-| `PDA_LIMITE_INVALIDACOES` | Não | `3` | Número de invalidações a partir do qual uma ocorrência conta como sinalizada na moderação (`GET /management/incidents?flagged=true`) |
+| `PDA_MIN_VOTOS_FALSO_REPORTE` | Não | `10` | Mínimo de votos combinados (validações + invalidações) para sinalizar uma ocorrência como "Possível Falso Reporte" |
+| `PDA_PERCENTAGEM_INVALIDACOES_FALSO_REPORTE` | Não | `20` | Percentagem mínima de invalidações no total de votos para sinalizar como "Possível Falso Reporte" (`GET /management/incidents?flagged=true`) |
 | `PDA_SERVIDOR_URL_ANDROID` | Não | `http://127.0.0.1:8080` | URL do servidor na app Android |
 | `PDA_SERVIDOR_URL_DESKTOP` | Não | `http://localhost:8080` | URL do servidor na app Desktop |
 
