@@ -1,204 +1,247 @@
 package ocorrencias.grupo2.pda.estga.technician
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
+import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
-import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.components.MessageBanner
+import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
+import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
+import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedViewModel
+import ocorrencias.grupo2.pda.estga.presentation.incidents.technicianSections
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
-import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
-import ocorrencias.grupo2.pda.estga.theme.cor_light_green
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
-import ocorrencias.grupo2.pda.estga.theme.cor_secondaria
 import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @Composable
 fun TechTasksScreen(
-    viewModel: TechnicianViewModel,
+    viewModel: FeedViewModel,
+    techName: String,
     onLogoutClick: () -> Unit = {},
-    onIncidentClick: (IncidentFeedItem) -> Unit = {},
+    onIncidentClick: (Int) -> Unit = {},
     onMapTabClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    val locationGate = rememberLocationPermissionGate(snackbar) { action ->
+        when (action) {
+            PendingLocationAction.ToggleNearMe -> viewModel.toggleNearMe()
+            is PendingLocationAction.SelectRadius -> viewModel.selectRadiusMeters(action.meters)
+            PendingLocationAction.CenterMap -> Unit
+        }
+    }
 
     AppTheme {
         Scaffold(
             containerColor = cor_fundo_feed,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TechTopBar(
-                    techName = uiState.techName,
-                    entityName = uiState.entityName,
+                    techName = techName,
                     onLogoutClick = onLogoutClick,
                 )
             },
             bottomBar = {
                 TechBottomBar(
                     selectedTab = 0,
-                    onTabSelected = { index ->
-                        viewModel.onTabSelected(index)
-                        if (index == 1) onMapTabClick()
-                    },
+                    onTabSelected = { index -> if (index == 1) onMapTabClick() },
                 )
             },
         ) { innerPadding ->
-            LazyColumn(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 88.dp),
+                    .padding(horizontal = 16.dp),
             ) {
-                // Por resolver
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Por resolver (${uiState.unresolvedIncidents.size})",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cor_preto,
-                        )
-                        uiState.unresolvedIncidents.forEach { incident ->
-                            IncidentCard(
-                                incident = incident,
-                                onClick = { onIncidentClick(incident) },
-                            )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FeedSearchField(
+                    query = uiState.searchQuery,
+                    onQueryChange = viewModel::search,
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FeedFilterBar(
+                    state = uiState,
+                    onToggleNearMe = {
+                        if (uiState.filter.nearMe) {
+                            viewModel.toggleNearMe()
+                        } else {
+                            locationGate.run(PendingLocationAction.ToggleNearMe)
                         }
+                    },
+                    onSelectCategory = viewModel::selectCategory,
+                    onSelectRadiusMeters = { meters ->
+                        if (meters == null || (uiState.filter.lat != null && uiState.filter.lon != null)) {
+                            viewModel.selectRadiusMeters(meters)
+                        } else {
+                            locationGate.run(PendingLocationAction.SelectRadius(meters))
+                        }
+                    },
+                    onToggleIncludeClosed = viewModel::toggleIncludeClosed,
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (uiState.pendingCount > 0) {
+                    val pendingLabel = if (uiState.pendingCount == 1) {
+                        "1 envio pendente por sincronizar."
+                    } else {
+                        "${uiState.pendingCount} envios pendentes por sincronizar."
                     }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFEF3C7),
+                    ) {
+                        Text(
+                            text = pendingLabel,
+                            color = Color(0xFF92400E),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // Concluídas
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Concluídas (${uiState.completedIncidents.size})",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cor_preto,
-                        )
-                        uiState.completedIncidents.forEach { incident ->
-                            IncidentCard(
-                                incident = incident,
-                                onClick = { onIncidentClick(incident) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TechTopBar(
-    techName: String,
-    entityName: String,
-    onLogoutClick: () -> Unit,
-) {
-    Surface(
-        color = Color.White,
-        shadowElevation = 1.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.White)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "As minhas tarefas",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = cor_preto,
-                )
-                Text(
-                    text = "$techName · $entityName",
-                    fontSize = 12.sp,
-                    color = cor_texto_secundario,
-                )
-            }
-            Text(
-                text = "Sair",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = cor_primaria,
-                modifier = Modifier.clickable(onClick = onLogoutClick),
-            )
-        }
-    }
-}
-
-@Composable
-private fun TechBottomBar(
-    selectedTab: Int,
-    onTabSelected: (Int) -> Unit,
-) {
-    NavigationBar(
-        containerColor = Color.White,
-        tonalElevation = 0.dp,
-    ) {
-        val tabs = listOf("Ocorrências" to Icons.Outlined.LocationOn, "Mapa" to Icons.Outlined.Map)
-        tabs.forEachIndexed { index, (label, icon) ->
-            val isSelected = index == selectedTab
-            NavigationBarItem(
-                selected = isSelected,
-                onClick = { onTabSelected(index) },
-                icon = { Icon(imageVector = icon, contentDescription = label) },
-                label = {
-                    Text(
-                        text = label,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                if (uiState.errorMessage != null) {
+                    MessageBanner(
+                        type = MessageType.ERROR,
+                        text = uiState.errorMessage!!,
                     )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = cor_preto,
-                    selectedTextColor = cor_secondaria,
-                    indicatorColor = cor_light_green,
-                    unselectedIconColor = cor_preto,
-                    unselectedTextColor = cor_preto,
-                ),
-            )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                when {
+                    uiState.isLoading && uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        }
+                    }
+
+                    uiState.errorMessage != null && uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Button(onClick = { viewModel.reload() }) {
+                                Text("Tentar novamente")
+                            }
+                        }
+                    }
+
+                    uiState.incidents.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (uiState.filter != IncidentFilter()) {
+                                    "Nenhuma tarefa corresponde aos filtros."
+                                } else {
+                                    "Não tens tarefas atribuídas."
+                                },
+                                color = cor_texto_secundario,
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+
+                    else -> {
+                        val sections = uiState.technicianSections()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            item(key = "open_header") { SectionTitle(sections.openTitle) }
+                            items(items = sections.open, key = { it.id }) { incident ->
+                                IncidentCard(
+                                    incident = incident,
+                                    onClick = { onIncidentClick(incident.id) },
+                                )
+                            }
+
+                            sections.closedTitle?.let { title ->
+                                item(key = "closed_header") { SectionTitle(title) }
+                            }
+                            items(items = sections.closed, key = { it.id }) { incident ->
+                                IncidentCard(
+                                    incident = incident,
+                                    onClick = { onIncidentClick(incident.id) },
+                                )
+                            }
+
+                            if (uiState.hasMore) {
+                                item(key = "load_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (uiState.isLoadingMore) {
+                                            CircularProgressIndicator(color = cor_primaria)
+                                        } else {
+                                            Button(onClick = { viewModel.loadMore() }) {
+                                                Text("Carregar mais")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        color = cor_preto,
+    )
 }
