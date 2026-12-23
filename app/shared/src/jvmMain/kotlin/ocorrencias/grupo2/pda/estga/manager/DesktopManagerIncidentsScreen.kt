@@ -17,11 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Engineering
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +40,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -46,21 +57,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import ocorrencias.grupo2.pda.estga.components.DetailCategoryPills
+import ocorrencias.grupo2.pda.estga.components.DetailConsensusBar
+import ocorrencias.grupo2.pda.estga.components.DetailInfoIconBox
+import ocorrencias.grupo2.pda.estga.components.DetailInfoRow
+import ocorrencias.grupo2.pda.estga.components.DetailMetricTile
+import ocorrencias.grupo2.pda.estga.components.DetailSectionCard
+import ocorrencias.grupo2.pda.estga.components.DetailSectionLabel
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.IncidentPhotoGallery
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
+import ocorrencias.grupo2.pda.estga.components.StateBadge
+import ocorrencias.grupo2.pda.estga.components.formatDetailRelativeTime
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
+import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
+import ocorrencias.grupo2.pda.estga.theme.cor_light_green
+import ocorrencias.grupo2.pda.estga.theme.cor_light_red
+import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
+import ocorrencias.grupo2.pda.estga.theme.cor_tecnico_atribuido
+import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -224,14 +250,13 @@ fun DesktopManagerIncidentsScreen(
                 }
             }
 
-            // Direita - DETALHES + AÇÕES DA ENTIDADE
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(cor_fundo_feed)
-                    .padding(24.dp),
+                    .padding(20.dp),
             ) {
                 val selected = uiState.selectedIncident
                 if (selected == null) {
@@ -335,6 +360,7 @@ internal fun ManagerIncidentDetailPanel(
     onSendResponseClick: () -> Unit,
     onViewOnMapClick: ((incidentId: Int, lat: Double, lon: Double) -> Unit)? = null,
 ) {
+    val resolvedState = detail?.state?.let(IncidentStateUi::fromDto) ?: incident.state
     val stateCode = IncidentStates.normalize(detail?.state?.state ?: incident.state.dbCode)
     val isClosed = stateCode == IncidentStates.CLOSED
     val canAddTechnician = stateCode == IncidentStates.REPORTED || stateCode == IncidentStates.ASSIGNED_TECHNICIAN
@@ -343,71 +369,94 @@ internal fun ManagerIncidentDetailPanel(
     val availableToAssign = technicians.filter { it.id !in assignedIds }
     val hasAssignedTechnicians = assignedTechnicians.isNotEmpty()
     val canRespond = hasAssignedTechnicians && !isClosed
+    val validations = detail?.validationsCount ?: incident.validationsCount
+    val invalidations = detail?.invalidationsCount ?: 0
+    val relevance = detail?.interactionsCount ?: incident.likesCount
+    val relativeTimeText = formatDetailRelativeTime(detail?.dateIso8601, incident.formatRelativeTime())
+    val categoryPills = detail?.categories?.map { it.category }?.filter { it.isNotBlank() }.orEmpty().ifEmpty {
+        listOf(incident.category).filter { it.isNotBlank() }
+    }
+    val incidentLat = detail?.y ?: incident.y
+    val incidentLon = detail?.x ?: incident.x
+    val canJumpToMap = onViewOnMapClick != null && (incidentLat != 0.0 || incidentLon != 0.0)
+    val locationText = detail?.freguesia?.let {
+        listOf(it.name, it.concelhoName, it.distritoName).filter { p -> p.isNotBlank() }.joinToString(", ")
+    } ?: listOf(incident.freguesiaName, incident.concelhoName)
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
+    val responses = detail?.responses.orEmpty()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Detalhes da ocorrência", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.DarkGray)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = incident.state.backgroundColor,
-                ) {
-                    Text(
-                        text = detail?.state?.state ?: incident.state.label,
-                        color = incident.state.textColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (!isClosed) {
-                    Button(
-                        onClick = onCloseIncidentClick,
-                        enabled = !isSubmitting,
-                        colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(30.dp),
+                Text(
+                    text = "Ocorrência #${incident.id}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cor_texto_secundario,
+                )
+                if (relativeTimeText.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = cor_texto_secundario,
+                            modifier = Modifier.size(14.dp),
+                        )
                         Text(
-                            text = if (isSubmitting) "A fechar..." else "Fechar Ocorrência",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = relativeTimeText,
+                            fontSize = 12.sp,
+                            color = cor_texto_secundario,
                         )
                     }
                 }
             }
-        }
 
-        Text(text = detail?.title ?: incident.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text("ID da ocorrência", fontSize = 11.sp, color = Color.Gray)
-                Text("#${incident.id}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.Black)
-            }
-            Column {
-                Text("Categoria", fontSize = 11.sp, color = Color.Gray)
-                val catText = detail?.categories?.joinToString(" · ") { it.category }?.ifBlank { incident.category }
-                    ?: incident.category
-                Text(catText, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.Black)
-            }
-            Column {
-                Text("Validações", fontSize = 11.sp, color = Color.Gray)
-                val validations = detail?.validationsCount ?: incident.validationsCount
-                Text("$validations", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StateBadge(state = resolvedState)
+                if (!isClosed) {
+                    Button(
+                        onClick = onCloseIncidentClick,
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cor_primaria,
+                            contentColor = Color.White,
+                        ),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Done,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isSubmitting) "A fechar..." else "Fechar Ocorrência",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
 
@@ -418,219 +467,420 @@ internal fun ManagerIncidentDetailPanel(
                 singlePhotoHeight = 220.dp,
                 carouselItemWidth = 260.dp,
                 carouselItemHeight = 200.dp,
-                cornerRadius = 10.dp,
+                cornerRadius = 16.dp,
             )
         }
 
-        if (isLoadingDetail && detail == null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = cor_primaria)
-                Text("A carregar detalhes...", fontSize = 12.sp, color = Color.DarkGray)
-            }
-        } else if (detail != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Descrição", fontSize = 11.sp, color = Color.Gray)
-                Text(detail.description, fontSize = 13.sp, color = Color.Black)
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Reportada por", fontSize = 11.sp, color = Color.Gray)
-                Text(detail.reporterName, fontSize = 13.sp, color = Color.DarkGray)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val incidentLat = detail?.y ?: incident.y
-            val incidentLon = detail?.x ?: incident.x
-            val canJumpToMap = onViewOnMapClick != null && (incidentLat != 0.0 || incidentLon != 0.0)
-            Text("Localização", fontSize = 11.sp, color = Color.Gray)
-            val locationText = detail?.freguesia?.let {
-                listOf(it.name, it.concelhoName, it.distritoName).filter { p -> p.isNotBlank() }.joinToString(" · ")
-            } ?: listOf(incident.freguesiaName, incident.concelhoName)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
+        DetailSectionCard {
             Text(
-                text = locationText.ifBlank { "Sem localização registada" },
-                fontSize = 13.sp,
-                color = if (canJumpToMap) cor_primaria else Color.DarkGray,
-                fontWeight = if (canJumpToMap) FontWeight.Medium else FontWeight.Normal,
-                textDecoration = if (canJumpToMap) TextDecoration.Underline else TextDecoration.None,
-                modifier = if (canJumpToMap) {
-                    Modifier.clickable { onViewOnMapClick.invoke(incident.id, incidentLat, incidentLon) }
-                } else {
-                    Modifier
-                },
+                text = detail?.title ?: incident.title,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 27.sp,
+                color = cor_preto,
             )
+
+            DetailCategoryPills(categories = categoryPills)
+
+            when {
+                isLoadingDetail && detail == null -> {
+                    HorizontalDivider(color = cor_fundo_feed)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = cor_primaria,
+                        )
+                        Text(
+                            text = "A carregar detalhes...",
+                            fontSize = 13.sp,
+                            color = cor_texto_secundario,
+                        )
+                    }
+                }
+
+                detail != null && detail.description.isNotBlank() -> {
+                    HorizontalDivider(color = cor_fundo_feed)
+                    Text(
+                        text = detail.description,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        color = cor_preto,
+                    )
+                }
+            }
         }
 
-        // Técnicos atribuídos (múltiplos + remoção individual que reverte para REPORTADA se ficar sem técnicos)
-        HorizontalDivider()
-        Text("Técnicos atribuídos", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-        if (assignedTechnicians.isEmpty()) {
-            Text("Nenhum técnico atribuído a esta ocorrência.", fontSize = 12.sp, color = Color.DarkGray)
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                assignedTechnicians.forEach { assigned ->
+        DetailSectionCard {
+            DetailSectionLabel("INFORMAÇÕES")
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DetailInfoIconBox(
+                    icon = Icons.Rounded.Place,
+                    containerColor = cor_light_green,
+                    iconTint = cor_primaria,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    Text(
+                        text = "Localização",
+                        fontSize = 11.sp,
+                        color = cor_texto_secundario,
+                    )
+                    Text(
+                        text = locationText.ifBlank { "Sem localização registada" },
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = cor_preto,
+                    )
+                }
+                if (canJumpToMap) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onViewOnMapClick(incident.id, incidentLat, incidentLon) },
+                        shape = RoundedCornerShape(50),
+                        color = cor_light_green,
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(
-                                text = assigned.technicianName,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.Black,
+                            Icon(
+                                imageVector = Icons.Rounded.Map,
+                                contentDescription = null,
+                                tint = cor_primaria,
+                                modifier = Modifier.size(15.dp),
                             )
-                            if (!isClosed) {
-                                TextButton(
-                                    onClick = { onUnassignTechnicianClick(assigned.technicianId) },
-                                    enabled = !isSubmitting,
-                                ) {
-                                    Text("Remover", color = Color(0xFFC62828), fontSize = 12.sp)
+                            Text(
+                                text = "Mapa",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = cor_primaria,
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cor_fundo_feed)
+
+            DetailInfoRow(
+                icon = Icons.Rounded.Person,
+                iconContainerColor = cor_fundo_feed,
+                iconTint = cor_texto_secundario,
+                label = "Reportada por",
+                value = detail?.reporterName?.ifBlank { "Cidadão" }
+                    ?: if (isLoadingDetail) "A carregar..." else "Cidadão",
+            )
+        }
+
+        DetailSectionCard {
+            DetailSectionLabel("COMUNIDADE")
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DetailMetricTile(
+                    value = validations.toString(),
+                    label = "Validações",
+                    containerColor = cor_light_green.copy(alpha = 0.45f),
+                    valueColor = cor_primaria,
+                    modifier = Modifier.weight(1f),
+                )
+                DetailMetricTile(
+                    value = invalidations.toString(),
+                    label = "Invalidações",
+                    containerColor = Color(0xFFFEE2E2).copy(alpha = 0.6f),
+                    valueColor = cor_light_red,
+                    modifier = Modifier.weight(1f),
+                )
+                DetailMetricTile(
+                    value = relevance.toString(),
+                    label = "Relevância",
+                    containerColor = Color(0xFFFEF3C7).copy(alpha = 0.6f),
+                    valueColor = Color(0xFFB45309),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            DetailConsensusBar(
+                validationsCount = validations,
+                invalidationsCount = invalidations,
+            )
+        }
+
+        DetailSectionCard {
+            DetailSectionLabel("EQUIPA ATRIBUÍDA")
+
+            if (assignedTechnicians.isEmpty()) {
+                Text(
+                    text = "Nenhum técnico atribuído a esta ocorrência.",
+                    fontSize = 13.sp,
+                    color = cor_texto_secundario,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    assignedTechnicians.forEach { assigned ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = cor_fundo_feed,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DetailInfoIconBox(
+                                    icon = Icons.Rounded.Engineering,
+                                    containerColor = Color(0xFFEDE9FE),
+                                    iconTint = cor_tecnico_atribuido,
+                                )
+                                Text(
+                                    text = assigned.technicianName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cor_preto,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!isClosed) {
+                                    TextButton(
+                                        onClick = { onUnassignTechnicianClick(assigned.technicianId) },
+                                        enabled = !isSubmitting,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = "Remover",
+                                            color = cor_light_red,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            if (canAddTechnician) {
+                HorizontalDivider(color = cor_fundo_feed)
+
+                if (technicians.isEmpty()) {
+                    Text(
+                        text = "Sem técnicos disponíveis na entidade. Cria um técnico no separador Técnicos.",
+                        fontSize = 12.sp,
+                        color = cor_texto_secundario,
+                    )
+                } else if (availableToAssign.isEmpty()) {
+                    Text(
+                        text = "Todos os técnicos da entidade já estão atribuídos a esta ocorrência.",
+                        fontSize = 12.sp,
+                        color = cor_texto_secundario,
+                    )
+                } else {
+                    var techExpanded by remember(incident.id) { mutableStateOf(false) }
+                    val selectedTech = availableToAssign.firstOrNull { it.id == selectedTechnicianId }
+                        ?: availableToAssign.firstOrNull()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = cor_fundo_feed,
+                                border = BorderStroke(1.dp, Color(0xFFD1D5DB)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { techExpanded = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = selectedTech?.let { "${it.name} (${it.email})" } ?: "Selecionar técnico",
+                                        fontSize = 13.sp,
+                                        color = cor_preto,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = cor_texto_secundario,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            DropdownMenu(expanded = techExpanded, onDismissRequest = { techExpanded = false }) {
+                                availableToAssign.forEach { tech ->
+                                    DropdownMenuItem(
+                                        text = { Text("${tech.name} — ${if (tech.inField) "No terreno" else "Disponível"}") },
+                                        onClick = {
+                                            techExpanded = false
+                                            onSelectTechnician(tech.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (selectedTech != null && selectedTech.id != selectedTechnicianId) {
+                                    onSelectTechnician(selectedTech.id)
+                                }
+                                onAssignTechnicianClick()
+                            },
+                            enabled = !isSubmitting && selectedTech != null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cor_primaria,
+                                contentColor = Color.White,
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            val label = if (hasAssignedTechnicians) "Adicionar" else "Atribuir"
+                            Text(
+                                text = if (isSubmitting) "A atribuir..." else label,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
-        if (canAddTechnician) {
-            if (technicians.isEmpty()) {
-                Text(
-                    "Sem técnicos disponíveis na entidade. Cria um técnico no separador Técnicos.",
-                    fontSize = 12.sp,
-                    color = Color.DarkGray,
+        DetailSectionCard {
+            DetailSectionLabel("RESPOSTAS (${responses.size})")
+
+            if (canRespond) {
+                OutlinedTextField(
+                    value = responseText,
+                    onValueChange = onResponseTextChanged,
+                    placeholder = { Text("Escreve uma resposta para o cidadão...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    minLines = 2,
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                    ),
                 )
-            } else if (availableToAssign.isEmpty()) {
-                Text(
-                    "Todos os técnicos da entidade já estão atribuídos a esta ocorrência.",
-                    fontSize = 12.sp,
-                    color = Color.DarkGray,
-                )
-            } else {
-                var techExpanded by remember(incident.id) { mutableStateOf(false) }
-                val selectedTech = availableToAssign.firstOrNull { it.id == selectedTechnicianId }
-                    ?: availableToAssign.firstOrNull()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White,
-                            border = BorderStroke(1.dp, Color.LightGray),
-                            modifier = Modifier.fillMaxWidth().clickable { techExpanded = true },
-                        ) {
-                            Text(
-                                text = selectedTech?.let { "${it.name} (${it.email})" } ?: "Selecionar técnico ▾",
-                                fontSize = 13.sp,
-                                color = Color.Black,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
-                        DropdownMenu(expanded = techExpanded, onDismissRequest = { techExpanded = false }) {
-                            availableToAssign.forEach { tech ->
-                                DropdownMenuItem(
-                                    text = { Text("${tech.name} — ${if (tech.inField) "No terreno" else "Disponível"}") },
-                                    onClick = {
-                                        techExpanded = false
-                                        onSelectTechnician(tech.id)
-                                    },
-                                )
-                            }
-                        }
-                    }
-
                     Button(
-                        onClick = {
-                            if (selectedTech != null && selectedTech.id != selectedTechnicianId) {
-                                onSelectTechnician(selectedTech.id)
-                            }
-                            onAssignTechnicianClick()
-                        },
-                        enabled = !isSubmitting && selectedTech != null,
-                        colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                        shape = RoundedCornerShape(20.dp),
+                        onClick = onSendResponseClick,
+                        enabled = !isSubmitting && responseText.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = cor_primaria,
+                            contentColor = Color.White,
+                        ),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.height(40.dp),
                     ) {
-                        val label = if (hasAssignedTechnicians) "Adicionar" else "Atribuir"
-                        Text(if (isSubmitting) "A atribuir..." else label)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isSubmitting) "A enviar..." else "Enviar resposta",
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
-        }
 
-        // Responder à ocorrência (apenas quando assumida pela entidade e ainda aberta)
-        if (canRespond) {
-            HorizontalDivider()
-            Text("Responder à ocorrência", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            OutlinedTextField(
-                value = responseText,
-                onValueChange = onResponseTextChanged,
-                placeholder = { Text("Escreve uma resposta para o cidadão...") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 4,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                ),
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Button(
-                    onClick = onSendResponseClick,
-                    enabled = !isSubmitting && responseText.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(if (isSubmitting) "A enviar..." else "Enviar resposta")
-                }
+            if (canRespond && responses.isNotEmpty()) {
+                HorizontalDivider(color = cor_fundo_feed)
             }
-        }
 
-        // Histórico de respostas reais
-        val responses = detail?.responses.orEmpty()
-        if (responses.isNotEmpty()) {
-            HorizontalDivider()
-            Text("Respostas (${responses.size})", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            responses.forEach { resp ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.White,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "${resp.userName} · ${resp.dateIso8601.take(10)}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.Gray,
-                        )
-                        Text(text = resp.description, fontSize = 13.sp, color = Color.Black)
-                        if (resp.photos.isNotEmpty()) {
-                            IncidentPhotoGallery(
-                                photoRefs = resp.photos,
-                                photoSource = photosApi,
-                                modifier = Modifier.padding(top = 4.dp),
-                                singlePhotoHeight = 160.dp,
-                                carouselItemWidth = 180.dp,
-                                carouselItemHeight = 140.dp,
-                                cornerRadius = 8.dp,
-                            )
+            if (responses.isEmpty() && !canRespond) {
+                Text(
+                    text = if (isClosed) {
+                        "Sem respostas registadas."
+                    } else {
+                        "Atribui um técnico para responder a esta ocorrência."
+                    },
+                    fontSize = 13.sp,
+                    color = cor_texto_secundario,
+                )
+            } else if (responses.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    responses.forEach { resp ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = cor_fundo_feed,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = resp.userName,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cor_preto,
+                                    )
+                                    Text(
+                                        text = formatDetailRelativeTime(resp.dateIso8601, resp.dateIso8601.take(10)),
+                                        fontSize = 11.sp,
+                                        color = cor_texto_secundario,
+                                    )
+                                }
+                                Text(
+                                    text = resp.description,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    color = cor_preto,
+                                )
+                                if (resp.photos.isNotEmpty()) {
+                                    IncidentPhotoGallery(
+                                        photoRefs = resp.photos,
+                                        photoSource = photosApi,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        singlePhotoHeight = 160.dp,
+                                        carouselItemWidth = 180.dp,
+                                        carouselItemHeight = 140.dp,
+                                        cornerRadius = 10.dp,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
