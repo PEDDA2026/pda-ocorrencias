@@ -46,9 +46,9 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.IncidentPhotoGallery
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 
@@ -405,18 +405,14 @@ private fun AdminIncidentDetailPanel(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val photoRef = detail?.photos?.firstOrNull().orEmpty()
-            if (photoRef.isNotBlank()) {
-                val imageComponent = RemoteImageComponent(
-                    ref = photoRef,
-                    api = photosApi,
-                    contentDescription = "Foto da ocorrência",
-                )
-                imageComponent.Render(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp)
-                        .clip(RoundedCornerShape(10.dp)),
+            if (detail != null) {
+                IncidentPhotoGallery(
+                    photoRefs = detail.photos.ifEmpty { listOf(PhotosApi.DEFAULT_REF) },
+                    photoSource = photosApi,
+                    singlePhotoHeight = 240.dp,
+                    carouselItemWidth = 280.dp,
+                    carouselItemHeight = 220.dp,
+                    cornerRadius = 10.dp,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
             }

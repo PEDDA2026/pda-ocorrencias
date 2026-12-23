@@ -54,9 +54,9 @@ import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
+import ocorrencias.grupo2.pda.estga.components.IncidentPhotoGallery
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.components.RemoteImageComponent
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -411,18 +411,14 @@ internal fun ManagerIncidentDetailPanel(
             }
         }
 
-        val photoRef = detail?.photos?.firstOrNull().orEmpty()
-        if (photoRef.isNotBlank()) {
-            val imageComponent = RemoteImageComponent(
-                ref = photoRef,
-                api = photosApi,
-                contentDescription = "Foto da ocorrência",
-            )
-            imageComponent.Render(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+        if (detail != null) {
+            IncidentPhotoGallery(
+                photoRefs = detail.photos.ifEmpty { listOf(PhotosApi.DEFAULT_REF) },
+                photoSource = photosApi,
+                singlePhotoHeight = 220.dp,
+                carouselItemWidth = 260.dp,
+                carouselItemHeight = 200.dp,
+                cornerRadius = 10.dp,
             )
         }
 
@@ -625,6 +621,17 @@ internal fun ManagerIncidentDetailPanel(
                             color = Color.Gray,
                         )
                         Text(text = resp.description, fontSize = 13.sp, color = Color.Black)
+                        if (resp.photos.isNotEmpty()) {
+                            IncidentPhotoGallery(
+                                photoRefs = resp.photos,
+                                photoSource = photosApi,
+                                modifier = Modifier.padding(top = 4.dp),
+                                singlePhotoHeight = 160.dp,
+                                carouselItemWidth = 180.dp,
+                                carouselItemHeight = 140.dp,
+                                cornerRadius = 8.dp,
+                            )
+                        }
                     }
                 }
             }
