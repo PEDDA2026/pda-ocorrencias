@@ -1,11 +1,15 @@
 package ocorrencias.grupo2.pda.estga.screens
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import ocorrencias.grupo2.pda.estga.admin.DesktopAdminIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.api.AppResult
+import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.CreateResponseRequest
 import ocorrencias.grupo2.pda.estga.api.CreateResponseResponse
@@ -23,6 +27,7 @@ import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.manager.DesktopManagerIncidentsViewModel
+import ocorrencias.grupo2.pda.estga.manager.managerIncidentActions
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +45,7 @@ class DesktopIncidentsViewModelTest {
         isHidden: Boolean = false,
         x: Double = -8.65,
         y: Double = 40.64,
+        dateIso8601: String = "2026-04-01T10:00:00Z",
     ) = IncidentSummaryDto(
         id = id,
         title = "Ocorrência $id",
@@ -50,7 +56,7 @@ class DesktopIncidentsViewModelTest {
         distanceMeters = 0,
         validationsCount = 2,
         interactionsCount = 1,
-        dateIso8601 = "2026-04-01T10:00:00Z",
+        dateIso8601 = dateIso8601,
         isHidden = isHidden,
         photos = emptyList(),
         x = x,
@@ -295,6 +301,346 @@ class DesktopIncidentsViewModelTest {
             assertNull(vm.uiState.value.errorMessage)
             assertEquals(1, vm.uiState.value.incidents.size)
             assertEquals(1L, vm.uiState.value.countPorTratar)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    private fun assigned(technicianId: Int, isOwnEntity: Boolean) = AssignedTechnicianDto(
+        id = technicianId,
+        technicianId = technicianId,
+        technicianName = "Técnico $technicianId",
+        entityName = "Entidade",
+        isOwnEntity = isOwnEntity,
+    )
+
+    @Test
+    fun `entity can assign and close an incident nobody took but cannot respond`() {
+        val actions = managerIncidentActions(IncidentStates.REPORTED, emptyList())
+
+        assertTrue(actions.canAssign)
+        assertFalse(actions.hasOwnTechnician)
+        assertFalse(actions.canRespond)
+        assertTrue(actions.canClose)
+        assertTrue(actions.removableTechnicianIds.isEmpty())
+    }
+
+    @Test
+    fun `entity can only assign when another entity took the incident`() {
+        val actions = managerIncidentActions(IncidentStates.IN_ANALYSIS, listOf(assigned(50, false)))
+
+        assertTrue(actions.canAssign)
+        assertFalse(actions.hasOwnTechnician)
+        assertFalse(actions.canRespond)
+        assertFalse(actions.canClose)
+        assertTrue(actions.removableTechnicianIds.isEmpty())
+    }
+
+    @Test
+    fun `entity with its technician beside another can respond close and remove only its own`() {
+        val actions = managerIncidentActions(
+            IncidentStates.IN_ANALYSIS,
+            listOf(assigned(50, false), assigned(51, true)),
+        )
+
+        assertTrue(actions.canAssign)
+        assertTrue(actions.hasOwnTechnician)
+        assertTrue(actions.canRespond)
+        assertTrue(actions.canClose)
+        assertEquals(setOf(51), actions.removableTechnicianIds)
+    }
+
+    @Test
+    fun `nothing is offered on a closed incident`() {
+        val actions = managerIncidentActions(IncidentStates.CLOSED, listOf(assigned(51, true)))
+
+        assertFalse(actions.canAssign)
+        assertFalse(actions.canRespond)
+        assertFalse(actions.canClose)
+        assertTrue(actions.removableTechnicianIds.isEmpty())
+    }
+
+    private fun TestScope.refreshingViewModel(
+        createResponse: suspend () -> Unit = {},
+        getIncidentDetail: (Int) -> IncidentDetailDto = { incidentDetail(it) },
+        transitionIncident: () -> AppResult<Unit> = { AppResult.Success(Unit) },
+        getEntityIncidents: suspend (IncidentFilter) -> AppResult<EntityIncidentsPageDto>,
+    ) = DesktopManagerIncidentsViewModel(
+        getEntityIncidents = getEntityIncidents,
+        getIncidentDetail = { id -> AppResult.Success(getIncidentDetail(id)) },
+        listStates = { AppResult.Success(emptyList()) },
+        listCategories = { AppResult.Success(emptyList()) },
+        listTechnicians = {
+            AppResult.Success(
+                techniciansPage(listOf(EntityTechnicianSummaryDto(50, "João Técnico", "joao@pda.pt", false, 0, 0))),
+            )
+        },
+        transitionIncident = { _, _ -> transitionIncident() },
+        createResponse = { _, _ ->
+            createResponse()
+            AppResult.Success(CreateResponseResponse(1))
+        },
+        refreshIntervalMs = 60_000L,
+        dispatcher = StandardTestDispatcher(testScheduler),
+    )
+
+    private fun TestScope.nextRefresh() {
+        advanceTimeBy(60_000L)
+        runCurrent()
+    }
+
+    private fun summaries(vararg ids: Int) = ids.map { incidentSummary(it) }
+
+    @Test
+    fun `refresh marks an incident created meanwhile until it is opened`() = runTest {
+        var items = summaries(1)
+        val vm = refreshingViewModel { AppResult.Success(entityPage(items)) }
+
+        try {
+            runCurrent()
+            assertTrue(vm.uiState.value.newIncidentIds.isEmpty())
+
+            items = summaries(2, 1)
+            nextRefresh()
+            assertEquals(listOf(2, 1), vm.uiState.value.incidents.map { it.id })
+            assertEquals(setOf(2), vm.uiState.value.newIncidentIds)
+
+            items = summaries(3, 2, 1)
+            nextRefresh()
+            assertEquals(setOf(2, 3), vm.uiState.value.newIncidentIds)
+
+            vm.onIncidentSelected(vm.uiState.value.incidents.single { it.id == 2 })
+            runCurrent()
+            assertEquals(setOf(3), vm.uiState.value.newIncidentIds)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `changing filter or search clears the marks and marks nothing`() = runTest {
+        var items = summaries(1)
+        val vm = refreshingViewModel { AppResult.Success(entityPage(items)) }
+
+        try {
+            runCurrent()
+            items = summaries(2, 1)
+            nextRefresh()
+            assertEquals(setOf(2), vm.uiState.value.newIncidentIds)
+
+            items = summaries(3, 2, 1)
+            vm.onCategorySelected(10)
+            runCurrent()
+            assertTrue(vm.uiState.value.newIncidentIds.isEmpty())
+
+            items = summaries(4, 3, 2, 1)
+            vm.onSearchQueryChanged("buraco")
+            runCurrent()
+            assertTrue(vm.uiState.value.newIncidentIds.isEmpty())
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `an old incident moving up into a cut list is not new but a created one is`() = runTest {
+        fun dated(id: Int, day: Int) = incidentSummary(id, dateIso8601 = "2026-04-0${day}T10:00:00Z")
+        var items = listOf(dated(10, 5), dated(11, 4))
+        val vm = refreshingViewModel {
+            AppResult.Success(EntityIncidentsPageDto(pageOf(items).copy(hasMore = true), emptyList()))
+        }
+
+        try {
+            runCurrent()
+            // 12 has the highest id but is older than everything the cut list held.
+            items = listOf(dated(10, 5), dated(12, 3))
+            nextRefresh()
+            assertTrue(vm.uiState.value.newIncidentIds.isEmpty())
+
+            items = listOf(dated(13, 6), dated(10, 5))
+            nextRefresh()
+            assertEquals(setOf(13), vm.uiState.value.newIncidentIds)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `a refused action reads the detail again and keeps the message and the typed text`() = runTest {
+        var stateCode = "REPORTADA"
+        var answer: AppResult<Unit> = AppResult.NoConnection()
+        val vm = refreshingViewModel(
+            getIncidentDetail = { incidentDetail(it, stateCode) },
+            transitionIncident = { answer },
+        ) { AppResult.Success(entityPage(summaries(1))) }
+
+        try {
+            runCurrent()
+            vm.onIncidentSelected(vm.uiState.value.incidents.single())
+            runCurrent()
+            vm.onResponseTextChanged("Rascunho")
+
+            stateCode = "FECHADA"
+            vm.onCloseIncidentClick()
+            runCurrent()
+            assertEquals("REPORTADA", vm.uiState.value.selectedDetail?.state?.state)
+
+            answer = AppResult.Rejected("A ocorrência já está fechada.", 409)
+            vm.onCloseIncidentClick()
+            runCurrent()
+
+            val state = vm.uiState.value
+            assertEquals("FECHADA", state.selectedDetail?.state?.state)
+            assertEquals("A ocorrência já está fechada.", state.errorMessage)
+            assertEquals("Rascunho", state.responseText)
+            assertEquals(1, state.selectedIncident?.id)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `a successful refresh takes back a list error but not an action error`() = runTest {
+        var result: AppResult<EntityIncidentsPageDto> = AppResult.Success(entityPage(summaries(1)))
+        val vm = refreshingViewModel(transitionIncident = { AppResult.NoConnection() }) { result }
+
+        try {
+            runCurrent()
+            result = AppResult.NoConnection()
+            vm.loadData()
+            runCurrent()
+            assertEquals("Sem ligação ao servidor.", vm.uiState.value.errorMessage)
+
+            result = AppResult.Success(entityPage(summaries(1)))
+            nextRefresh()
+            assertNull(vm.uiState.value.errorMessage)
+
+            vm.onIncidentSelected(vm.uiState.value.incidents.single())
+            vm.onCloseIncidentClick()
+            runCurrent()
+            val actionError = assertNotNull(vm.uiState.value.errorMessage)
+            nextRefresh()
+            assertEquals(actionError, vm.uiState.value.errorMessage)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh keeps the typed text the chosen technician the messages and the selection`() = runTest {
+        var items = summaries(1)
+        val vm = refreshingViewModel { AppResult.Success(entityPage(items)) }
+
+        try {
+            runCurrent()
+            vm.onIncidentSelected(vm.uiState.value.incidents.single())
+            runCurrent()
+            vm.onResponseTextChanged("Rascunho")
+            vm.onTechnicianToAssignSelected(null)
+            vm.onAssignTechnicianClick()
+            val before = vm.uiState.value
+
+            items = summaries(2)
+            nextRefresh()
+
+            val after = vm.uiState.value
+            assertEquals(listOf(2), after.incidents.map { it.id })
+            assertFalse(after.isLoading)
+            assertEquals("Rascunho", after.responseText)
+            assertNull(after.selectedTechnicianIdToAssign)
+            assertEquals("Seleciona um técnico para atribuir.", after.errorMessage)
+            assertEquals(before.selectedIncident, after.selectedIncident)
+            assertEquals(before.selectedDetail, after.selectedDetail)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `a failed refresh keeps the list and limpar stops refreshing`() = runTest {
+        var calls = 0
+        var result: AppResult<EntityIncidentsPageDto> = AppResult.Success(entityPage(summaries(1)))
+        val vm = refreshingViewModel {
+            calls++
+            result
+        }
+
+        try {
+            runCurrent()
+            result = AppResult.NoConnection()
+            nextRefresh()
+            assertEquals(2, calls)
+            assertEquals(listOf(1), vm.uiState.value.incidents.map { it.id })
+            assertNull(vm.uiState.value.errorMessage)
+
+            vm.limpar()
+            nextRefresh()
+            assertEquals(2, calls)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `a refresh in flight never replaces the list of a newer filter`() = runTest {
+        val oldAnswer = CompletableDeferred<Unit>()
+        var holdNext = false
+        val vm = refreshingViewModel { filter ->
+            if (holdNext) {
+                holdNext = false
+                oldAnswer.await()
+                AppResult.Success(entityPage(summaries(1)))
+            } else {
+                AppResult.Success(entityPage(summaries(if (filter.categoryId == null) 1 else 7)))
+            }
+        }
+
+        try {
+            runCurrent()
+            holdNext = true
+            nextRefresh()
+            vm.onCategorySelected(10)
+            runCurrent()
+            oldAnswer.complete(Unit)
+            runCurrent()
+
+            assertEquals(listOf(7), vm.uiState.value.incidents.map { it.id })
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `refresh in flight is dropped by a submission and none starts during it`() = runTest {
+        val oldAnswer = CompletableDeferred<Unit>()
+        val submission = CompletableDeferred<Unit>()
+        var calls = 0
+        val vm = refreshingViewModel(createResponse = { submission.await() }) {
+            calls++
+            if (calls == 2) {
+                oldAnswer.await()
+                AppResult.Success(entityPage(summaries(9)))
+            } else {
+                AppResult.Success(entityPage(summaries(1)))
+            }
+        }
+
+        try {
+            runCurrent()
+            vm.onIncidentSelected(vm.uiState.value.incidents.single())
+            runCurrent()
+            nextRefresh()
+
+            vm.onResponseTextChanged("Equipa no local.")
+            vm.onSendResponseClick()
+            runCurrent()
+            oldAnswer.complete(Unit)
+            runCurrent()
+            nextRefresh()
+
+            assertEquals(2, calls)
+            assertEquals(listOf(1), vm.uiState.value.incidents.map { it.id })
+            submission.complete(Unit)
         } finally {
             vm.limpar()
         }

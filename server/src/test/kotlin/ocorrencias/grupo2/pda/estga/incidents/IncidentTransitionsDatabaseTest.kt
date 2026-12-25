@@ -4,9 +4,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import ocorrencias.grupo2.pda.estga.api.CreateResponseRequest
 import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
 import ocorrencias.grupo2.pda.estga.auth.Roles
+import ocorrencias.grupo2.pda.estga.bd.createResponse
 import ocorrencias.grupo2.pda.estga.bd.deleteAccount
+import ocorrencias.grupo2.pda.estga.bd.getIncidentDetail
 import ocorrencias.grupo2.pda.estga.bd.transitionIncident
 import ocorrencias.grupo2.pda.estga.bd.unassignTechnician
 import org.postgresql.util.PSQLException
@@ -14,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class IncidentTransitionsDatabaseTest {
@@ -169,18 +173,129 @@ class IncidentTransitionsDatabaseTest {
     }
 
     @Test
-    fun `other entities and unassigned technicians cannot act after an entity took it on`() = withIncidentFixture { fx ->
+    fun `state weights grow along the path of an incident`() = withIncidentFixture { fx ->
+        assertEquals(
+            listOf(REPORTED, ASSIGNED, IN_ANALYSIS, CLOSED),
+            fx.bd.executarSelect("SELECT state FROM state ORDER BY weight") { it.getString("state") },
+        )
+    }
+
+    @Test
+    fun `another entity joins without moving the state back and then can respond and close`() =
+        withIncidentFixture { fx ->
+            fx.routeTo(fx.entityId)
+            fx.routeTo(fx.otherEntityId)
+            fx.transition(fx.managerId, ASSIGNED, fx.technicianId)
+            fx.transition(fx.technicianId, IN_ANALYSIS)
+
+            // Without a technician of its own the other entity can neither close nor respond.
+            fx.assertRejected("PD403", fx.otherManagerId, CLOSED)
+            assertEquals("PD403", assertFailsWith<PSQLException> { fx.respond(fx.otherManagerId) }.sqlState)
+            fx.assertRejected("PD403", fx.otherTechnicianId, ASSIGNED)
+            fx.assertRejected("PD403", fx.colleagueId, ASSIGNED)
+
+            assertEquals(fx.authorId, fx.transition(fx.otherManagerId, ASSIGNED, fx.otherTechnicianId))
+            assertEquals(IN_ANALYSIS, fx.state())
+            assertEquals(setOf(fx.technicianId, fx.otherTechnicianId), fx.technicianIds().toSet())
+            fx.assertRejected("PD409", fx.otherManagerId, ASSIGNED, fx.otherTechnicianId)
+            fx.assertRejected("PD409", fx.otherTechnicianId, IN_ANALYSIS)
+
+            fx.respond(fx.otherManagerId)
+            assertEquals(IN_ANALYSIS, fx.state())
+            fx.transition(fx.otherManagerId, CLOSED)
+            assertEquals(CLOSED, fx.state())
+        }
+
+    @Test
+    fun `an entity with a technician assigns more after losing its area`() = withIncidentFixture { fx ->
         fx.routeTo(fx.entityId)
-        fx.routeTo(fx.otherEntityId)
+        fx.transition(fx.managerId, ASSIGNED, fx.technicianId)
+        fx.update("DELETE FROM area_operation WHERE entity_id = ?", fx.entityId)
+
+        fx.transition(fx.managerId, ASSIGNED, fx.colleagueId)
+
+        assertEquals(setOf(fx.technicianId, fx.colleagueId), fx.technicianIds().toSet())
+    }
+
+    @Test
+    fun `an entity the incident is not routed to cannot join another one`() = withIncidentFixture { fx ->
+        fx.routeTo(fx.entityId)
         fx.transition(fx.managerId, ASSIGNED, fx.technicianId)
 
         fx.assertRejected("PD403", fx.otherManagerId, ASSIGNED, fx.otherTechnicianId)
         fx.assertRejected("PD403", fx.otherManagerId, CLOSED)
-        fx.assertRejected("PD403", fx.colleagueId, IN_ANALYSIS)
-        fx.assertRejected("PD403", fx.otherTechnicianId, IN_ANALYSIS)
+        assertEquals(listOf(fx.technicianId), fx.technicianIds())
+    }
 
+    @Test
+    fun `closing by one entity closes for all`() = withIncidentFixture { fx ->
+        fx.takeOnByBoth()
+
+        fx.transition(fx.managerId, CLOSED)
+
+        fx.assertRejected("PD409", fx.otherManagerId, CLOSED)
+        fx.assertRejected("PD409", fx.otherManagerId, ASSIGNED, fx.otherTechnicianId)
+        fx.assertRejected("PD409", fx.otherTechnicianId, IN_ANALYSIS)
+        assertEquals("PD409", assertFailsWith<PSQLException> { fx.respond(fx.otherManagerId) }.sqlState)
+    }
+
+    @Test
+    fun `technician only goes back while no other entity has technicians`() = withIncidentFixture { fx ->
+        fx.takeOnByBoth()
         fx.transition(fx.technicianId, IN_ANALYSIS)
-        fx.assertRejected("PD403", fx.otherManagerId, CLOSED)
+
+        fx.assertRejected("PD409", fx.technicianId, ASSIGNED)
+        fx.assertRejected("PD409", fx.otherTechnicianId, ASSIGNED)
+
+        fx.bd.unassignTechnician(fx.incidentId, fx.otherManagerId, fx.otherTechnicianId)
+        fx.transition(fx.technicianId, ASSIGNED)
+        assertEquals(ASSIGNED, fx.state())
+    }
+
+    @Test
+    fun `each entity removes only its technicians and the state stays while any is left`() =
+        withIncidentFixture { fx ->
+            fx.takeOnByBoth()
+            fx.transition(fx.technicianId, IN_ANALYSIS)
+
+            assertFailsWith<PSQLException> {
+                fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.otherTechnicianId)
+            }.also { assertEquals("PD403", it.sqlState) }
+            assertFailsWith<PSQLException> {
+                fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.colleagueId)
+            }.also { assertEquals("PD404", it.sqlState) }
+
+            assertFalse(fx.bd.unassignTechnician(fx.incidentId, fx.managerId, fx.technicianId).revertedToReported)
+            assertEquals(IN_ANALYSIS, fx.state())
+            assertEquals(listOf(fx.otherTechnicianId), fx.technicianIds())
+            fx.assertRejected("PD403", fx.managerId, CLOSED)
+
+            assertTrue(
+                fx.bd.unassignTechnician(fx.incidentId, fx.otherManagerId, fx.otherTechnicianId).revertedToReported,
+            )
+            assertEquals(REPORTED, fx.state())
+        }
+
+    @Test
+    fun `detail names the entity of each technician and marks those of the viewer`() = withIncidentFixture { fx ->
+        fx.takeOnByBoth()
+
+        val ownByViewer = listOf(fx.managerId, fx.otherManagerId, fx.authorId, null).map { viewerId ->
+            assertNotNull(fx.bd.getIncidentDetail(fx.incidentId, viewerId))
+                .assignedTechnicians.filter { it.isOwnEntity }.map { it.technicianId }
+        }
+
+        assertEquals(
+            listOf(listOf(fx.technicianId), listOf(fx.otherTechnicianId), emptyList(), emptyList()),
+            ownByViewer,
+        )
+        assertEquals(
+            mapOf(
+                fx.technicianId to "Entidade ${fx.unique}-0",
+                fx.otherTechnicianId to "Entidade ${fx.unique}-1",
+            ),
+            fx.detail().assignedTechnicians.associate { it.technicianId to it.entityName },
+        )
     }
 
     @Test
@@ -202,7 +317,7 @@ class IncidentTransitionsDatabaseTest {
     }
 
     @Test
-    fun `only one of several simultaneous entities takes the incident on`() = withIncidentFixture { fx ->
+    fun `simultaneous entities all take the incident on, once per technician`() = withIncidentFixture { fx ->
         fx.routeTo(fx.entityId)
         fx.routeTo(fx.otherEntityId)
         val requests = List(2) {
@@ -215,14 +330,24 @@ class IncidentTransitionsDatabaseTest {
             }.awaitAll()
         }
 
-        assertEquals(1, results.count { it.isSuccess })
-        // The same entity hits duplicate assignment (PD409); the other entity is no longer allowed (PD403).
+        assertEquals(2, results.count { it.isSuccess })
         assertEquals(
-            listOf("PD403", "PD403", "PD409"),
-            results.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState }.sorted(),
+            listOf("PD409", "PD409"),
+            results.mapNotNull { (it.exceptionOrNull() as? PSQLException)?.sqlState },
         )
-        assertEquals(1, fx.technicianIds().size)
+        assertEquals(listOf(fx.technicianId, fx.otherTechnicianId).sorted(), fx.technicianIds().sorted())
+        assertEquals(ASSIGNED, fx.state())
     }
+
+    private suspend fun IncidentFixture.takeOnByBoth() {
+        routeTo(entityId)
+        routeTo(otherEntityId)
+        transition(managerId, ASSIGNED, technicianId)
+        transition(otherManagerId, ASSIGNED, otherTechnicianId)
+    }
+
+    private suspend fun IncidentFixture.respond(userId: Int) =
+        bd.createResponse(incidentId, userId, CreateResponseRequest("Resposta"), emptyList())
 
     private fun IncidentFixture.routeTo(entityId: Int) {
         update(

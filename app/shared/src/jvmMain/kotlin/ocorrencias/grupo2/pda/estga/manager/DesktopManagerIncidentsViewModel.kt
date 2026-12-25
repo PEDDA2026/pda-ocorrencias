@@ -3,6 +3,8 @@ package ocorrencias.grupo2.pda.estga.manager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +19,9 @@ import ocorrencias.grupo2.pda.estga.api.EntityIncidentsPageDto
 import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
 import ocorrencias.grupo2.pda.estga.api.EntityTechniciansPageDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
+import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentsApi
+import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.api.StatesApi
 import ocorrencias.grupo2.pda.estga.api.TransitionIncidentRequest
@@ -27,6 +31,20 @@ import ocorrencias.grupo2.pda.estga.incidents.IncidentMapper
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
 import java.util.UUID
+import kotlin.time.Instant
+
+private const val DEFAULT_REFRESH_INTERVAL_MS = 60_000L
+
+/**
+ * What the last answer for [filter] held. [oldest] is only set when the server cut the list, so that an older
+ * incident moving up into the page is not taken for a new one, whatever order the items come in.
+ */
+private class ListRound(val filter: IncidentFilter, val ids: Set<Int>, val oldest: Pair<Instant, Int>?)
+
+private val IncidentSummaryDto.age: Pair<Instant, Int>
+    get() = Instant.parse(dateIso8601) to id
+
+private val olderFirst = compareBy<Pair<Instant, Int>>({ it.first }, { it.second })
 
 data class ManagerIncidentsState(
     val entityName: String = "Gestor de Entidade",
@@ -39,6 +57,7 @@ data class ManagerIncidentsState(
     val withoutTechnicianOnly: Boolean = false,
     val includeClosed: Boolean = true,
     val incidents: List<IncidentFeedItem> = emptyList(),
+    val newIncidentIds: Set<Int> = emptySet(),
     val selectedIncident: IncidentFeedItem? = null,
     val selectedDetail: IncidentDetailDto? = null,
     val selectedTechnicianIdToAssign: Int? = null,
@@ -64,6 +83,7 @@ class DesktopManagerIncidentsViewModel(
     private val unassignTechnician: suspend (Int, Int) -> AppResult<Unit> = { _, _ -> AppResult.Success(Unit) },
     private val createResponse: suspend (Int, CreateResponseRequest) -> AppResult<CreateResponseResponse>,
     entityName: String = "Gestor de Entidade",
+    refreshIntervalMs: Long = DEFAULT_REFRESH_INTERVAL_MS,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModelBase(dispatcher) {
     constructor(
@@ -71,6 +91,7 @@ class DesktopManagerIncidentsViewModel(
         entityApi: EntityApi = EntityApi(),
         statesApi: StatesApi = StatesApi(),
         entityName: String = "Gestor de Entidade",
+        refreshIntervalMs: Long = DEFAULT_REFRESH_INTERVAL_MS,
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     ) : this(
         getEntityIncidents = { filter ->
@@ -84,17 +105,30 @@ class DesktopManagerIncidentsViewModel(
         unassignTechnician = entityApi::unassignTechnician,
         createResponse = { incidentId, req -> incidentsApi.createResponse(incidentId, req) },
         entityName = entityName,
+        refreshIntervalMs = refreshIntervalMs,
         dispatcher = dispatcher,
     )
 
     private var loadJob: Job? = null
     private var detailJob: Job? = null
+    private var refreshJob: Job? = null
+    private var lastRound: ListRound? = null
+    /** The message the last failed [loadData] put on screen, so that a later refresh can take it back. */
+    private var listError: String? = null
     private val _uiState = MutableStateFlow(ManagerIncidentsState(entityName = entityName))
     val uiState: StateFlow<ManagerIncidentsState> = _uiState.asStateFlow()
 
     init {
         loadReferenceData()
         loadData()
+        if (refreshIntervalMs > 0L) {
+            scope.launch {
+                while (true) {
+                    delay(refreshIntervalMs)
+                    refreshSilently()
+                }
+            }
+        }
     }
 
     private fun loadReferenceData() {
@@ -125,68 +159,100 @@ class DesktopManagerIncidentsViewModel(
 
     fun loadData() {
         loadJob?.cancel()
+        refreshJob?.cancel()
+        listError = null
+        val filter = currentFilter()
+        if (filter != lastRound?.filter) {
+            lastRound = null
+            _uiState.update { it.copy(newIncidentIds = emptySet()) }
+        }
         loadJob = scope.launch {
-            val current = _uiState.value
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-
-            val filter = IncidentFilter(
-                text = current.searchQuery.takeIf { it.isNotBlank() }?.trim(),
-                categoryId = current.selectedCategoryId,
-                stateId = current.selectedStateId,
-                withoutTechnician = if (current.withoutTechnicianOnly) true else null,
-                includeClosed = current.includeClosed,
-            )
 
             when (val result = getEntityIncidents(filter)) {
                 is AppResult.Success -> {
-                    val items = result.data.page.items.map(IncidentMapper::toFeedItem)
-                    val countsByState = result.data.counts.associate {
-                        IncidentStates.normalize(it.state) to it.total
-                    }
-                    val porTratar = (countsByState[IncidentStates.REPORTED] ?: 0L) +
-                        (countsByState[IncidentStates.ASSIGNED_TECHNICIAN] ?: 0L)
-                    val emAnalise = countsByState[IncidentStates.IN_ANALYSIS] ?: 0L
-                    val resolvidas = countsByState[IncidentStates.CLOSED] ?: 0L
-                    val total = result.data.counts.sumOf { it.total }
-
-                    val refreshedSelection = _uiState.value.selectedIncident?.let { selected ->
-                        items.firstOrNull { it.id == selected.id }
-                    }
+                    val arrived = registerRound(filter, result.data.page)
+                    val previousSelection = _uiState.value.selectedIncident
                     _uiState.update { state ->
-                        state.copy(
-                            incidents = items,
+                        val shown = state.withPage(result.data, arrived)
+                        val refreshedSelection = shown.incidents.firstOrNull { it.id == previousSelection?.id }
+                        shown.copy(
                             selectedIncident = refreshedSelection,
                             selectedDetail = if (refreshedSelection == null) null else state.selectedDetail,
-                            countTotal = total,
-                            countPorTratar = porTratar,
-                            countEmAnalise = emAnalise,
-                            countResolvidas = resolvidas,
                             isLoading = false,
                             errorMessage = null,
                         )
                     }
-                    if (refreshedSelection != null) {
-                        loadSelectedDetail(refreshedSelection.id)
-                    }
-                }
-                is AppResult.NoConnection -> {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = "Sem ligação ao servidor.",
-                        )
-                    }
+                    _uiState.value.selectedIncident?.let { loadSelectedDetail(it.id) }
                 }
                 is AppResult.Error -> {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = result.message,
-                        )
-                    }
+                    val message = if (result is AppResult.NoConnection) "Sem ligação ao servidor." else result.message
+                    listError = message
+                    _uiState.update { it.copy(isLoading = false, errorMessage = message) }
                 }
             }
         }
+    }
+
+    /** Updates the list and the counts, and takes back a list loading error. Nothing else on screen changes. */
+    private fun refreshSilently() {
+        if (_uiState.value.isSubmitting || loadJob?.isActive == true || refreshJob?.isActive == true) return
+        refreshJob = scope.launch {
+            val filter = currentFilter()
+            val result = getEntityIncidents(filter)
+            // A load or a submission started meanwhile: this answer is older than what they will show.
+            ensureActive()
+            if (result is AppResult.Success) {
+                val arrived = registerRound(filter, result.data.page)
+                _uiState.update {
+                    val shown = it.withPage(result.data, arrived)
+                    if (shown.errorMessage == listError) shown.copy(errorMessage = null) else shown
+                }
+                listError = null
+            }
+        }
+    }
+
+    private fun currentFilter(): IncidentFilter {
+        val current = _uiState.value
+        return IncidentFilter(
+            text = current.searchQuery.takeIf { it.isNotBlank() }?.trim(),
+            categoryId = current.selectedCategoryId,
+            stateId = current.selectedStateId,
+            withoutTechnician = if (current.withoutTechnicianOnly) true else null,
+            includeClosed = current.includeClosed,
+        )
+    }
+
+    /** Keeps this answer for the next one and returns the ids that arrived since the previous one. */
+    private fun registerRound(filter: IncidentFilter, page: Page<IncidentSummaryDto>): Set<Int> {
+        val previous = lastRound?.takeIf { it.filter == filter }
+        lastRound = ListRound(
+            filter = filter,
+            ids = page.items.map { it.id }.toSet(),
+            oldest = if (page.hasMore) page.items.map { it.age }.minWithOrNull(olderFirst) else null,
+        )
+        if (previous == null) return emptySet()
+        return page.items
+            .filter { item ->
+                item.id !in previous.ids &&
+                    (previous.oldest == null || olderFirst.compare(item.age, previous.oldest) > 0)
+            }
+            .map { it.id }
+            .toSet()
+    }
+
+    private fun ManagerIncidentsState.withPage(data: EntityIncidentsPageDto, arrived: Set<Int>): ManagerIncidentsState {
+        val countsByState = data.counts.associate { IncidentStates.normalize(it.state) to it.total }
+        return copy(
+            incidents = data.page.items.map(IncidentMapper::toFeedItem),
+            newIncidentIds = newIncidentIds + arrived.filter { it != selectedIncident?.id },
+            countTotal = data.counts.sumOf { it.total },
+            countPorTratar = (countsByState[IncidentStates.REPORTED] ?: 0L) +
+                (countsByState[IncidentStates.ASSIGNED_TECHNICIAN] ?: 0L),
+            countEmAnalise = countsByState[IncidentStates.IN_ANALYSIS] ?: 0L,
+            countResolvidas = countsByState[IncidentStates.CLOSED] ?: 0L,
+        )
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -229,6 +295,7 @@ class DesktopManagerIncidentsViewModel(
         _uiState.update {
             it.copy(
                 selectedIncident = incident,
+                newIncidentIds = it.newIncidentIds - incident.id,
                 selectedDetail = if (it.selectedDetail?.id == incident.id) it.selectedDetail else null,
                 responseText = "",
                 errorMessage = null,
@@ -252,6 +319,7 @@ class DesktopManagerIncidentsViewModel(
             return
         }
 
+        refreshJob?.cancel()
         scope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, actionMessage = null) }
             val request = TransitionIncidentRequest(
@@ -268,9 +336,7 @@ class DesktopManagerIncidentsViewModel(
                     }
                     loadData()
                 }
-                is AppResult.Error -> {
-                    _uiState.update { it.copy(isSubmitting = false, errorMessage = result.message) }
-                }
+                is AppResult.Error -> onActionFailed(incident.id, result)
             }
         }
     }
@@ -280,6 +346,7 @@ class DesktopManagerIncidentsViewModel(
         val incident = state.selectedIncident ?: return
         if (state.isSubmitting) return
 
+        refreshJob?.cancel()
         scope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, actionMessage = null) }
             when (val result = unassignTechnician(incident.id, technicianId)) {
@@ -292,9 +359,7 @@ class DesktopManagerIncidentsViewModel(
                     }
                     loadData()
                 }
-                is AppResult.Error -> {
-                    _uiState.update { it.copy(isSubmitting = false, errorMessage = result.message) }
-                }
+                is AppResult.Error -> onActionFailed(incident.id, result)
             }
         }
     }
@@ -304,6 +369,7 @@ class DesktopManagerIncidentsViewModel(
         val incident = state.selectedIncident ?: return
         if (state.isSubmitting) return
 
+        refreshJob?.cancel()
         scope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, actionMessage = null) }
             val request = TransitionIncidentRequest(state = IncidentStates.CLOSED)
@@ -317,9 +383,7 @@ class DesktopManagerIncidentsViewModel(
                     }
                     loadData()
                 }
-                is AppResult.Error -> {
-                    _uiState.update { it.copy(isSubmitting = false, errorMessage = result.message) }
-                }
+                is AppResult.Error -> onActionFailed(incident.id, result)
             }
         }
     }
@@ -338,6 +402,7 @@ class DesktopManagerIncidentsViewModel(
             return
         }
 
+        refreshJob?.cancel()
         scope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null, actionMessage = null) }
             val request = CreateResponseRequest(
@@ -355,10 +420,17 @@ class DesktopManagerIncidentsViewModel(
                     }
                     loadSelectedDetail(incident.id)
                 }
-                is AppResult.Error -> {
-                    _uiState.update { it.copy(isSubmitting = false, errorMessage = result.message) }
-                }
+                is AppResult.Error -> onActionFailed(incident.id, result)
             }
+        }
+    }
+
+    private fun onActionFailed(incidentId: Int, error: AppResult.Error) {
+        listError = null
+        _uiState.update { it.copy(isSubmitting = false, errorMessage = error.message) }
+        // A refusal means someone else may have changed the incident, so the offered actions can be out of date.
+        if (error is AppResult.Rejected && _uiState.value.selectedIncident?.id == incidentId) {
+            loadSelectedDetail(incidentId)
         }
     }
 

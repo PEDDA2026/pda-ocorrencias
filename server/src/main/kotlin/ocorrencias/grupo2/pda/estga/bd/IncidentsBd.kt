@@ -245,11 +245,13 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
         )
     }
 
-    val technicians = chamarFuncao("fn_incident_assigned_technicians", id) { rs ->
+    val technicians = chamarFuncao("fn_incident_assigned_technicians", id, userId) { rs ->
         AssignedTechnicianDto(
             id = rs.getInt("id"),
             technicianId = rs.getInt("technician_id"),
             technicianName = rs.getString("technician_name"),
+            entityName = rs.getString("entity_name"),
+            isOwnEntity = rs.getBoolean("is_own_entity"),
         )
     }
 

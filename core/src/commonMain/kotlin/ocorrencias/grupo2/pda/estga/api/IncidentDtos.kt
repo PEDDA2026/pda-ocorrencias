@@ -50,7 +50,10 @@ data class IncidentDetailDto(
 data class AssignedTechnicianDto(
     val id: Int,
     val technicianId: Int,
-    val technicianName: String
+    val technicianName: String,
+    val entityName: String? = null,
+    /** Whether the technician belongs to the entity of whoever asked for the incident. */
+    val isOwnEntity: Boolean = false,
 )
 
 @Serializable

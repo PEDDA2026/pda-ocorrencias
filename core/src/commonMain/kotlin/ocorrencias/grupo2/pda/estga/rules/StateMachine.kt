@@ -19,16 +19,21 @@ data class Transition(
 )
 
 /**
- * Single source of truth for allowed incident state transitions, expressed as data.
+ * The steps that take an incident forward to its end, expressed as data.
  *
  * Uses the canonical `state.state` and `roles.role` values stored in PostgreSQL
- * ([IncidentStates] and [UserRoles]) and mirrors `pr_transition_incident`, which also checks
- * that the technician is assigned and that the entity is responsible for the incident:
+ * ([IncidentStates] and [UserRoles]):
  * - `REPORTADA` -> `TÉCNICO ATRIBUÍDO`: entity manager, who selects the technician.
  * - `TÉCNICO ATRIBUÍDO` -> `EM ANÁLISE`: technician.
  * - `EM ANÁLISE` -> `FECHADA`: entity manager.
  *
- * No state can be skipped or undone, and no other role changes states.
+ * `pr_transition_incident` has the final say and accepts more than these steps. Several entities can work
+ * on the same incident, which has a single state, the one closest to the end (`state.weight`):
+ * - An entity the incident is routed to, or with a technician on it, assigns technicians in any open state.
+ *   The state never goes back because of that.
+ * - An entity with a technician on the incident closes it, for all of them, from any open state. If nobody
+ *   took it on, so can an entity it is routed to.
+ * - An assigned technician goes back to `TÉCNICO ATRIBUÍDO` only without technicians of another entity.
  */
 object StateMachine {
     val EDITABLE_STATES: Set<String> = setOf(IncidentStates.REPORTED)

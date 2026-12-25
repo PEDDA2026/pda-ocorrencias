@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,11 +48,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ocorrencias.grupo2.pda.estga.api.AssignedTechnicianDto
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.EntityTechnicianSummaryDto
 import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
@@ -233,7 +237,17 @@ fun DesktopManagerIncidentsScreen(
                     }
 
                     else -> {
+                        // The list keeps the first visible key in place, which would leave an incident that
+                        // arrives on top out of sight.
+                        val listState = rememberLazyListState()
+                        val isAtTop = Snapshot.withoutReadObservation {
+                            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                        }
+                        if (isAtTop) {
+                            SideEffect { listState.requestScrollToItem(0) }
+                        }
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -243,6 +257,7 @@ fun DesktopManagerIncidentsScreen(
                                     incident = incident,
                                     onClick = { viewModel.onIncidentSelected(incident) },
                                     border = if (isSelected) BorderStroke(1.dp, Color.Black) else null,
+                                    isNew = incident.id in uiState.newIncidentIds,
                                 )
                             }
                         }
@@ -342,6 +357,31 @@ private fun CategoryFilterDropdown(
     }
 }
 
+/** What the server accepts from an entity manager on an incident. */
+internal data class ManagerIncidentActions(
+    val canAssign: Boolean,
+    val hasOwnTechnician: Boolean,
+    val canRespond: Boolean,
+    val canClose: Boolean,
+    val removableTechnicianIds: Set<Int>,
+)
+
+internal fun managerIncidentActions(
+    stateCode: String,
+    assignedTechnicians: List<AssignedTechnicianDto>,
+): ManagerIncidentActions {
+    val isOpen = stateCode != IncidentStates.CLOSED
+    val ownIds = assignedTechnicians.filter { it.isOwnEntity }.map { it.technicianId }.toSet()
+    val hasOwn = ownIds.isNotEmpty()
+    return ManagerIncidentActions(
+        canAssign = isOpen,
+        hasOwnTechnician = hasOwn,
+        canRespond = isOpen && hasOwn,
+        canClose = isOpen && (hasOwn || assignedTechnicians.isEmpty()),
+        removableTechnicianIds = if (isOpen) ownIds else emptySet(),
+    )
+}
+
 @Composable
 internal fun ManagerIncidentDetailPanel(
     incident: IncidentFeedItem,
@@ -362,13 +402,12 @@ internal fun ManagerIncidentDetailPanel(
 ) {
     val resolvedState = detail?.state?.let(IncidentStateUi::fromDto) ?: incident.state
     val stateCode = IncidentStates.normalize(detail?.state?.state ?: incident.state.dbCode)
-    val isClosed = stateCode == IncidentStates.CLOSED
-    val canAddTechnician = stateCode == IncidentStates.REPORTED || stateCode == IncidentStates.ASSIGNED_TECHNICIAN
     val assignedTechnicians = detail?.assignedTechnicians.orEmpty()
     val assignedIds = assignedTechnicians.map { it.technicianId }.toSet()
     val availableToAssign = technicians.filter { it.id !in assignedIds }
-    val hasAssignedTechnicians = assignedTechnicians.isNotEmpty()
-    val canRespond = hasAssignedTechnicians && !isClosed
+    val actions = managerIncidentActions(stateCode, assignedTechnicians)
+    val isClosed = stateCode == IncidentStates.CLOSED
+    val canRespond = actions.canRespond
     val validations = detail?.validationsCount ?: incident.validationsCount
     val invalidations = detail?.invalidationsCount ?: 0
     val relevance = detail?.interactionsCount ?: incident.likesCount
@@ -432,7 +471,8 @@ internal fun ManagerIncidentDetailPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StateBadge(state = resolvedState)
-                if (!isClosed) {
+                // Without the detail it is unknown whether another entity has technicians here.
+                if (detail != null && actions.canClose) {
                     Button(
                         onClick = onCloseIncidentClick,
                         enabled = !isSubmitting,
@@ -650,16 +690,20 @@ internal fun ManagerIncidentDetailPanel(
                                     containerColor = Color(0xFFEDE9FE),
                                     iconTint = cor_tecnico_atribuido,
                                 )
-                                Text(
-                                    text = assigned.technicianName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cor_preto,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (!isClosed) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = assigned.technicianName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cor_preto,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    assigned.entityName?.let {
+                                        Text(text = it, fontSize = 11.sp, color = cor_texto_secundario)
+                                    }
+                                }
+                                if (assigned.technicianId in actions.removableTechnicianIds) {
                                     TextButton(
                                         onClick = { onUnassignTechnicianClick(assigned.technicianId) },
                                         enabled = !isSubmitting,
@@ -679,7 +723,7 @@ internal fun ManagerIncidentDetailPanel(
                 }
             }
 
-            if (canAddTechnician) {
+            if (actions.canAssign) {
                 HorizontalDivider(color = cor_fundo_feed)
 
                 if (technicians.isEmpty()) {
@@ -764,7 +808,7 @@ internal fun ManagerIncidentDetailPanel(
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.height(40.dp),
                         ) {
-                            val label = if (hasAssignedTechnicians) "Adicionar" else "Atribuir"
+                            val label = if (actions.hasOwnTechnician) "Adicionar" else "Atribuir"
                             Text(
                                 text = if (isSubmitting) "A atribuir..." else label,
                                 fontWeight = FontWeight.SemiBold,
