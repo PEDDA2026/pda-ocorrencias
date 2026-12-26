@@ -1,8 +1,5 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,15 +48,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -79,8 +72,8 @@ import ocorrencias.grupo2.pda.estga.components.IncidentPhotoGallery
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.StateBadge
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionRequester
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
-import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailState
 import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailViewModel
 import ocorrencias.grupo2.pda.estga.presentation.incidents.ProximityStatus
@@ -116,33 +109,9 @@ fun IncidentDetailScreen(
     onResponsesClick: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
-    val tracker = remember(context) { LocationTracker(context.applicationContext) }
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        val action = pendingAction
-        pendingAction = null
-        if (action != null) {
-            action()
-        } else {
-            viewModel.refreshDistance()
-        }
-    }
-
-    fun triggerWithLocation(action: () -> Unit) {
-        if (tracker.hasPermission()) {
-            action()
-        } else {
-            pendingAction = action
-            permissions.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
-        }
-    }
+    val locationRequester = rememberLocationPermissionRequester(
+        onDeniedMessage = viewModel::showActionError,
+    )
 
     IncidentDetailContent(
         uiState = uiState,
@@ -152,9 +121,30 @@ fun IncidentDetailScreen(
         onViewOnMapClick = onViewOnMapClick,
         onResponsesClick = onResponsesClick,
         onToggleRelevantClick = viewModel::toggleRelevant,
-        onActivateLocationClick = { triggerWithLocation(viewModel::refreshDistance) },
-        onValidateClick = { triggerWithLocation(viewModel::validateIncident) },
-        onInvalidateClick = { triggerWithLocation(viewModel::invalidateIncident) },
+        onActivateLocationClick = {
+            locationRequester.run(
+                requirePrecise = false,
+                rationaleMessage = "Permite a localização para ver a tua distância à ocorrência.",
+            ) {
+                viewModel.refreshDistance(showErrorOnFailure = true)
+            }
+        },
+        onValidateClick = {
+            locationRequester.run(
+                requirePrecise = true,
+                rationaleMessage = "É preciso localização precisa para validar ocorrências.",
+            ) {
+                viewModel.validateIncident()
+            }
+        },
+        onInvalidateClick = {
+            locationRequester.run(
+                requirePrecise = true,
+                rationaleMessage = "É preciso localização precisa para invalidar ocorrências.",
+            ) {
+                viewModel.invalidateIncident()
+            }
+        },
     )
 }
 

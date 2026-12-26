@@ -10,7 +10,8 @@ import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
-import ocorrencias.grupo2.pda.estga.incidents.UserLocation
+import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -25,7 +26,7 @@ class ReportIncidentViewModelTest {
 
     private val sent = mutableListOf<Pair<CreateIncidentRequest, List<LocalPhoto>>>()
     private val saved = mutableListOf<Pair<CreateIncidentRequest, List<LocalPhoto>>>()
-    private var location: UserLocation? = UserLocation(latitude = 40.6, longitude = -8.6)
+    private var location: LocationResult = LocationResult.Success(Coordinate(lat = 40.6, lon = -8.6))
     private var result: AppResult<CreateIncidentResponse> = AppResult.Success(CreateIncidentResponse(42))
     private var canSave = true
     private val photo = LocalPhoto(byteArrayOf(1), "image/jpeg")
@@ -121,11 +122,32 @@ class ReportIncidentViewModelTest {
         assertNotNull(form.uiState.value.errorMessage)
 
         form.onTitleChanged("Buraco na estrada")
-        location = null
+        location = LocationResult.NoSignal
         form.reportIncident()
-        assertNotNull(form.uiState.value.errorMessage)
+        assertEquals(LocationResult.NO_SIGNAL_MESSAGE, form.uiState.value.errorMessage)
 
         assertFalse(form.uiState.value.submitted)
+        assertTrue(sent.isEmpty() && saved.isEmpty())
+    }
+
+    @Test
+    fun `distinct location failures show distinct messages and do not submit`() {
+        val cases = listOf(
+            LocationResult.PermissionDenied to LocationResult.PERMISSION_DENIED_MESSAGE,
+            LocationResult.PrecisePermissionRequired to LocationResult.PRECISE_PERMISSION_REQUIRED_MESSAGE,
+            LocationResult.LocationDisabled to LocationResult.LOCATION_DISABLED_MESSAGE,
+            LocationResult.NoSignal to LocationResult.NO_SIGNAL_MESSAGE,
+        )
+
+        for ((failure, expectedMessage) in cases) {
+            location = failure
+            val form = filledForm()
+
+            form.reportIncident()
+
+            assertFalse(form.uiState.value.submitted)
+            assertEquals(expectedMessage, form.uiState.value.errorMessage)
+        }
         assertTrue(sent.isEmpty() && saved.isEmpty())
     }
 }

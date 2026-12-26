@@ -50,9 +50,8 @@ import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
 import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
-import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
-import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionRequester
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.incidents.UserLocation
 import ocorrencias.grupo2.pda.estga.map.MapViewport
@@ -75,35 +74,37 @@ internal fun IncidentsMapContent(
     val context = LocalContext.current
     val tracker = remember(context) { LocationTracker(context.applicationContext) }
     val scope = rememberCoroutineScope()
-    var aLocalizar by remember { mutableStateOf(false) }
 
     fun centrarNoDispositivo() {
-        if (aLocalizar) return
-        aLocalizar = true
-        scope.launch {
-            val location = try {
-                tracker.currentLocation()
-            } finally {
-                aLocalizar = false
-            }
-            if (location != null) {
-                mapViewModel.updateUserLocation(location)
-                feedViewModel.updateUserLocation(Coordinate(lat = location.latitude, lon = location.longitude))
-            } else {
-                snackbar.showSnackbar(
-                    message = "Localização indisponível. Confirma se está ativa e tenta novamente.",
-                    duration = SnackbarDuration.Long,
+        when (val result = tracker.lastKnownLocation()) {
+            is LocationResult.Success -> {
+                val coordinate = result.coordinate
+                mapViewModel.updateUserLocation(
+                    UserLocation(coordinate.lat, coordinate.lon, result.accuracyMeters),
                 )
+                feedViewModel.updateUserLocation(coordinate)
+            }
+            LocationResult.NoSignal -> {
+                scope.launch {
+                    snackbar.showSnackbar(
+                        message = LocationResult.MAP_NO_SIGNAL_MESSAGE,
+                        duration = SnackbarDuration.Long,
+                    )
+                }
+            }
+            else -> {
+                scope.launch {
+                    snackbar.showSnackbar(
+                        message = result.toErrorMessage(),
+                        duration = SnackbarDuration.Long,
+                    )
+                }
             }
         }
     }
 
-    val locationGate = rememberLocationPermissionGate(snackbar) { action ->
-        when (action) {
-            PendingLocationAction.ToggleNearMe -> feedViewModel.toggleNearMe()
-            is PendingLocationAction.SelectRadius -> feedViewModel.selectRadiusMeters(action.meters)
-            PendingLocationAction.CenterMap -> centrarNoDispositivo()
-        }
+    val locationRequester = rememberLocationPermissionRequester { message ->
+        scope.launch { snackbar.showSnackbar(message) }
     }
 
     LaunchedEffect(feedState.filter.lat, feedState.filter.lon) {
@@ -131,7 +132,13 @@ internal fun IncidentsMapContent(
                 if (feedState.filter.nearMe) {
                     feedViewModel.toggleNearMe()
                 } else {
-                    locationGate.run(PendingLocationAction.ToggleNearMe)
+                    locationRequester.run(
+                        requirePrecise = false,
+                        rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
+                        deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
+                    ) {
+                        feedViewModel.toggleNearMe()
+                    }
                 }
             },
             onSelectCategory = feedViewModel::selectCategory,
@@ -139,7 +146,13 @@ internal fun IncidentsMapContent(
                 if (meters == null || (feedState.filter.lat != null && feedState.filter.lon != null)) {
                     feedViewModel.selectRadiusMeters(meters)
                 } else {
-                    locationGate.run(PendingLocationAction.SelectRadius(meters))
+                    locationRequester.run(
+                        requirePrecise = false,
+                        rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
+                        deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
+                    ) {
+                        feedViewModel.selectRadiusMeters(meters)
+                    }
                 }
             },
             onToggleIncludeClosed = feedViewModel::toggleIncludeClosed,
@@ -462,8 +475,14 @@ internal fun IncidentsMapContent(
                         modifier = Modifier
                             .size(38.dp)
                             .semantics { contentDescription = "Centrar na minha localização" }
-                            .clickable(enabled = !aLocalizar) {
-                                locationGate.run(PendingLocationAction.CenterMap)
+                            .clickable {
+                                locationRequester.run(
+                                    requirePrecise = false,
+                                    rationaleMessage = "Permite a localização para centrar o mapa na tua posição.",
+                                    deniedMessage = "Sem permissão, o mapa não consegue centrar-se na tua posição.",
+                                ) {
+                                    centrarNoDispositivo()
+                                }
                             },
                         shape = RoundedCornerShape(8.dp),
                         color = Color.White,
