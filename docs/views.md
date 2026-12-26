@@ -51,7 +51,9 @@ O projeto segue rigorosamente os princípios de **Orientação a Objetos (POO)**
   - Carrossel horizontal de até 6 fotos default (`PhotosApi.DEFAULT_REF`).
   - Informações completas (categoria, descrição, local, autor, encaminhamento, validações, voto e distância).
   - Botões *"Invalidar"* e *"Validar"*.
-- [x] **Respostas à Ocorrência** (`IncidentResponseScreen` + `IncidentResponseViewModel`): Visualização da resposta da entidade técnica com nome do técnico, entidade, texto e fotos.
+  - Botão *"Editar"* para o autor, só em *"REPORTADA"*.
+- [x] **Editar ocorrência** (`ReportIncidentScreen` + `ReportIncidentViewModel` em modo de edição): O mesmo formulário do reporte, preenchido com título, descrição e categorias; só envia o que mudou. A posição e as fotos não se editam.
+- [x] **Respostas à Ocorrência** (`IncidentResponseScreen` + `IncidentDetailViewModel`): Todas as respostas da ocorrência, cada uma com autor, entidade, data, texto e fotos.
 
 ### G. Portal do Técnico (`ocorrencias.grupo2.pda.estga.technician`)
 - [x] **Tarefas do Técnico** (`TechTasksScreen` + `FeedViewModel`): Tarefas atribuídas vindas do servidor, divididas em *"Por resolver"* e *"Concluídas"*, com pesquisa e filtros.
