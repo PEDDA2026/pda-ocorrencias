@@ -10,6 +10,8 @@ import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
+import ocorrencias.grupo2.pda.estga.api.IncidentDetailDto
+import ocorrencias.grupo2.pda.estga.api.UpdateIncidentRequest
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
 import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.incidents.Category
@@ -29,32 +31,80 @@ data class ReportIncidentState(
     val submitted: Boolean = false,
     val savedForLater: Boolean = false,
     val errorMessage: String? = null,
+    val isEditing: Boolean = false,
+    /** A editar, o formulário só está pronto depois de carregar a ocorrência. */
+    val isReady: Boolean = true,
+    val loadErrorMessage: String? = null,
+) {
+    val showsTitleError: Boolean get() = title.isNotBlank() && !IncidentValidation.isValidTitle(title)
+
+    // A validação de uma edição aplica as regras do título e das categorias sem pedir a posição.
+    val canSubmit: Boolean
+        get() = isReady && !isSubmitting && !submitted &&
+            IncidentValidation.validate(
+                UpdateIncidentRequest(title = title, categoryIds = selectedCategoryIds.toList()),
+            ).isEmpty()
+}
+
+/** O que o formulário precisa para editar uma ocorrência já reportada, em vez de criar uma nova. */
+class IncidentEdit(
+    val loadIncident: suspend () -> AppResult<IncidentDetailDto>,
+    val updateIncident: suspend (UpdateIncidentRequest) -> AppResult<Unit>,
+    val onIncidentChanged: () -> Unit,
 )
 
 /**
- * Formulário de reportar. [saveForLater] guarda o pedido para envio posterior e devolve `false`
- * se não o conseguir guardar.
+ * Formulário de reportar ou, com [edit], de editar. [saveForLater] guarda o pedido para envio posterior
+ * e devolve `false` se não o conseguir guardar.
  */
 class ReportIncidentViewModel(
     private val listCategories: suspend () -> AppResult<List<CategoryDto>>,
     private val currentLocation: suspend () -> LocationResult,
     private val createIncident: suspend (CreateIncidentRequest, List<LocalPhoto>) -> AppResult<CreateIncidentResponse>,
     private val saveForLater: suspend (CreateIncidentRequest, List<LocalPhoto>) -> Boolean,
+    private val edit: IncidentEdit? = null,
 ) : ViewModelBase() {
 
     // O mesmo em todas as tentativas deste formulário e na fila, para o servidor não criar duplicados.
     private val clientId = UUID.randomUUID().toString()
 
-    private val _uiState = MutableStateFlow(ReportIncidentState())
+    private val _uiState = MutableStateFlow(ReportIncidentState(isEditing = edit != null, isReady = edit == null))
     val uiState: StateFlow<ReportIncidentState> = _uiState.asStateFlow()
+
+    // A ocorrência como veio do servidor, para só enviar o que mudou.
+    private var original: IncidentDetailDto? = null
 
     init {
         loadCategories()
+        loadIncident()
+    }
+
+    fun loadIncident() {
+        val edit = edit ?: return
+        if (_uiState.value.isReady) return
+        scope.launch {
+            _uiState.update { it.copy(loadErrorMessage = null) }
+            when (val result = edit.loadIncident()) {
+                is AppResult.Success -> {
+                    val incident = result.data
+                    original = incident
+                    _uiState.update { state ->
+                        state.copy(
+                            isReady = true,
+                            title = incident.title,
+                            description = incident.description,
+                            selectedCategoryIds = incident.categories.map { it.id }.toSet(),
+                        )
+                    }
+                }
+                is AppResult.Error -> _uiState.update { it.copy(loadErrorMessage = result.message) }
+            }
+        }
     }
 
     fun loadCategories() {
         scope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             when (val result = listCategories()) {
                 is AppResult.Success -> {
                     val categories = result.data.map { Category(it.id, it.category, it.validationRadius) }
@@ -111,11 +161,19 @@ class ReportIncidentViewModel(
         _uiState.update { it.copy(errorMessage = message) }
     }
 
-    fun reportIncident() {
+    fun reportIncident() = send { submit() }
+
+    fun saveChanges() {
+        val edit = edit ?: return
+        val incident = original ?: return
+        send { update(edit, incident) }
+    }
+
+    private fun send(attempt: suspend () -> Outcome) {
         if (_uiState.value.isSubmitting || _uiState.value.submitted) return
         scope.launch {
             _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
-            val outcome = submit()
+            val outcome = attempt()
             _uiState.update {
                 it.copy(
                     isSubmitting = false,
@@ -151,6 +209,35 @@ class ReportIncidentViewModel(
             is AppResult.Success -> Outcome.Sent
             is AppResult.NoConnection ->
                 if (saveForLater(request, state.photos)) Outcome.SavedForLater else Outcome.Failed(result.message)
+            is AppResult.Error -> Outcome.Failed(result.message)
+        }
+    }
+
+    private suspend fun update(edit: IncidentEdit, incident: IncidentDetailDto): Outcome {
+        val state = _uiState.value
+        val title = state.title.trim()
+        val description = state.description.trim()
+        val request = UpdateIncidentRequest(
+            title = title.takeIf { it != incident.title },
+            description = description.takeIf { it != incident.description.trim() },
+            categoryIds = state.selectedCategoryIds
+                .takeIf { selected -> selected != incident.categories.map { it.id }.toSet() }
+                ?.toList(),
+        )
+        if (request == UpdateIncidentRequest()) return Outcome.Sent
+        val errors = IncidentValidation.validate(request)
+        if (errors.isNotEmpty()) return Outcome.Failed(errors.joinToString(" ") { it.message })
+
+        return when (val result = edit.updateIncident(request)) {
+            is AppResult.Success -> {
+                edit.onIncidentChanged()
+                Outcome.Sent
+            }
+            is AppResult.Rejected -> {
+                // Por exemplo, a ocorrência já foi assumida: o detalhe tem de deixar de mostrar "Editar".
+                edit.onIncidentChanged()
+                Outcome.Failed(result.message)
+            }
             is AppResult.Error -> Outcome.Failed(result.message)
         }
     }
