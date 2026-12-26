@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.api.PhotoSource
 import ocorrencias.grupo2.pda.estga.api.PhotosApi
+import ocorrencias.grupo2.pda.estga.api.ResponseDto
 import ocorrencias.grupo2.pda.estga.common.RelativeTimeFormatter
 import ocorrencias.grupo2.pda.estga.common.TimeFormatter
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
@@ -32,14 +33,24 @@ import ocorrencias.grupo2.pda.estga.theme.cor_light_green
 import ocorrencias.grupo2.pda.estga.theme.cor_preto
 import ocorrencias.grupo2.pda.estga.theme.cor_primaria
 import ocorrencias.grupo2.pda.estga.theme.cor_texto_secundario
+import kotlin.time.Instant
 
 data class ResponseItem(
     val id: Int,
     val authorName: String,
-    val authorRole: String,
+    val authorEntity: String?,
     val description: String,
     val createdAtMillis: Long,
     val photoRefs: List<String> = emptyList(),
+)
+
+fun ResponseDto.toResponseItem(): ResponseItem = ResponseItem(
+    id = id,
+    authorName = userName,
+    authorEntity = entityName,
+    description = description,
+    createdAtMillis = Instant.parse(dateIso8601).toEpochMilliseconds(),
+    photoRefs = photos,
 )
 
 class ResponsesBlockComponent(
@@ -125,9 +136,9 @@ class ResponsesBlockComponent(
                             fontWeight = FontWeight.SemiBold,
                             color = cor_preto,
                         )
-                        if (response.authorRole.isNotBlank()) {
+                        response.authorEntity?.let { entity ->
                             Text(
-                                text = response.authorRole,
+                                text = entity,
                                 fontSize = 12.sp,
                                 color = cor_primaria,
                                 fontWeight = FontWeight.Medium,
@@ -225,7 +236,7 @@ private fun ResponsesBlockNormalPreview() {
                     ResponseItem(
                         id = 1,
                         authorName = "Técnico CM Aveiro 1",
-                        authorRole = "TECNICO",
+                        authorEntity = "Câmara Municipal de Aveiro",
                         description = "Equipa no local a sinalizar o buraco e preparar reparação do piso.",
                         createdAtMillis = PREVIEW_NOW - 2 * 3_600_000L,
                         photoRefs = listOf("resp_1_a.jpg", "resp_1_b.jpg"),
@@ -233,7 +244,7 @@ private fun ResponsesBlockNormalPreview() {
                     ResponseItem(
                         id = 2,
                         authorName = "Gestor CM Aveiro 1",
-                        authorRole = "GESTOR_ENTIDADE",
+                        authorEntity = "Câmara Municipal de Aveiro",
                         description = "Intervenção agendada para hoje à tarde.",
                         createdAtMillis = PREVIEW_NOW - 5 * 60_000L,
                     ),

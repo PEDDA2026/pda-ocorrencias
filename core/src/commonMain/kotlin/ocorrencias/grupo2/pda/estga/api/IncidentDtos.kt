@@ -64,7 +64,8 @@ data class ResponseDto(
     val userId: Int,
     val userName: String,
     val userRole: String,
-    val photos: List<String>
+    val photos: List<String>,
+    val entityName: String? = null,
 )
 
 @Serializable
