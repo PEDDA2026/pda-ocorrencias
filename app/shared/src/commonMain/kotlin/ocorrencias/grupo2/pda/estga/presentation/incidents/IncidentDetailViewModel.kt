@@ -123,9 +123,8 @@ class IncidentDetailViewModel(
     private val submitValidation: suspend (Int, ValidateIncidentRequest) -> AppResult<ValidationsCountDto>,
     private val submitInvalidation: suspend (Int, ValidateIncidentRequest) -> AppResult<InvalidationsCountDto>,
     private val submitInteraction: suspend (Int, Boolean) -> AppResult<InteractionsCountDto>,
-    private val currentLocation: suspend () -> Coordinate? = { null },
-    private val currentLocationResult: (suspend () -> LocationResult)? = null,
-    private val lastKnownLocationResult: (suspend () -> LocationResult)? = null,
+    private val currentLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
+    private val lastKnownLocation: suspend () -> LocationResult = currentLocation,
     private val currentUserId: () -> Int? = { null },
     private val currentUserRole: () -> String? = { null },
     private val onEdit: (Int) -> Unit = {},
@@ -137,9 +136,8 @@ class IncidentDetailViewModel(
         incidentId: Int? = null,
         incidentsApi: IncidentsApi = IncidentsApi(ApiClient.default),
         session: () -> Session? = { null },
-        currentLocation: suspend () -> Coordinate? = { null },
-        currentLocationResult: (suspend () -> LocationResult)? = null,
-        lastKnownLocationResult: (suspend () -> LocationResult)? = null,
+        currentLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
+        lastKnownLocation: suspend () -> LocationResult = currentLocation,
         onEdit: (Int) -> Unit = {},
         nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -150,8 +148,7 @@ class IncidentDetailViewModel(
         submitInvalidation = incidentsApi::invalidateIncident,
         submitInteraction = incidentsApi::setInteraction,
         currentLocation = currentLocation,
-        currentLocationResult = currentLocationResult,
-        lastKnownLocationResult = lastKnownLocationResult,
+        lastKnownLocation = lastKnownLocation,
         currentUserId = { session()?.user?.id },
         currentUserRole = { session()?.user?.role },
         onEdit = onEdit,
@@ -219,24 +216,18 @@ class IncidentDetailViewModel(
         if (state.incidentLat == null || state.incidentLon == null) return
 
         scope.launch {
-            val provider = lastKnownLocationResult ?: currentLocationResult
-            if (provider != null) {
-                when (val result = provider()) {
-                    is LocationResult.Success -> {
-                        updateDistance(result.coordinate)
-                        if (showErrorOnFailure) {
-                            _uiState.update { it.copy(actionErrorMessage = null) }
-                        }
-                    }
-                    else -> {
-                        if (showErrorOnFailure) {
-                            showActionError(result.toErrorMessage())
-                        }
+            when (val result = lastKnownLocation()) {
+                is LocationResult.Success -> {
+                    updateDistance(result.coordinate)
+                    if (showErrorOnFailure) {
+                        _uiState.update { it.copy(actionErrorMessage = null) }
                     }
                 }
-            } else {
-                val position = currentLocation() ?: return@launch
-                updateDistance(position)
+                else -> {
+                    if (showErrorOnFailure) {
+                        showActionError(result.toErrorMessage())
+                    }
+                }
             }
         }
     }
@@ -508,31 +499,16 @@ class IncidentDetailViewModel(
                 )
             }
 
-            val position = explicitPosition ?: run {
-                val provider = currentLocationResult
-                if (provider != null) {
-                    when (val result = provider()) {
-                        is LocationResult.Success -> result.coordinate
-                        else -> {
-                            _uiState.update {
-                                it.copy(
-                                    submittingVoteAction = null,
-                                    actionErrorMessage = result.toErrorMessage(),
-                                )
-                            }
-                            return@launch
-                        }
+            val position = explicitPosition ?: when (val result = currentLocation()) {
+                is LocationResult.Success -> result.coordinate
+                else -> {
+                    _uiState.update {
+                        it.copy(
+                            submittingVoteAction = null,
+                            actionErrorMessage = result.toErrorMessage(),
+                        )
                     }
-                } else {
-                    currentLocation() ?: run {
-                        _uiState.update {
-                            it.copy(
-                                submittingVoteAction = null,
-                                actionErrorMessage = "Não foi possível obter a tua localização. Ativa o GPS e tenta novamente.",
-                            )
-                        }
-                        return@launch
-                    }
+                    return@launch
                 }
             }
 

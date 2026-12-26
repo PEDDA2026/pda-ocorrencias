@@ -21,6 +21,7 @@ import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentMapper
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
+import kotlin.time.Clock
 
 enum class FeedMode {
     LIST,
@@ -48,34 +49,34 @@ data class FeedState(
 class FeedViewModel(
     private val listIncidents: suspend (IncidentFilter, Int, Int) -> AppResult<Page<IncidentSummaryDto>>,
     private val listCategories: suspend () -> AppResult<List<CategoryDto>> = { AppResult.Success(emptyList()) },
-    private val currentLocation: suspend () -> Coordinate? = { null },
-    private val lastKnownLocation: (suspend () -> LocationResult)? = null,
+    private val lastKnownLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
     pendingCount: StateFlow<Int> = MutableStateFlow(0),
     private val pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
     private val searchDebounceMs: Long = DEFAULT_SEARCH_DEBOUNCE_MS,
     private val refreshIntervalMs: Long = DEFAULT_REFRESH_INTERVAL_MS,
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModelBase(dispatcher) {
 
     constructor(
         api: IncidentsApi,
         listCategories: suspend () -> AppResult<List<CategoryDto>> = api::listCategories,
-        currentLocation: suspend () -> Coordinate? = { null },
-        lastKnownLocation: (suspend () -> LocationResult)? = null,
+        lastKnownLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
         pendingCount: StateFlow<Int> = MutableStateFlow(0),
         pageSize: Int = IncidentFilter.DEFAULT_PAGE_SIZE,
         searchDebounceMs: Long = DEFAULT_SEARCH_DEBOUNCE_MS,
         refreshIntervalMs: Long = DEFAULT_REFRESH_INTERVAL_MS,
+        nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     ) : this(
         listIncidents = api::getIncidents,
         listCategories = listCategories,
-        currentLocation = currentLocation,
         lastKnownLocation = lastKnownLocation,
         pendingCount = pendingCount,
         pageSize = pageSize,
         searchDebounceMs = searchDebounceMs,
         refreshIntervalMs = refreshIntervalMs,
+        nowMillis = nowMillis,
         dispatcher = dispatcher,
     )
 
@@ -85,6 +86,7 @@ class FeedViewModel(
     private var loadedPages = 0
     private var generation = 0L
     private var userLocation: Coordinate? = null
+    private var userLocationUpdatedAtMs: Long? = null
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
     private var searchJob: Job? = null
@@ -102,7 +104,7 @@ class FeedViewModel(
             }
         }
         scope.launch {
-            val location = readLocationOrNull()
+            val location = (lastKnownLocation() as? LocationResult.Success)?.coordinate
             if (location != null && userLocation == null) {
                 updateUserLocation(location)
             }
@@ -120,6 +122,7 @@ class FeedViewModel(
 
     fun updateUserLocation(location: Coordinate) {
         userLocation = location
+        userLocationUpdatedAtMs = nowMillis()
         _uiState.update { current ->
             if (current.incidents.isEmpty()) {
                 current
@@ -181,27 +184,30 @@ class FeedViewModel(
                     val filterLon = newFilter.lon
                     if (filterLat != null && filterLon != null) {
                         userLocation = Coordinate(lat = filterLat, lon = filterLon)
+                        userLocationUpdatedAtMs = nowMillis()
                         newFilter.copy(
                             nearMe = true,
                             order = IncidentSortOrder.DISTANCE,
                         )
                     } else {
-                        val location = userLocation ?: when (val result = readLocationForFilter()) {
-                            is FilterLocationOutcome.Resolved -> result.coordinate
-                            is FilterLocationOutcome.Unavailable -> {
-                                if (currentGen != generation) return@launch
-                                _uiState.update {
-                                    it.copy(
-                                        isLoading = false,
-                                        isLoadingMore = false,
-                                        errorMessage = result.message,
-                                    )
-                                }
-                                return@launch
-                            }
-                        }
+                        val result = lastKnownLocation()
                         if (currentGen != generation) return@launch
-                        userLocation = location
+                        val location = when (result) {
+                            is LocationResult.Success -> result.coordinate
+                            LocationResult.NoSignal -> freshFallbackUserLocation()
+                            else -> null
+                        }
+                        if (location == null) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isLoadingMore = false,
+                                    errorMessage = result.toErrorMessage(),
+                                )
+                            }
+                            return@launch
+                        }
+                        updateUserLocation(location)
                         newFilter.copy(
                             nearMe = true,
                             lat = location.lat,
@@ -410,32 +416,10 @@ class FeedViewModel(
         }
     }
 
-    private suspend fun readLocationOrNull(): Coordinate? =
-        if (lastKnownLocation != null) {
-            (lastKnownLocation.invoke() as? LocationResult.Success)?.coordinate
-        } else {
-            currentLocation()
-        }
-
-    private suspend fun readLocationForFilter(): FilterLocationOutcome {
-        val provider = lastKnownLocation
-        if (provider != null) {
-            return when (val result = provider()) {
-                is LocationResult.Success -> FilterLocationOutcome.Resolved(result.coordinate)
-                else -> FilterLocationOutcome.Unavailable(result.toErrorMessage())
-            }
-        }
-        val coord = currentLocation()
-        return if (coord != null) {
-            FilterLocationOutcome.Resolved(coord)
-        } else {
-            FilterLocationOutcome.Unavailable(LOCATION_UNAVAILABLE_MESSAGE)
-        }
-    }
-
-    private sealed interface FilterLocationOutcome {
-        data class Resolved(val coordinate: Coordinate) : FilterLocationOutcome
-        data class Unavailable(val message: String) : FilterLocationOutcome
+    private fun freshFallbackUserLocation(): Coordinate? {
+        val cached = userLocation ?: return null
+        val updatedAt = userLocationUpdatedAtMs ?: return null
+        return if (nowMillis() - updatedAt <= USER_LOCATION_FALLBACK_MAX_AGE_MS) cached else null
     }
 
     private fun AppResult.Error.toDisplayMessage(): String = when (this) {
@@ -446,7 +430,7 @@ class FeedViewModel(
     companion object {
         const val DEFAULT_SEARCH_DEBOUNCE_MS = 300L
         const val DEFAULT_REFRESH_INTERVAL_MS = 30_000L
+        const val USER_LOCATION_FALLBACK_MAX_AGE_MS = 5 * 60_000L
         const val NO_CONNECTION_MESSAGE = "Sem ligação ao servidor."
-        const val LOCATION_UNAVAILABLE_MESSAGE = "Não foi possível obter a tua localização."
     }
 }

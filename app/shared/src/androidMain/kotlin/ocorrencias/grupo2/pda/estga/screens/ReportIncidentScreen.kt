@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.components.CategorySelector
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionRequester
+import ocorrencias.grupo2.pda.estga.components.rememberSingleActionLocationRequester
 import ocorrencias.grupo2.pda.estga.photos.PhotoPickerSection
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
@@ -63,7 +63,8 @@ fun ReportIncidentScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val locationRequester = rememberLocationPermissionRequester(
+    val locationRequester = rememberSingleActionLocationRequester(
+        onActionGranted = viewModel::reportIncident,
         onDeniedMessage = viewModel::showError,
     )
     LaunchedEffect(uiState.submitted) {
@@ -176,11 +177,10 @@ fun ReportIncidentScreen(
                     Button(
                         onClick = {
                             locationRequester.run(
+                                action = Unit,
                                 requirePrecise = true,
                                 rationaleMessage = "É preciso localização precisa para reportar uma ocorrência.",
-                            ) {
-                                viewModel.reportIncident()
-                            }
+                            )
                         },
                         enabled = !uiState.isSubmitting && !uiState.submitted,
                         modifier = Modifier

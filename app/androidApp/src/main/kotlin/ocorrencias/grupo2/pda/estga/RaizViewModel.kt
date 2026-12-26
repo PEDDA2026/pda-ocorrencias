@@ -102,8 +102,8 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         incidentId = incidentId,
         incidentsApi = pda.apis.incidents,
         session = { pda.sessao.session.value },
-        currentLocationResult = { locationTracker.currentLocation(requirePrecise = true) },
-        lastKnownLocationResult = locationTracker::lastKnownLocation,
+        currentLocation = { locationTracker.currentLocation(requirePrecise = true) },
+        lastKnownLocation = locationTracker::lastKnownLocation,
         onEdit = onEdit,
     )
 

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
+import ocorrencias.grupo2.pda.estga.components.FeedLocationAction
 import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
@@ -74,26 +75,32 @@ internal fun IncidentsMapContent(
     val context = LocalContext.current
     val tracker = remember(context) { LocationTracker(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    var aLocalizar by remember { mutableStateOf(false) }
 
     fun centrarNoDispositivo() {
-        when (val result = tracker.lastKnownLocation()) {
-            is LocationResult.Success -> {
-                val coordinate = result.coordinate
-                mapViewModel.updateUserLocation(
-                    UserLocation(coordinate.lat, coordinate.lon, result.accuracyMeters),
-                )
-                feedViewModel.updateUserLocation(coordinate)
+        if (aLocalizar) return
+        aLocalizar = true
+        scope.launch {
+            val result = try {
+                tracker.lastKnownLocation()
+            } finally {
+                aLocalizar = false
             }
-            LocationResult.NoSignal -> {
-                scope.launch {
+            when (result) {
+                is LocationResult.Success -> {
+                    val coordinate = result.coordinate
+                    mapViewModel.updateUserLocation(
+                        UserLocation(coordinate.lat, coordinate.lon, result.accuracyMeters),
+                    )
+                    feedViewModel.updateUserLocation(coordinate)
+                }
+                LocationResult.NoSignal -> {
                     snackbar.showSnackbar(
                         message = LocationResult.MAP_NO_SIGNAL_MESSAGE,
                         duration = SnackbarDuration.Long,
                     )
                 }
-            }
-            else -> {
-                scope.launch {
+                else -> {
                     snackbar.showSnackbar(
                         message = result.toErrorMessage(),
                         duration = SnackbarDuration.Long,
@@ -103,9 +110,20 @@ internal fun IncidentsMapContent(
         }
     }
 
-    val locationRequester = rememberLocationPermissionRequester { message ->
-        scope.launch { snackbar.showSnackbar(message) }
-    }
+    val locationRequester = rememberLocationPermissionRequester(
+        saveAction = FeedLocationAction::encode,
+        restoreAction = FeedLocationAction::decode,
+        onActionGranted = { action ->
+            when (action) {
+                FeedLocationAction.ToggleNearMe -> feedViewModel.toggleNearMe()
+                is FeedLocationAction.SelectRadius -> feedViewModel.selectRadiusMeters(action.meters)
+                FeedLocationAction.CenterMap -> centrarNoDispositivo()
+            }
+        },
+        onDeniedMessage = { message ->
+            scope.launch { snackbar.showSnackbar(message) }
+        },
+    )
 
     LaunchedEffect(feedState.filter.lat, feedState.filter.lon) {
         val lat = feedState.filter.lat
@@ -133,12 +151,11 @@ internal fun IncidentsMapContent(
                     feedViewModel.toggleNearMe()
                 } else {
                     locationRequester.run(
+                        action = FeedLocationAction.ToggleNearMe,
                         requirePrecise = false,
                         rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
                         deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
-                    ) {
-                        feedViewModel.toggleNearMe()
-                    }
+                    )
                 }
             },
             onSelectCategory = feedViewModel::selectCategory,
@@ -147,12 +164,11 @@ internal fun IncidentsMapContent(
                     feedViewModel.selectRadiusMeters(meters)
                 } else {
                     locationRequester.run(
+                        action = FeedLocationAction.SelectRadius(meters),
                         requirePrecise = false,
                         rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
                         deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
-                    ) {
-                        feedViewModel.selectRadiusMeters(meters)
-                    }
+                    )
                 }
             },
             onToggleIncludeClosed = feedViewModel::toggleIncludeClosed,
@@ -475,14 +491,13 @@ internal fun IncidentsMapContent(
                         modifier = Modifier
                             .size(38.dp)
                             .semantics { contentDescription = "Centrar na minha localização" }
-                            .clickable {
+                            .clickable(enabled = !aLocalizar) {
                                 locationRequester.run(
+                                    action = FeedLocationAction.CenterMap,
                                     requirePrecise = false,
                                     rationaleMessage = "Permite a localização para centrar o mapa na tua posição.",
                                     deniedMessage = "Sem permissão, o mapa não consegue centrar-se na tua posição.",
-                                ) {
-                                    centrarNoDispositivo()
-                                }
+                                )
                             },
                         shape = RoundedCornerShape(8.dp),
                         color = Color.White,
