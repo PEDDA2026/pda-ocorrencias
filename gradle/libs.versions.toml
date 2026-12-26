@@ -2,7 +2,7 @@
 agp = "9.1.1"
 bcrypt = "0.10.2"
 android-compileSdk = "37"
-android-minSdk = "30"
+android-minSdk = "26"
 android-targetSdk = "37"
 androidx-activity = "1.13.0"
 androidx-appcompat = "1.8.0"

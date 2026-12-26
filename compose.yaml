@@ -27,9 +27,9 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
     volumes:
-      - ./mapa/dados:/data:ro                       # .mbtiles gerados (./pda mapa, ./pda limites)
-      - ./mapa/config.json:/config/config.json:ro   # fontes de dados e estilos
-      - ./mapa/estilos:/config/estilos:ro           # estilo "pda"
+      - ./mapa/dados:/data:ro,z                       # .mbtiles gerados (./pda mapa, ./pda limites)
+      - ./mapa/config.json:/config/config.json:ro,z   # fontes de dados e estilos
+      - ./mapa/estilos:/config/estilos:ro,z           # estilo "pda"
     # "healthy" quando o tileserver já abriu o .mbtiles (usa o script que vem na imagem)
     healthcheck:
       test: ["CMD", "node", "/usr/src/app/src/healthcheck.js"]

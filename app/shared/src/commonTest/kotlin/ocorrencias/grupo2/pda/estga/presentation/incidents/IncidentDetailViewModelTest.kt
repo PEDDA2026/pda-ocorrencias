@@ -15,6 +15,7 @@ import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.ValidationsCountDto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.users.UserRoles
 import kotlin.test.Test
@@ -487,6 +488,47 @@ class IncidentDetailViewModelTest {
         interactionResult = AppResult.ServerFailure()
         vm.toggleRelevant()
         assertEquals(IncidentDetailViewModel.SERVER_FAILURE_MESSAGE, vm.uiState.value.actionErrorMessage)
+    }
+
+    @Test
+    fun `validate and refreshDistance surface distinct LocationResult messages`() {
+        val cases = listOf(
+            LocationResult.PermissionDenied to LocationResult.PERMISSION_DENIED_MESSAGE,
+            LocationResult.PrecisePermissionRequired to LocationResult.PRECISE_PERMISSION_REQUIRED_MESSAGE,
+            LocationResult.LocationDisabled to LocationResult.LOCATION_DISABLED_MESSAGE,
+            LocationResult.NoSignal to LocationResult.NO_SIGNAL_MESSAGE,
+        )
+
+        for ((failure, expectedMessage) in cases) {
+            var currentCalls = 0
+            val vm = IncidentDetailViewModel(
+                incidentId = incidentDto.id,
+                getIncident = { AppResult.Success(incidentDto) },
+                submitValidation = { _, _ -> validationResult },
+                submitInvalidation = { _, _ -> invalidationResult },
+                submitInteraction = { _, _ -> interactionResult },
+                currentLocationResult = {
+                    currentCalls += 1
+                    failure
+                },
+                lastKnownLocationResult = { failure },
+                currentUserId = { currentUserId },
+                currentUserRole = { currentUserRole },
+                nowMillis = { fixedNowMillis },
+                dispatcher = UnconfinedTestDispatcher(),
+            )
+
+            // Initial load uses lastKnownLocationResult without triggering GPS or showing an error banner.
+            assertEquals(0, currentCalls)
+            assertNull(vm.uiState.value.actionErrorMessage)
+
+            vm.validateIncident()
+            assertEquals(1, currentCalls)
+            assertEquals(expectedMessage, vm.uiState.value.actionErrorMessage)
+
+            vm.refreshDistance(showErrorOnFailure = true)
+            assertEquals(expectedMessage, vm.uiState.value.actionErrorMessage)
+        }
     }
 
     private fun sampleIncident() = IncidentDetailDto(

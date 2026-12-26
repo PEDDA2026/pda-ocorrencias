@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,15 +38,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
 import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.components.PendingLocationAction
 import ocorrencias.grupo2.pda.estga.components.ReportIncidentFab
-import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionGate
+import ocorrencias.grupo2.pda.estga.components.rememberLocationPermissionRequester
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFeedItem
 import ocorrencias.grupo2.pda.estga.incidents.MainNavTab
 import ocorrencias.grupo2.pda.estga.presentation.incidents.FeedMode
@@ -69,12 +70,9 @@ fun IncidentsFeedScreen(
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
-    val locationGate = rememberLocationPermissionGate(snackbar) { action ->
-        when (action) {
-            PendingLocationAction.ToggleNearMe -> viewModel.toggleNearMe()
-            is PendingLocationAction.SelectRadius -> viewModel.selectRadiusMeters(action.meters)
-            PendingLocationAction.CenterMap -> Unit
-        }
+    val scope = rememberCoroutineScope()
+    val locationRequester = rememberLocationPermissionRequester { message ->
+        scope.launch { snackbar.showSnackbar(message) }
     }
 
     val shouldLoadMore by remember {
@@ -141,7 +139,13 @@ fun IncidentsFeedScreen(
                         if (uiState.filter.nearMe) {
                             viewModel.toggleNearMe()
                         } else {
-                            locationGate.run(PendingLocationAction.ToggleNearMe)
+                            locationRequester.run(
+                                requirePrecise = false,
+                                rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
+                                deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
+                            ) {
+                                viewModel.toggleNearMe()
+                            }
                         }
                     },
                     onSelectCategory = viewModel::selectCategory,
@@ -149,7 +153,13 @@ fun IncidentsFeedScreen(
                         if (meters == null || (uiState.filter.lat != null && uiState.filter.lon != null)) {
                             viewModel.selectRadiusMeters(meters)
                         } else {
-                            locationGate.run(PendingLocationAction.SelectRadius(meters))
+                            locationRequester.run(
+                                requirePrecise = false,
+                                rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
+                                deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
+                            ) {
+                                viewModel.selectRadiusMeters(meters)
+                            }
                         }
                     },
                     onToggleIncludeClosed = viewModel::toggleIncludeClosed,

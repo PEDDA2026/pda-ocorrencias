@@ -13,6 +13,7 @@ import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
@@ -967,6 +968,39 @@ class FeedViewModelTest {
             assertTrue(vm.uiState.value.hasMore)
         } finally {
             vm.limpar()
+        }
+    }
+
+    @Test
+    fun `nearMe uses lastKnownLocation and exposes distinct error messages`() = runTest {
+        val cases = listOf(
+            LocationResult.PermissionDenied to LocationResult.PERMISSION_DENIED_MESSAGE,
+            LocationResult.LocationDisabled to LocationResult.LOCATION_DISABLED_MESSAGE,
+            LocationResult.NoSignal to LocationResult.NO_SIGNAL_MESSAGE,
+        )
+
+        for ((failure, expectedMessage) in cases) {
+            val vm = FeedViewModel(
+                listIncidents = { _, page, pageSize ->
+                    AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+                },
+                lastKnownLocation = { failure },
+                refreshIntervalMs = 0L,
+                dispatcher = StandardTestDispatcher(testScheduler),
+            )
+
+            try {
+                runCurrent()
+                assertNull(vm.uiState.value.errorMessage)
+
+                vm.toggleNearMe()
+                runCurrent()
+
+                assertFalse(vm.uiState.value.filter.nearMe)
+                assertEquals(expectedMessage, vm.uiState.value.errorMessage)
+            } finally {
+                vm.limpar()
+            }
         }
     }
 }

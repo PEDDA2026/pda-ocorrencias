@@ -19,6 +19,7 @@ import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.ValidationsCountDto
 import ocorrencias.grupo2.pda.estga.common.RelativeTimeFormatter
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
@@ -123,6 +124,8 @@ class IncidentDetailViewModel(
     private val submitInvalidation: suspend (Int, ValidateIncidentRequest) -> AppResult<InvalidationsCountDto>,
     private val submitInteraction: suspend (Int, Boolean) -> AppResult<InteractionsCountDto>,
     private val currentLocation: suspend () -> Coordinate? = { null },
+    private val currentLocationResult: (suspend () -> LocationResult)? = null,
+    private val lastKnownLocationResult: (suspend () -> LocationResult)? = null,
     private val currentUserId: () -> Int? = { null },
     private val currentUserRole: () -> String? = { null },
     private val onEdit: (Int) -> Unit = {},
@@ -135,6 +138,8 @@ class IncidentDetailViewModel(
         incidentsApi: IncidentsApi = IncidentsApi(ApiClient.default),
         session: () -> Session? = { null },
         currentLocation: suspend () -> Coordinate? = { null },
+        currentLocationResult: (suspend () -> LocationResult)? = null,
+        lastKnownLocationResult: (suspend () -> LocationResult)? = null,
         onEdit: (Int) -> Unit = {},
         nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -145,6 +150,8 @@ class IncidentDetailViewModel(
         submitInvalidation = incidentsApi::invalidateIncident,
         submitInteraction = incidentsApi::setInteraction,
         currentLocation = currentLocation,
+        currentLocationResult = currentLocationResult,
+        lastKnownLocationResult = lastKnownLocationResult,
         currentUserId = { session()?.user?.id },
         currentUserRole = { session()?.user?.role },
         onEdit = onEdit,
@@ -198,13 +205,39 @@ class IncidentDetailViewModel(
         onEdit(id)
     }
 
-    fun refreshDistance() {
+    fun showActionError(message: String) {
+        _uiState.update {
+            it.copy(
+                actionMessage = null,
+                actionErrorMessage = message,
+            )
+        }
+    }
+
+    fun refreshDistance(showErrorOnFailure: Boolean = false) {
         val state = _uiState.value
         if (state.incidentLat == null || state.incidentLon == null) return
 
         scope.launch {
-            val position = currentLocation() ?: return@launch
-            updateDistance(position)
+            val provider = lastKnownLocationResult ?: currentLocationResult
+            if (provider != null) {
+                when (val result = provider()) {
+                    is LocationResult.Success -> {
+                        updateDistance(result.coordinate)
+                        if (showErrorOnFailure) {
+                            _uiState.update { it.copy(actionErrorMessage = null) }
+                        }
+                    }
+                    else -> {
+                        if (showErrorOnFailure) {
+                            showActionError(result.toErrorMessage())
+                        }
+                    }
+                }
+            } else {
+                val position = currentLocation() ?: return@launch
+                updateDistance(position)
+            }
         }
     }
 
@@ -475,15 +508,32 @@ class IncidentDetailViewModel(
                 )
             }
 
-            val position = explicitPosition ?: currentLocation()
-            if (position == null) {
-                _uiState.update {
-                    it.copy(
-                        submittingVoteAction = null,
-                        actionErrorMessage = "Não foi possível obter a tua localização. Ativa o GPS e tenta novamente.",
-                    )
+            val position = explicitPosition ?: run {
+                val provider = currentLocationResult
+                if (provider != null) {
+                    when (val result = provider()) {
+                        is LocationResult.Success -> result.coordinate
+                        else -> {
+                            _uiState.update {
+                                it.copy(
+                                    submittingVoteAction = null,
+                                    actionErrorMessage = result.toErrorMessage(),
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                } else {
+                    currentLocation() ?: run {
+                        _uiState.update {
+                            it.copy(
+                                submittingVoteAction = null,
+                                actionErrorMessage = "Não foi possível obter a tua localização. Ativa o GPS e tenta novamente.",
+                            )
+                        }
+                        return@launch
+                    }
                 }
-                return@launch
             }
 
             updateDistance(position)

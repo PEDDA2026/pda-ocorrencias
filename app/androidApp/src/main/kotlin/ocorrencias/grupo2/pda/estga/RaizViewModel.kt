@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
-import ocorrencias.grupo2.pda.estga.geo.Coordinate
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
 import ocorrencias.grupo2.pda.estga.offline.PendingSubmission
@@ -34,6 +33,7 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val pda = application as PdaApplication
+    private val locationTracker = LocationTracker(pda)
     val app = AppViewModel(
         pda.apis,
         pda.sessao,
@@ -54,9 +54,7 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
     internal fun criarFeedViewModel() = FeedViewModel(
         api = pda.apis.incidents,
         listCategories = pda.categorias::load,
-        currentLocation = {
-            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
-        },
+        lastKnownLocation = locationTracker::lastKnownLocation,
         pendingCount = pda.filaOffline.pendingCount,
     )
 
@@ -64,9 +62,7 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
     internal fun criarTechnicianTasksViewModel() = FeedViewModel(
         listIncidents = pda.apis.incidents::getTechnicianTasks,
         listCategories = pda.categorias::load,
-        currentLocation = {
-            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
-        },
+        lastKnownLocation = locationTracker::lastKnownLocation,
         pendingCount = pda.filaOffline.pendingCount,
         pageSize = IncidentFilter.MAX_PAGE_SIZE,
     )
@@ -92,7 +88,7 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
         listCategories = pda.categorias::load,
-        currentLocation = LocationTracker(pda)::currentLocation,
+        currentLocation = { locationTracker.currentLocation(requirePrecise = true) },
         createIncident = pda.apis.incidents::createIncident,
         saveForLater = { pedido, fotos ->
             guardarParaDepois(UserRoles.CITIZEN, PendingSubmission.Incident(pedido), fotos)
@@ -106,9 +102,8 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
         incidentId = incidentId,
         incidentsApi = pda.apis.incidents,
         session = { pda.sessao.session.value },
-        currentLocation = {
-            LocationTracker(pda).currentLocation()?.let { Coordinate(it.latitude, it.longitude) }
-        },
+        currentLocationResult = { locationTracker.currentLocation(requirePrecise = true) },
+        lastKnownLocationResult = locationTracker::lastKnownLocation,
         onEdit = onEdit,
     )
 
