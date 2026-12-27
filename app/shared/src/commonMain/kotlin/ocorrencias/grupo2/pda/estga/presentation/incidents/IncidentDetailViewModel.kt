@@ -19,6 +19,7 @@ import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.ValidationsCountDto
 import ocorrencias.grupo2.pda.estga.common.RelativeTimeFormatter
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.presentation.ViewModelBase
@@ -122,7 +123,8 @@ class IncidentDetailViewModel(
     private val submitValidation: suspend (Int, ValidateIncidentRequest) -> AppResult<ValidationsCountDto>,
     private val submitInvalidation: suspend (Int, ValidateIncidentRequest) -> AppResult<InvalidationsCountDto>,
     private val submitInteraction: suspend (Int, Boolean) -> AppResult<InteractionsCountDto>,
-    private val currentLocation: suspend () -> Coordinate? = { null },
+    private val currentLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
+    private val lastKnownLocation: suspend () -> LocationResult = currentLocation,
     private val currentUserId: () -> Int? = { null },
     private val currentUserRole: () -> String? = { null },
     private val onEdit: (Int) -> Unit = {},
@@ -134,7 +136,8 @@ class IncidentDetailViewModel(
         incidentId: Int? = null,
         incidentsApi: IncidentsApi = IncidentsApi(ApiClient.default),
         session: () -> Session? = { null },
-        currentLocation: suspend () -> Coordinate? = { null },
+        currentLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
+        lastKnownLocation: suspend () -> LocationResult = currentLocation,
         onEdit: (Int) -> Unit = {},
         nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -145,6 +148,7 @@ class IncidentDetailViewModel(
         submitInvalidation = incidentsApi::invalidateIncident,
         submitInteraction = incidentsApi::setInteraction,
         currentLocation = currentLocation,
+        lastKnownLocation = lastKnownLocation,
         currentUserId = { session()?.user?.id },
         currentUserRole = { session()?.user?.role },
         onEdit = onEdit,
@@ -198,13 +202,33 @@ class IncidentDetailViewModel(
         onEdit(id)
     }
 
-    fun refreshDistance() {
+    fun showActionError(message: String) {
+        _uiState.update {
+            it.copy(
+                actionMessage = null,
+                actionErrorMessage = message,
+            )
+        }
+    }
+
+    fun refreshDistance(showErrorOnFailure: Boolean = false) {
         val state = _uiState.value
         if (state.incidentLat == null || state.incidentLon == null) return
 
         scope.launch {
-            val position = currentLocation() ?: return@launch
-            updateDistance(position)
+            when (val result = lastKnownLocation()) {
+                is LocationResult.Success -> {
+                    updateDistance(result.coordinate)
+                    if (showErrorOnFailure) {
+                        _uiState.update { it.copy(actionErrorMessage = null) }
+                    }
+                }
+                else -> {
+                    if (showErrorOnFailure) {
+                        showActionError(result.toErrorMessage())
+                    }
+                }
+            }
         }
     }
 
@@ -475,15 +499,17 @@ class IncidentDetailViewModel(
                 )
             }
 
-            val position = explicitPosition ?: currentLocation()
-            if (position == null) {
-                _uiState.update {
-                    it.copy(
-                        submittingVoteAction = null,
-                        actionErrorMessage = "Não foi possível obter a tua localização. Ativa o GPS e tenta novamente.",
-                    )
+            val position = explicitPosition ?: when (val result = currentLocation()) {
+                is LocationResult.Success -> result.coordinate
+                else -> {
+                    _uiState.update {
+                        it.copy(
+                            submittingVoteAction = null,
+                            actionErrorMessage = result.toErrorMessage(),
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
             }
 
             updateDistance(position)

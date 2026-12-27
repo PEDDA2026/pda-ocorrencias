@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import ocorrencias.grupo2.pda.estga.api.AppResult
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import kotlin.test.AfterTest
@@ -37,7 +38,7 @@ class PhotoSelectionViewModelTest {
     fun reportIncidentViewModelAllowsFivePlusOneAndBlocksSeventh() {
         val viewModel = ReportIncidentViewModel(
             listCategories = { AppResult.Success(emptyList()) },
-            currentLocation = { null },
+            currentLocation = { LocationResult.NoSignal },
             createIncident = { _, _ -> AppResult.NoConnection() },
             saveForLater = { _, _ -> false },
         )

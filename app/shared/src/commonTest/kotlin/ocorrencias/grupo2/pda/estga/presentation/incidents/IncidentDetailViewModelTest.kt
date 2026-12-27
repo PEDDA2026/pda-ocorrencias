@@ -15,6 +15,7 @@ import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.api.ValidateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.ValidationsCountDto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStates
 import ocorrencias.grupo2.pda.estga.users.UserRoles
 import kotlin.test.Test
@@ -44,6 +45,9 @@ class IncidentDetailViewModelTest {
     private var validationResult: AppResult<ValidationsCountDto> = AppResult.Success(ValidationsCountDto(2))
     private var invalidationResult: AppResult<InvalidationsCountDto> = AppResult.Success(InvalidationsCountDto(3))
     private var interactionResult: AppResult<InteractionsCountDto> = AppResult.Success(InteractionsCountDto(5))
+
+    private fun currentLocationResult(): LocationResult =
+        userLocation?.let { LocationResult.Success(it) } ?: LocationResult.NoSignal
 
     private fun createVm(
         autoSyncServerDetailOnSuccess: Boolean = true,
@@ -86,7 +90,7 @@ class IncidentDetailViewModelTest {
                 }
             }
         },
-        currentLocation = { userLocation },
+        currentLocation = ::currentLocationResult,
         currentUserId = { currentUserId },
         currentUserRole = { currentUserRole },
         onEdit = { editedIncidentIds += it },
@@ -376,7 +380,7 @@ class IncidentDetailViewModelTest {
             submitValidation = { _, _ -> validateGate.await() },
             submitInvalidation = { _, _ -> invalidationResult },
             submitInteraction = { _, _ -> interactionResult },
-            currentLocation = { userLocation },
+            currentLocation = ::currentLocationResult,
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
@@ -397,7 +401,7 @@ class IncidentDetailViewModelTest {
             submitValidation = { _, _ -> validationResult },
             submitInvalidation = { _, _ -> invalidateGate.await() },
             submitInteraction = { _, _ -> interactionResult },
-            currentLocation = { userLocation },
+            currentLocation = ::currentLocationResult,
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
@@ -429,7 +433,7 @@ class IncidentDetailViewModelTest {
             submitValidation = { _, _ -> validationResult },
             submitInvalidation = { _, _ -> invalidationResult },
             submitInteraction = { _, _ -> interactionResult },
-            currentLocation = { userLocation },
+            currentLocation = ::currentLocationResult,
             currentUserId = { currentUserId },
             currentUserRole = { currentUserRole },
             nowMillis = { fixedNowMillis },
@@ -487,6 +491,86 @@ class IncidentDetailViewModelTest {
         interactionResult = AppResult.ServerFailure()
         vm.toggleRelevant()
         assertEquals(IncidentDetailViewModel.SERVER_FAILURE_MESSAGE, vm.uiState.value.actionErrorMessage)
+    }
+
+    @Test
+    fun `validate and refreshDistance surface distinct LocationResult messages`() {
+        val cases = listOf(
+            LocationResult.PermissionDenied to LocationResult.PERMISSION_DENIED_MESSAGE,
+            LocationResult.PrecisePermissionRequired to LocationResult.PRECISE_PERMISSION_REQUIRED_MESSAGE,
+            LocationResult.LocationDisabled to LocationResult.LOCATION_DISABLED_MESSAGE,
+            LocationResult.NoSignal to LocationResult.NO_SIGNAL_MESSAGE,
+        )
+
+        for ((failure, expectedMessage) in cases) {
+            var currentCalls = 0
+            val vm = IncidentDetailViewModel(
+                incidentId = incidentDto.id,
+                getIncident = { AppResult.Success(incidentDto) },
+                submitValidation = { _, _ -> validationResult },
+                submitInvalidation = { _, _ -> invalidationResult },
+                submitInteraction = { _, _ -> interactionResult },
+                currentLocation = {
+                    currentCalls += 1
+                    failure
+                },
+                lastKnownLocation = { failure },
+                currentUserId = { currentUserId },
+                currentUserRole = { currentUserRole },
+                nowMillis = { fixedNowMillis },
+                dispatcher = UnconfinedTestDispatcher(),
+            )
+
+            // Initial load uses lastKnownLocation without triggering GPS or showing an error banner.
+            assertEquals(0, currentCalls)
+            assertNull(vm.uiState.value.actionErrorMessage)
+
+            vm.validateIncident()
+            assertEquals(1, currentCalls)
+            assertEquals(expectedMessage, vm.uiState.value.actionErrorMessage)
+
+            vm.refreshDistance(showErrorOnFailure = true)
+            assertEquals(expectedMessage, vm.uiState.value.actionErrorMessage)
+        }
+    }
+
+    @Test
+    fun `loadDetail uses lastKnownLocation while validateIncident sends fresh currentLocation coordinates`() {
+        val lastKnown = Coordinate(lat = 40.5744, lon = -8.4437)
+        val freshGps = Coordinate(lat = 40.5745, lon = -8.4436)
+        var lastKnownCalls = 0
+        var currentCalls = 0
+        val vm = IncidentDetailViewModel(
+            incidentId = incidentDto.id,
+            getIncident = { AppResult.Success(incidentDto) },
+            submitValidation = { id, pos ->
+                validationCalls += id to pos
+                validationResult
+            },
+            submitInvalidation = { _, _ -> invalidationResult },
+            submitInteraction = { _, _ -> interactionResult },
+            currentLocation = {
+                currentCalls += 1
+                LocationResult.Success(freshGps)
+            },
+            lastKnownLocation = {
+                lastKnownCalls += 1
+                LocationResult.Success(lastKnown)
+            },
+            currentUserId = { currentUserId },
+            currentUserRole = { currentUserRole },
+            nowMillis = { fixedNowMillis },
+            dispatcher = UnconfinedTestDispatcher(),
+        )
+
+        assertEquals(1, lastKnownCalls)
+        assertEquals(0, currentCalls)
+
+        vm.validateIncident()
+
+        assertEquals(1, currentCalls)
+        assertEquals(1, validationCalls.size)
+        assertEquals(ValidateIncidentRequest(x = freshGps.lon, y = freshGps.lat), validationCalls.single().second)
     }
 
     private fun sampleIncident() = IncidentDetailDto(

@@ -13,6 +13,7 @@ import ocorrencias.grupo2.pda.estga.api.IncidentSummaryDto
 import ocorrencias.grupo2.pda.estga.api.Page
 import ocorrencias.grupo2.pda.estga.api.StateDto
 import ocorrencias.grupo2.pda.estga.geo.Coordinate
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.geo.distanceMeters
 import ocorrencias.grupo2.pda.estga.incidents.IncidentFilter
 import ocorrencias.grupo2.pda.estga.incidents.IncidentSortOrder
@@ -310,7 +311,7 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { null },
+            lastKnownLocation = { LocationResult.NoSignal },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -322,7 +323,7 @@ class FeedViewModelTest {
             runCurrent()
 
             val state = vm.uiState.value
-            assertEquals(FeedViewModel.LOCATION_UNAVAILABLE_MESSAGE, state.errorMessage)
+            assertEquals(LocationResult.NO_SIGNAL_MESSAGE, state.errorMessage)
             assertFalse(state.filter.nearMe)
             assertNull(state.filter.lat)
             assertNull(state.filter.lon)
@@ -340,7 +341,7 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 350)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { Coordinate(lat = 40.6305, lon = -8.6575) },
+            lastKnownLocation = { LocationResult.Success(Coordinate(lat = 40.6305, lon = -8.6575)) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -500,7 +501,7 @@ class FeedViewModelTest {
     }
 
     @Test
-    fun `selectRadiusMeters resolves location once, reuses coordinates on change, and clears keeping nearMe`() = runTest {
+    fun `selectRadiusMeters re-reads location when enabling filter, reuses coordinates on radius change, and clears keeping nearMe`() = runTest {
         val calls = mutableListOf<RequestCall>()
         var locationCalls = 0
         val vm = FeedViewModel(
@@ -508,15 +509,17 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = {
+            lastKnownLocation = {
                 locationCalls++
-                Coordinate(lat = 40.6305, lon = -8.6575)
+                LocationResult.Success(Coordinate(lat = 40.6305, lon = -8.6575))
             },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
         try {
             runCurrent()
+            assertEquals(1, locationCalls)
+
             vm.selectRadiusMeters(5_000)
             runCurrent()
 
@@ -526,7 +529,7 @@ class FeedViewModelTest {
             assertEquals(40.6305, firstRadius.lat)
             assertEquals(-8.6575, firstRadius.lon)
             assertEquals(IncidentSortOrder.DISTANCE, firstRadius.order)
-            assertEquals(1, locationCalls)
+            assertEquals(2, locationCalls)
 
             vm.selectRadiusMeters(10_000)
             runCurrent()
@@ -537,7 +540,7 @@ class FeedViewModelTest {
             assertEquals(40.6305, updatedRadius.lat)
             assertEquals(-8.6575, updatedRadius.lon)
             assertEquals(IncidentSortOrder.DISTANCE, updatedRadius.order)
-            assertEquals(1, locationCalls)
+            assertEquals(2, locationCalls)
 
             vm.selectRadiusMeters(null)
             runCurrent()
@@ -548,7 +551,7 @@ class FeedViewModelTest {
             assertEquals(40.6305, clearedRadius.lat)
             assertEquals(-8.6575, clearedRadius.lon)
             assertEquals(IncidentSortOrder.DISTANCE, clearedRadius.order)
-            assertEquals(1, locationCalls)
+            assertEquals(2, locationCalls)
             assertEquals(clearedRadius, calls.last().filter)
         } finally {
             vm.limpar()
@@ -563,7 +566,7 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { null },
+            lastKnownLocation = { LocationResult.NoSignal },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -575,7 +578,7 @@ class FeedViewModelTest {
             runCurrent()
 
             val state = vm.uiState.value
-            assertEquals(FeedViewModel.LOCATION_UNAVAILABLE_MESSAGE, state.errorMessage)
+            assertEquals(LocationResult.NO_SIGNAL_MESSAGE, state.errorMessage)
             assertFalse(state.filter.nearMe)
             assertNull(state.filter.radiusMeters)
             assertNull(state.filter.lat)
@@ -592,7 +595,7 @@ class FeedViewModelTest {
             listIncidents = { _, page, pageSize ->
                 AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { Coordinate(lat = 40.6305, lon = -8.6575) },
+            lastKnownLocation = { LocationResult.Success(Coordinate(lat = 40.6305, lon = -8.6575)) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -659,7 +662,7 @@ class FeedViewModelTest {
             listIncidents = { _, page, pageSize ->
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { userLocation },
+            lastKnownLocation = { LocationResult.Success(userLocation) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -683,7 +686,7 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { locationDeferred.await() },
+            lastKnownLocation = { locationDeferred.await()?.let { LocationResult.Success(it) } ?: LocationResult.NoSignal },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -708,7 +711,7 @@ class FeedViewModelTest {
             listIncidents = { _, page, pageSize ->
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { null },
+            lastKnownLocation = { LocationResult.NoSignal },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -728,7 +731,7 @@ class FeedViewModelTest {
             listIncidents = { _, page, pageSize ->
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { userLocation },
+            lastKnownLocation = { LocationResult.Success(userLocation) },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -763,7 +766,7 @@ class FeedViewModelTest {
                 calls += RequestCall(filter, page, pageSize)
                 AppResult.Success(Page(listOf(sampleDto(1, distanceMeters = 0)), 1, page, pageSize, hasMore = false))
             },
-            currentLocation = { null },
+            lastKnownLocation = { LocationResult.NoSignal },
             dispatcher = StandardTestDispatcher(testScheduler),
         )
 
@@ -800,7 +803,7 @@ class FeedViewModelTest {
                     else -> error("Unexpected page $page")
                 }
             },
-            currentLocation = { userLocation },
+            lastKnownLocation = { LocationResult.Success(userLocation) },
             pageSize = 1,
             dispatcher = StandardTestDispatcher(testScheduler),
         )
@@ -965,6 +968,86 @@ class FeedViewModelTest {
             assertFalse(vm.uiState.value.isLoadingMore)
             assertEquals(listOf(1), vm.uiState.value.incidents.map { it.id })
             assertTrue(vm.uiState.value.hasMore)
+        } finally {
+            vm.limpar()
+        }
+    }
+
+    @Test
+    fun `nearMe uses lastKnownLocation and exposes distinct error messages`() = runTest {
+        val cases = listOf(
+            LocationResult.PermissionDenied to LocationResult.PERMISSION_DENIED_MESSAGE,
+            LocationResult.LocationDisabled to LocationResult.LOCATION_DISABLED_MESSAGE,
+            LocationResult.NoSignal to LocationResult.NO_SIGNAL_MESSAGE,
+        )
+
+        for ((failure, expectedMessage) in cases) {
+            val vm = FeedViewModel(
+                listIncidents = { _, page, pageSize ->
+                    AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+                },
+                lastKnownLocation = { failure },
+                refreshIntervalMs = 0L,
+                dispatcher = StandardTestDispatcher(testScheduler),
+            )
+
+            try {
+                runCurrent()
+                assertNull(vm.uiState.value.errorMessage)
+
+                vm.toggleNearMe()
+                runCurrent()
+
+                assertFalse(vm.uiState.value.filter.nearMe)
+                assertEquals(expectedMessage, vm.uiState.value.errorMessage)
+            } finally {
+                vm.limpar()
+            }
+        }
+    }
+
+    @Test
+    fun `toggleNearMe re-reads lastKnownLocation when user moves and ignores stale cached fallback (P4)`() = runTest {
+        val home = Coordinate(lat = 40.6305, lon = -8.6575)
+        val newPlace = Coordinate(lat = 41.1579, lon = -8.6291)
+        var currentNow = 1_000_000L
+        var locationResult: LocationResult = LocationResult.Success(home)
+        val calls = mutableListOf<RequestCall>()
+
+        val vm = FeedViewModel(
+            listIncidents = { filter, page, pageSize ->
+                calls += RequestCall(filter, page, pageSize)
+                AppResult.Success(Page(listOf(sampleDto(1)), 1, page, pageSize, hasMore = false))
+            },
+            lastKnownLocation = { locationResult },
+            refreshIntervalMs = 0L,
+            nowMillis = { currentNow },
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+        try {
+            runCurrent()
+
+            // Move to a new city hours later -> toggleNearMe must re-read and use newPlace, not home.
+            currentNow += 60 * 60_000L
+            locationResult = LocationResult.Success(newPlace)
+            vm.toggleNearMe()
+            runCurrent()
+
+            assertTrue(vm.uiState.value.filter.nearMe)
+            assertEquals(newPlace.lat, vm.uiState.value.filter.lat)
+            assertEquals(newPlace.lon, vm.uiState.value.filter.lon)
+
+            // Disable nearMe, move forward past fallback TTL, and simulate NoSignal -> must NOT reuse stale position.
+            vm.toggleNearMe()
+            runCurrent()
+            currentNow += FeedViewModel.USER_LOCATION_FALLBACK_MAX_AGE_MS + 1_000L
+            locationResult = LocationResult.NoSignal
+            vm.toggleNearMe()
+            runCurrent()
+
+            assertFalse(vm.uiState.value.filter.nearMe)
+            assertEquals(LocationResult.NO_SIGNAL_MESSAGE, vm.uiState.value.errorMessage)
         } finally {
             vm.limpar()
         }

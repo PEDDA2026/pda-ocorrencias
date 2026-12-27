@@ -1,9 +1,6 @@
 package ocorrencias.grupo2.pda.estga.screens
 
-import android.Manifest
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import ocorrencias.grupo2.pda.estga.components.CategorySelector
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
-import ocorrencias.grupo2.pda.estga.incidents.LocationTracker
+import ocorrencias.grupo2.pda.estga.components.rememberSingleActionLocationRequester
 import ocorrencias.grupo2.pda.estga.photos.PhotoPickerSection
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
@@ -67,10 +63,10 @@ fun ReportIncidentScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val tracker = remember(context) { LocationTracker(context.applicationContext) }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        viewModel.reportIncident()
-    }
+    val locationRequester = rememberSingleActionLocationRequester(
+        onActionGranted = viewModel::reportIncident,
+        onDeniedMessage = viewModel::showError,
+    )
     LaunchedEffect(uiState.submitted) {
         if (!uiState.submitted) return@LaunchedEffect
         if (uiState.savedForLater) {
@@ -180,16 +176,11 @@ fun ReportIncidentScreen(
 
                     Button(
                         onClick = {
-                            if (tracker.hasPermission()) {
-                                viewModel.reportIncident()
-                            } else {
-                                permissions.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    ),
-                                )
-                            }
+                            locationRequester.run(
+                                action = Unit,
+                                requirePrecise = true,
+                                rationaleMessage = "É preciso localização precisa para reportar uma ocorrência.",
+                            )
                         },
                         enabled = !uiState.isSubmitting && !uiState.submitted,
                         modifier = Modifier

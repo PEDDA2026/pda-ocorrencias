@@ -11,8 +11,8 @@ import ocorrencias.grupo2.pda.estga.api.CategoryDto
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentRequest
 import ocorrencias.grupo2.pda.estga.api.CreateIncidentResponse
 import ocorrencias.grupo2.pda.estga.components.LocalPhoto
+import ocorrencias.grupo2.pda.estga.geo.LocationResult
 import ocorrencias.grupo2.pda.estga.incidents.Category
-import ocorrencias.grupo2.pda.estga.incidents.UserLocation
 import ocorrencias.grupo2.pda.estga.photos.MAX_PHOTOS
 import ocorrencias.grupo2.pda.estga.photos.remainingPhotoSlots
 import ocorrencias.grupo2.pda.estga.rules.IncidentValidation
@@ -37,7 +37,7 @@ data class ReportIncidentState(
  */
 class ReportIncidentViewModel(
     private val listCategories: suspend () -> AppResult<List<CategoryDto>>,
-    private val currentLocation: suspend () -> UserLocation?,
+    private val currentLocation: suspend () -> LocationResult,
     private val createIncident: suspend (CreateIncidentRequest, List<LocalPhoto>) -> AppResult<CreateIncidentResponse>,
     private val saveForLater: suspend (CreateIncidentRequest, List<LocalPhoto>) -> Boolean,
 ) : ViewModelBase() {
@@ -107,6 +107,10 @@ class ReportIncidentViewModel(
         }
     }
 
+    fun showError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
     fun reportIncident() {
         if (_uiState.value.isSubmitting || _uiState.value.submitted) return
         scope.launch {
@@ -137,9 +141,11 @@ class ReportIncidentViewModel(
         val errors = IncidentValidation.validate(draft, state.photos.size)
         if (errors.isNotEmpty()) return Outcome.Failed(errors.joinToString(" ") { it.message })
 
-        val location = currentLocation()
-            ?: return Outcome.Failed("Localização indisponível. Confirma se está ativa e autorizada e tenta novamente.")
-        val request = draft.copy(x = location.longitude, y = location.latitude)
+        val location = when (val result = currentLocation()) {
+            is LocationResult.Success -> result.coordinate
+            else -> return Outcome.Failed(result.toErrorMessage())
+        }
+        val request = draft.copy(x = location.lon, y = location.lat)
 
         return when (val result = createIncident(request, state.photos)) {
             is AppResult.Success -> Outcome.Sent
