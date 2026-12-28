@@ -101,6 +101,12 @@ private val AmberText = Color(0xFFB45309)
 private val RelevanceActiveBg = Color(0xFFFFFBEB)
 private val NeutralBorder = Color(0xFFD1D5DB)
 
+private enum class DetailLocationAction {
+    ACTIVATE_LOCATION,
+    VALIDATE,
+    INVALIDATE,
+}
+
 @Composable
 fun IncidentDetailScreen(
     viewModel: IncidentDetailViewModel,
@@ -112,6 +118,15 @@ fun IncidentDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val locationRequester = rememberLocationPermissionRequester(
+        saveAction = DetailLocationAction::name,
+        restoreAction = { name -> DetailLocationAction.entries.firstOrNull { it.name == name } },
+        onActionGranted = { action ->
+            when (action) {
+                DetailLocationAction.ACTIVATE_LOCATION -> viewModel.refreshDistance(showErrorOnFailure = true)
+                DetailLocationAction.VALIDATE -> viewModel.validateIncident()
+                DetailLocationAction.INVALIDATE -> viewModel.invalidateIncident()
+            }
+        },
         onDeniedMessage = viewModel::showActionError,
     )
 
@@ -126,27 +141,24 @@ fun IncidentDetailScreen(
         onToggleRelevantClick = viewModel::toggleRelevant,
         onActivateLocationClick = {
             locationRequester.run(
+                action = DetailLocationAction.ACTIVATE_LOCATION,
                 requirePrecise = false,
                 rationaleMessage = "Permite a localização para ver a tua distância à ocorrência.",
-            ) {
-                viewModel.refreshDistance(showErrorOnFailure = true)
-            }
+            )
         },
         onValidateClick = {
             locationRequester.run(
+                action = DetailLocationAction.VALIDATE,
                 requirePrecise = true,
                 rationaleMessage = "É preciso localização precisa para validar ocorrências.",
-            ) {
-                viewModel.validateIncident()
-            }
+            )
         },
         onInvalidateClick = {
             locationRequester.run(
+                action = DetailLocationAction.INVALIDATE,
                 requirePrecise = true,
                 rationaleMessage = "É preciso localização precisa para invalidar ocorrências.",
-            ) {
-                viewModel.invalidateIncident()
-            }
+            )
         },
     )
 }

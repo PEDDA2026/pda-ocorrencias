@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ocorrencias.grupo2.pda.estga.components.AppBottomBar
 import ocorrencias.grupo2.pda.estga.components.FeedFilterBar
+import ocorrencias.grupo2.pda.estga.components.FeedLocationAction
 import ocorrencias.grupo2.pda.estga.components.FeedSearchField
 import ocorrencias.grupo2.pda.estga.components.IncidentCard
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
@@ -71,9 +72,20 @@ fun IncidentsFeedScreen(
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val locationRequester = rememberLocationPermissionRequester { message ->
-        scope.launch { snackbar.showSnackbar(message) }
-    }
+    val locationRequester = rememberLocationPermissionRequester(
+        saveAction = FeedLocationAction::encode,
+        restoreAction = FeedLocationAction::decode,
+        onActionGranted = { action ->
+            when (action) {
+                FeedLocationAction.ToggleNearMe -> viewModel.toggleNearMe()
+                is FeedLocationAction.SelectRadius -> viewModel.selectRadiusMeters(action.meters)
+                FeedLocationAction.CenterMap -> Unit
+            }
+        },
+        onDeniedMessage = { message ->
+            scope.launch { snackbar.showSnackbar(message) }
+        },
+    )
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -140,12 +152,11 @@ fun IncidentsFeedScreen(
                             viewModel.toggleNearMe()
                         } else {
                             locationRequester.run(
+                                action = FeedLocationAction.ToggleNearMe,
                                 requirePrecise = false,
                                 rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
                                 deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
-                            ) {
-                                viewModel.toggleNearMe()
-                            }
+                            )
                         }
                     },
                     onSelectCategory = viewModel::selectCategory,
@@ -154,12 +165,11 @@ fun IncidentsFeedScreen(
                             viewModel.selectRadiusMeters(meters)
                         } else {
                             locationRequester.run(
+                                action = FeedLocationAction.SelectRadius(meters),
                                 requirePrecise = false,
                                 rationaleMessage = "Permite a localização para ordenar e filtrar ocorrências perto de ti.",
                                 deniedMessage = "Sem permissão de localização, não é possível filtrar por proximidade.",
-                            ) {
-                                viewModel.selectRadiusMeters(meters)
-                            }
+                            )
                         }
                     },
                     onToggleIncludeClosed = viewModel::toggleIncludeClosed,
