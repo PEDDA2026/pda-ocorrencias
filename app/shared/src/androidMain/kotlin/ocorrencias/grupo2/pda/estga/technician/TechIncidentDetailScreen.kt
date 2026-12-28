@@ -50,9 +50,9 @@ import ocorrencias.grupo2.pda.estga.common.relativeTime
 import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.PhotoCarousel
-import ocorrencias.grupo2.pda.estga.components.ResponseItem
 import ocorrencias.grupo2.pda.estga.components.ResponsesBlock
 import ocorrencias.grupo2.pda.estga.components.StateBadge
+import ocorrencias.grupo2.pda.estga.components.toResponseItem
 import ocorrencias.grupo2.pda.estga.incidents.IncidentStateUi
 import ocorrencias.grupo2.pda.estga.presentation.incidents.TechnicianIncidentState
 import ocorrencias.grupo2.pda.estga.presentation.incidents.TechnicianIncidentViewModel
@@ -257,16 +257,7 @@ private fun IncidentContent(
     }
 
     ResponsesBlock(
-        responses = incident.responses.map {
-            ResponseItem(
-                id = it.id,
-                authorName = it.userName,
-                authorRole = it.userRole,
-                description = it.description,
-                createdAtMillis = Instant.parse(it.dateIso8601).toEpochMilliseconds(),
-                photoRefs = it.photos,
-            )
-        },
+        responses = incident.responses.map { it.toResponseItem() },
         nowMillis = nowMillis,
         api = photosApi,
     )

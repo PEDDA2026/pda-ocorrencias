@@ -265,6 +265,7 @@ suspend fun SessaoBd.getIncidentDetail(id: Int, userId: Int?): IncidentDetailDto
             userName = rs.getString("user_name"),
             userRole = rs.getString("user_role"),
             photos = photosArray.map { it.toString() },
+            entityName = rs.getString("entity_name"),
         )
     }
 

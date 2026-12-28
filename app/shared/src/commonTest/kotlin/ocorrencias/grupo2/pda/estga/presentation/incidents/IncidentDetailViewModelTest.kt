@@ -40,7 +40,6 @@ class IncidentDetailViewModelTest {
     private val validationCalls = mutableListOf<Pair<Int, ValidateIncidentRequest>>()
     private val invalidationCalls = mutableListOf<Pair<Int, ValidateIncidentRequest>>()
     private val interactionCalls = mutableListOf<Pair<Int, Boolean>>()
-    private val editedIncidentIds = mutableListOf<Int>()
 
     private var validationResult: AppResult<ValidationsCountDto> = AppResult.Success(ValidationsCountDto(2))
     private var invalidationResult: AppResult<InvalidationsCountDto> = AppResult.Success(InvalidationsCountDto(3))
@@ -93,7 +92,6 @@ class IncidentDetailViewModelTest {
         currentLocation = ::currentLocationResult,
         currentUserId = { currentUserId },
         currentUserRole = { currentUserRole },
-        onEdit = { editedIncidentIds += it },
         nowMillis = { fixedNowMillis },
         dispatcher = UnconfinedTestDispatcher(),
     )
@@ -201,9 +199,6 @@ class IncidentDetailViewModelTest {
         assertFalse(vm.uiState.value.canInteract)
         assertEquals(ProximityStatus.OWN_INCIDENT, vm.uiState.value.proximityStatus)
 
-        vm.editIncident()
-        assertEquals(listOf(7), editedIncidentIds)
-
         vm.validateIncident()
         vm.invalidateIncident()
         vm.toggleRelevant()
@@ -221,9 +216,6 @@ class IncidentDetailViewModelTest {
 
         assertTrue(vm.uiState.value.actions.isEmpty())
         assertFalse(vm.uiState.value.canEdit)
-
-        vm.editIncident()
-        assertTrue(editedIncidentIds.isEmpty())
     }
 
     @Test
@@ -235,9 +227,22 @@ class IncidentDetailViewModelTest {
         assertFalse(vm.uiState.value.canEdit)
         assertFalse(vm.uiState.value.canVote)
         assertTrue(vm.uiState.value.canInteract)
+    }
 
-        vm.editIncident()
-        assertTrue(editedIncidentIds.isEmpty())
+    @Test
+    fun `reload after an edit shows the new title and removes EDIT once the incident is taken`() {
+        currentUserId = incidentDto.reporterId
+        val vm = createVm()
+        assertTrue(vm.uiState.value.canEdit)
+
+        incidentDto = sampleIncident().copy(
+            title = "Buraco muito fundo",
+            state = StateDto(3, IncidentStates.IN_ANALYSIS, null, null),
+        )
+        vm.reload()
+
+        assertFalse(vm.uiState.value.canEdit)
+        assertEquals("Buraco muito fundo", vm.uiState.value.title)
     }
 
     @Test

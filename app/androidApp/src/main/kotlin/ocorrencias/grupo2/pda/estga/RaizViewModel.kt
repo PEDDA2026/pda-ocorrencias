@@ -20,6 +20,7 @@ import ocorrencias.grupo2.pda.estga.presentation.incidents.IncidentDetailViewMod
 import ocorrencias.grupo2.pda.estga.presentation.incidents.MyIncidentsViewModel
 import ocorrencias.grupo2.pda.estga.presentation.incidents.TechnicianIncidentViewModel
 import ocorrencias.grupo2.pda.estga.presentation.raiz.AppViewModel
+import ocorrencias.grupo2.pda.estga.screens.IncidentEdit
 import ocorrencias.grupo2.pda.estga.screens.ReportIncidentViewModel
 import ocorrencias.grupo2.pda.estga.technician.TechResponseViewModel
 import ocorrencias.grupo2.pda.estga.users.UserRoles
@@ -86,25 +87,31 @@ class RaizViewModel(application: Application) : AndroidViewModel(application) {
 
     internal fun criarMyIncidentsViewModel() = MyIncidentsViewModel(api = pda.apis.incidents)
 
-    internal fun criarReportIncidentViewModel() = ReportIncidentViewModel(
+    internal fun criarEditIncidentViewModel(incidentId: Int, onIncidentChanged: () -> Unit) =
+        criarReportIncidentViewModel(
+            IncidentEdit(
+                loadIncident = { pda.apis.incidents.getIncident(incidentId) },
+                updateIncident = { pda.apis.incidents.updateIncident(incidentId, it) },
+                onIncidentChanged = onIncidentChanged,
+            ),
+        )
+
+    internal fun criarReportIncidentViewModel(edit: IncidentEdit? = null) = ReportIncidentViewModel(
         listCategories = pda.categorias::load,
         currentLocation = { locationTracker.currentLocation(requirePrecise = true) },
         createIncident = pda.apis.incidents::createIncident,
         saveForLater = { pedido, fotos ->
             guardarParaDepois(UserRoles.CITIZEN, PendingSubmission.Incident(pedido), fotos)
         },
+        edit = edit,
     )
 
-    internal fun criarIncidentDetailViewModel(
-        incidentId: Int?,
-        onEdit: (Int) -> Unit = {},
-    ) = IncidentDetailViewModel(
+    internal fun criarIncidentDetailViewModel(incidentId: Int?) = IncidentDetailViewModel(
         incidentId = incidentId,
         incidentsApi = pda.apis.incidents,
         session = { pda.sessao.session.value },
         currentLocation = { locationTracker.currentLocation(requirePrecise = true) },
         lastKnownLocation = locationTracker::lastKnownLocation,
-        onEdit = onEdit,
     )
 
     private suspend fun guardarParaDepois(papel: String, envio: PendingSubmission, fotos: List<LocalPhoto>): Boolean {

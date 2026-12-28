@@ -123,7 +123,27 @@ class ResponseCreationDatabaseTest {
         val responderIds = listOf(fx.managerId, fx.otherManagerId, fx.technicianId, fx.otherTechnicianId)
         for (userId in responderIds) fx.respond(userId)
 
-        assertEquals(responderIds, fx.detail().responses.map { it.userId })
+        val responses = fx.detail().responses
+        assertEquals(responderIds, responses.map { it.userId })
+        val entityName = fx.entityName(fx.entityId)
+        val otherEntityName = fx.entityName(fx.otherEntityId)
+        assertEquals(
+            listOf(entityName, otherEntityName, entityName, otherEntityName),
+            responses.map { it.entityName },
+        )
+    }
+
+    @Test
+    fun `response keeps its entity after the technician deletes the account`() = withFixture { fx ->
+        fx.assign(fx.technicianId)
+        val created = fx.respond(fx.technicianId)
+
+        fx.bd.deleteAccount(fx.technicianId)
+
+        val response = fx.detail().responses.single()
+        assertEquals(created.id, response.id)
+        assertEquals("Utilizador apagado", response.userName)
+        assertEquals(fx.entityName(fx.entityId), response.entityName)
     }
 
     @Test
@@ -260,6 +280,9 @@ class ResponseCreationDatabaseTest {
 
     private suspend fun IncidentFixture.responseIds(): List<Int> =
         bd.executarSelect("SELECT id FROM response WHERE incident_id = ? ORDER BY id", incidentId) { it.getInt("id") }
+
+    private suspend fun IncidentFixture.entityName(id: Int): String =
+        bd.executarSelect("SELECT name FROM entity WHERE id = ?", id) { it.getString("name") }.single()
 
     private suspend fun IncidentFixture.storedPhotos(): List<String> =
         bd.executarSelect("SELECT foto FROM response_foto WHERE foto LIKE ?", "photo-$unique-%") { it.getString("foto") }

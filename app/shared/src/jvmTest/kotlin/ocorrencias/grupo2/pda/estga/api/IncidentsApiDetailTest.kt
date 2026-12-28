@@ -85,6 +85,40 @@ class IncidentsApiDetailTest {
     }
 
     @Test
+    fun `getIncident reads the entity of each response and tolerates missing and unknown fields`() {
+        fun response(id: Int, extra: String = "") =
+            """{"id":$id,"description":"A caminho","dateIso8601":"2026-12-20T11:00:00Z","userId":8,""" +
+                """"userName":"Rui","userRole":"TECNICO","photos":["r.jpg"]$extra}"""
+
+        val responses = listOf(
+            response(1, ""","entityName":"Câmara Municipal de Águeda""""),
+            response(2),
+            response(3, ""","campoNovo":{"a":1}"""),
+        )
+        val body = """
+            {"id":42,"title":"Buraco","description":"","x":-8.4,"y":40.5,"dateIso8601":"2026-12-20T10:00:00Z",
+            "isHidden":false,"state":{"id":1,"state":"REPORTADA","textColor":"#E08A00","bgColor":"#FEF3C7"},
+            "reporterName":"Maria","reporterId":3,"freguesia":null,"photos":[],"categories":[],
+            "validationsCount":0,"invalidationsCount":0,"interactionsCount":0,"assignedTechnicians":[],
+            "responses":[${responses.joinToString(",")}]}
+        """.trimIndent()
+
+        withJsonServer({ 200 to body }) { client, _ ->
+            val incident = assertIs<AppResult.Success<IncidentDetailDto>>(IncidentsApi(client).getIncident(42)).data
+
+            val expected = ResponseDto(1, "A caminho", "2026-12-20T11:00:00Z", 8, "Rui", "TECNICO", listOf("r.jpg"))
+            assertEquals(
+                listOf(
+                    expected.copy(entityName = "Câmara Municipal de Águeda"),
+                    expected.copy(id = 2),
+                    expected.copy(id = 3),
+                ),
+                incident.responses,
+            )
+        }
+    }
+
+    @Test
     fun `validateIncident and invalidateIncident post coordinates and decode counts`() {
         val position = ValidateIncidentRequest(x = -8.4437, y = 40.5744)
 

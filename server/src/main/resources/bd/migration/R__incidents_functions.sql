@@ -564,7 +564,8 @@ RETURNS TABLE (
     user_id integer,
     user_name varchar(100),
     user_role varchar(30),
-    photos_array text[]
+    photos_array text[],
+    entity_name varchar(150)
 )
 LANGUAGE sql
 AS $$
@@ -575,10 +576,12 @@ AS $$
         u.id as user_id,
         u.name as user_name,
         rl.role as user_role,
-        ARRAY(SELECT foto FROM response_foto rf WHERE rf.response_id = r.id ORDER BY rf.id) as photos_array
+        ARRAY(SELECT foto FROM response_foto rf WHERE rf.response_id = r.id ORDER BY rf.id) as photos_array,
+        e.name as entity_name
     FROM response r
     JOIN users u ON r.user_id = u.id
     JOIN roles rl ON u.role_id = rl.id
+    LEFT JOIN entity e ON e.id = u.entity_id
     WHERE r.incident_id = p_incident_id
     ORDER BY r.date ASC;
 $$;

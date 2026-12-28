@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Info
@@ -113,6 +114,7 @@ fun IncidentDetailScreen(
     onBackClick: () -> Unit = {},
     onViewOnMapClick: (incidentId: Int, lat: Double, lon: Double) -> Unit = { _, _, _ -> },
     onResponsesClick: () -> Unit = {},
+    onEditClick: (Int) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val locationRequester = rememberLocationPermissionRequester(
@@ -135,6 +137,7 @@ fun IncidentDetailScreen(
         onRetryClick = viewModel::reload,
         onViewOnMapClick = onViewOnMapClick,
         onResponsesClick = onResponsesClick,
+        onEditClick = onEditClick,
         onToggleRelevantClick = viewModel::toggleRelevant,
         onActivateLocationClick = {
             locationRequester.run(
@@ -168,6 +171,7 @@ internal fun IncidentDetailContent(
     onRetryClick: () -> Unit = {},
     onViewOnMapClick: (incidentId: Int, lat: Double, lon: Double) -> Unit = { _, _, _ -> },
     onResponsesClick: () -> Unit = {},
+    onEditClick: (Int) -> Unit = {},
     onToggleRelevantClick: () -> Unit = {},
     onActivateLocationClick: () -> Unit = {},
     onValidateClick: () -> Unit = {},
@@ -183,8 +187,10 @@ internal fun IncidentDetailContent(
                     incidentId = uiState.incidentId,
                     responsesCount = uiState.responsesCount,
                     hasResponses = uiState.hasResponses,
+                    canEdit = uiState.canEdit,
                     onBackClick = onBackClick,
                     onResponsesClick = onResponsesClick,
+                    onEditClick = { uiState.incidentId?.let(onEditClick) },
                 )
             },
         ) { innerPadding ->
@@ -289,8 +295,10 @@ private fun DetailTopBar(
     incidentId: Int?,
     responsesCount: Int,
     hasResponses: Boolean,
+    canEdit: Boolean,
     onBackClick: () -> Unit,
     onResponsesClick: () -> Unit,
+    onEditClick: () -> Unit,
 ) {
     Surface(
         color = Color.White,
@@ -342,6 +350,33 @@ private fun DetailTopBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+
+            if (canEdit) {
+                Surface(
+                    modifier = Modifier.clickable(onClick = onEditClick),
+                    shape = RoundedCornerShape(50),
+                    color = cor_light_green,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = cor_primaria,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Editar",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = cor_primaria,
+                        )
+                    }
                 }
             }
 
@@ -521,21 +556,22 @@ private fun LocationAndInfoCard(
 
         HorizontalDivider(color = cor_fundo_feed)
 
+        DetailInfoRow(
+            icon = Icons.Rounded.AccountBalance,
+            iconContainerColor = cor_fundo_feed,
+            iconTint = cor_texto_secundario,
+            label = "Encaminhada para",
+            value = uiState.forwardedTo,
+        )
+
         if (uiState.assignedTechnicians.isNotEmpty()) {
+            HorizontalDivider(color = cor_fundo_feed)
             DetailInfoRow(
                 icon = Icons.Rounded.Engineering,
                 iconContainerColor = SoftPurpleBg,
                 iconTint = cor_tecnico_atribuido,
                 label = "Equipa atribuída",
                 value = uiState.assignedTechnicians.joinToString(", "),
-            )
-        } else {
-            DetailInfoRow(
-                icon = Icons.Rounded.AccountBalance,
-                iconContainerColor = cor_fundo_feed,
-                iconTint = cor_texto_secundario,
-                label = "Encaminhada para",
-                value = uiState.forwardedTo,
             )
         }
 
@@ -728,7 +764,7 @@ private fun LocalValidationCard(
             MessageBanner(type = MessageType.ERROR, text = it)
         }
 
-        if (uiState.isCitizenSession) {
+        if (uiState.isCitizenSession && !uiState.isOwnIncident) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

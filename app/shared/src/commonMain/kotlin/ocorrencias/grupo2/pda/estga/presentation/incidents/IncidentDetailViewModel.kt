@@ -127,7 +127,6 @@ class IncidentDetailViewModel(
     private val lastKnownLocation: suspend () -> LocationResult = currentLocation,
     private val currentUserId: () -> Int? = { null },
     private val currentUserRole: () -> String? = { null },
-    private val onEdit: (Int) -> Unit = {},
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModelBase(dispatcher) {
@@ -138,7 +137,6 @@ class IncidentDetailViewModel(
         session: () -> Session? = { null },
         currentLocation: suspend () -> LocationResult = { LocationResult.NoSignal },
         lastKnownLocation: suspend () -> LocationResult = currentLocation,
-        onEdit: (Int) -> Unit = {},
         nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     ) : this(
@@ -151,7 +149,6 @@ class IncidentDetailViewModel(
         lastKnownLocation = lastKnownLocation,
         currentUserId = { session()?.user?.id },
         currentUserRole = { session()?.user?.role },
-        onEdit = onEdit,
         nowMillis = nowMillis,
         dispatcher = dispatcher,
     )
@@ -193,13 +190,6 @@ class IncidentDetailViewModel(
                 }
             }
         }
-    }
-
-    fun editIncident() {
-        val state = _uiState.value
-        val id = state.incidentId ?: return
-        if (DetailAction.EDIT !in state.actions) return
-        onEdit(id)
     }
 
     fun showActionError(message: String) {

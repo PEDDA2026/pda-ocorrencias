@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +50,7 @@ import ocorrencias.grupo2.pda.estga.components.MessageBanner
 import ocorrencias.grupo2.pda.estga.components.MessageType
 import ocorrencias.grupo2.pda.estga.components.rememberSingleActionLocationRequester
 import ocorrencias.grupo2.pda.estga.photos.PhotoPickerSection
+import ocorrencias.grupo2.pda.estga.rules.IncidentValidationError
 import ocorrencias.grupo2.pda.estga.theme.AppTheme
 import ocorrencias.grupo2.pda.estga.theme.cor_borda_input
 import ocorrencias.grupo2.pda.estga.theme.cor_fundo_feed
@@ -84,7 +87,10 @@ fun ReportIncidentScreen(
         Scaffold(
             containerColor = cor_fundo_feed,
             topBar = {
-                ReportTopBar(onBackClick = onBackClick)
+                ReportTopBar(
+                    title = if (uiState.isEditing) "Editar ocorrência" else "Reportar ocorrência",
+                    onBackClick = onBackClick,
+                )
             },
         ) { innerPadding ->
             Column(
@@ -95,12 +101,41 @@ fun ReportIncidentScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (!uiState.isReady) {
+                    val loadError = uiState.loadErrorMessage
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (loadError == null) {
+                            CircularProgressIndicator(color = cor_primaria)
+                        } else {
+                            MessageBanner(type = MessageType.ERROR, text = loadError)
+                            Button(
+                                onClick = viewModel::loadIncident,
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = cor_primaria),
+                            ) {
+                                Text("Tentar novamente", fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                    }
+                    return@Column
+                }
+
                 // Título
                 OutlinedTextField(
                     value = uiState.title,
                     onValueChange = { viewModel.onTitleChanged(it) },
                     placeholder = { Text("Título", color = cor_texto_secundario) },
                     singleLine = true,
+                    isError = uiState.showsTitleError,
+                    supportingText = if (uiState.showsTitleError) {
+                        { Text(IncidentValidationError.INVALID_TITLE.message) }
+                    } else {
+                        null
+                    },
                     shape = RoundedCornerShape(10.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = cor_primaria,
@@ -114,7 +149,7 @@ fun ReportIncidentScreen(
                 // Categorias
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Categorias (podes escolher várias)",
+                        text = "Categorias (escolhe pelo menos uma)",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = cor_preto,
@@ -123,7 +158,13 @@ fun ReportIncidentScreen(
                         categories = uiState.categories,
                         selectedIds = uiState.selectedCategoryIds,
                         onToggle = { viewModel.onCategoryToggled(it) },
+                        emptyText = if (uiState.isLoading) "A carregar categorias..." else "Nenhuma categoria disponível.",
                     )
+                    if (uiState.categories.isEmpty() && !uiState.isLoading) {
+                        TextButton(onClick = viewModel::loadCategories) {
+                            Text("Tentar novamente", color = cor_primaria)
+                        }
+                    }
                 }
 
                 // Descrição
@@ -142,20 +183,22 @@ fun ReportIncidentScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Secção de Fotos
-                PhotoPickerSection(
-                    photos = uiState.photos,
-                    onPhotoAdded = viewModel::addPhoto,
-                    onPhotosAdded = viewModel::addPhotos,
-                    onRemovePhoto = viewModel::removePhotoAt,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // Secção de Fotos (as fotos não se editam)
+                if (!uiState.isEditing) {
+                    PhotoPickerSection(
+                        photos = uiState.photos,
+                        onPhotoAdded = viewModel::addPhoto,
+                        onPhotosAdded = viewModel::addPhotos,
+                        onRemovePhoto = viewModel::removePhotoAt,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 uiState.errorMessage?.let { MessageBanner(type = MessageType.ERROR, text = it) }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Botões inferiores: Cancelar e Reportar
+                // Botões inferiores: Cancelar e Reportar (ou Guardar)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -176,13 +219,17 @@ fun ReportIncidentScreen(
 
                     Button(
                         onClick = {
-                            locationRequester.run(
-                                action = Unit,
-                                requirePrecise = true,
-                                rationaleMessage = "É preciso localização precisa para reportar uma ocorrência.",
-                            )
+                            if (uiState.isEditing) {
+                                viewModel.saveChanges()
+                            } else {
+                                locationRequester.run(
+                                    action = Unit,
+                                    requirePrecise = true,
+                                    rationaleMessage = "É preciso localização precisa para reportar uma ocorrência.",
+                                )
+                            }
                         },
-                        enabled = !uiState.isSubmitting && !uiState.submitted,
+                        enabled = uiState.canSubmit,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
@@ -191,7 +238,7 @@ fun ReportIncidentScreen(
                     ) {
                         Icon(Icons.Rounded.Done, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reportar", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                        Text(if (uiState.isEditing) "Guardar" else "Reportar", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
                     }
                 }
 
@@ -203,6 +250,7 @@ fun ReportIncidentScreen(
 
 @Composable
 private fun ReportTopBar(
+    title: String,
     onBackClick: () -> Unit,
 ) {
     Surface(
@@ -237,7 +285,7 @@ private fun ReportTopBar(
             Spacer(modifier = Modifier.width(16.dp))
 
             Text(
-                text = "Reportar ocorrência",
+                text = title,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = cor_preto,

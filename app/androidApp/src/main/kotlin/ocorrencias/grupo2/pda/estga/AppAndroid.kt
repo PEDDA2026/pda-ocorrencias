@@ -40,7 +40,6 @@ import ocorrencias.grupo2.pda.estga.screens.createCreateAccountViewModel
 import ocorrencias.grupo2.pda.estga.screens.DeleteAccountScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentDetailScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentResponseScreen
-import ocorrencias.grupo2.pda.estga.screens.IncidentResponseViewModel
 import ocorrencias.grupo2.pda.estga.screens.IncidentsFeedScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapScreen
 import ocorrencias.grupo2.pda.estga.screens.IncidentsMapViewModel
@@ -284,12 +283,56 @@ private fun NavegacaoPublica(raiz: RaizViewModel, sair: () -> Unit) {
                 onViewOnMapClick = { incidentId, lat, lon ->
                     navController.navigate("incidentsMap?$ARG_OCORRENCIA=$incidentId&$ARG_LAT=$lat&$ARG_LON=$lon")
                 },
-                onResponsesClick = { navController.navigate("incidentResponse") },
+                onResponsesClick = {
+                    navController.navigate("incidentResponse?$ARG_OCORRENCIA=$id") { launchSingleTop = true }
+                },
+                onEditClick = {
+                    navController.navigate("editIncident?$ARG_OCORRENCIA=$it") { launchSingleTop = true }
+                },
             )
         }
-        composable("incidentResponse") { entrada ->
+        composable("editIncident?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
+            val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+            if (id == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+            val detalheEntry = remember(entrada) {
+                navController.getBackStackEntry("incidentDetail?$ARG_OCORRENCIA=$id")
+            }
+            val detalhe = modeloDeEcra(modelos, detalheEntry) { raiz.criarIncidentDetailViewModel(id) }
+            val feedEntry = remember(entrada) { navController.getBackStackEntry("feedGraph") }
+            val feed = modeloDeEcra(modelos, feedEntry) { raiz.criarFeedViewModel() }
+            // Só está na pilha quando se veio de "As minhas".
+            val minhasEntry = remember(entrada) { runCatching { navController.getBackStackEntry("asMinhas") }.getOrNull() }
+            val minhas = minhasEntry?.let { modeloDeEcra(modelos, it) { raiz.criarMyIncidentsViewModel() } }
+            ReportIncidentScreen(
+                viewModel = modeloDeEcra(modelos, entrada) {
+                    raiz.criarEditIncidentViewModel(id) {
+                        detalhe.reload()
+                        feed.refresh()
+                        minhas?.reload()
+                    }
+                },
+                onBackClick = { navController.popBackStack() },
+                // Só a rota do formulário: se a resposta chegar depois de já se ter saído, o detalhe fica.
+                onReportSubmitted = {
+                    navController.popBackStack("editIncident?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", inclusive = true)
+                },
+            )
+        }
+        composable("incidentResponse?$ARG_OCORRENCIA={$ARG_OCORRENCIA}", arguments = argumentoOcorrencia) { entrada ->
+            val id = entrada.arguments?.getInt(ARG_OCORRENCIA)?.takeIf { it > 0 }
+            if (id == null) {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+                return@composable
+            }
+            // Pela rota preenchida: é o mesmo ViewModel do detalhe, sem novo pedido.
+            val detalheEntry = remember(entrada) {
+                navController.getBackStackEntry("incidentDetail?$ARG_OCORRENCIA=$id")
+            }
             IncidentResponseScreen(
-                viewModel = modeloDeEcra(modelos, entrada) { IncidentResponseViewModel() },
+                viewModel = modeloDeEcra(modelos, detalheEntry) { raiz.criarIncidentDetailViewModel(id) },
                 photosApi = vm.apis.photos,
                 onBackClick = { navController.popBackStack() },
             )
