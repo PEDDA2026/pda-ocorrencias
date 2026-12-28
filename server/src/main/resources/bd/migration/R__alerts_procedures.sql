@@ -1,6 +1,8 @@
 -- Funções e procedures das áreas de alerta e notificações (PEDDA-22 / PEDDA-91).
 -- Migração repetível (R__): reaplicada automaticamente pelo Flyway quando alterada.
 
+DROP FUNCTION IF EXISTS fn_alert_areas(integer);
+
 -- Lista as freguesias seguidas pelo cidadão, ordenadas por distrito, concelho e freguesia.
 CREATE OR REPLACE FUNCTION fn_alert_areas(p_user_id integer)
 RETURNS TABLE (
@@ -206,6 +208,8 @@ BEGIN
 END;
 $$;
 
+
+DROP FUNCTION IF EXISTS fn_notifications(integer, timestamptz, integer);
 
 -- Lista notificações do utilizador (as mais recentes, ou apenas as posteriores a p_since).
 CREATE OR REPLACE FUNCTION fn_notifications(
