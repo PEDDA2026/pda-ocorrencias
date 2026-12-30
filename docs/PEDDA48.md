@@ -6,7 +6,7 @@ O login real usa o endpoint da **PEDDA-25**. A base de decisão por papel comple
 
 ## Manifest, permissões e rede
 
-O [manifest principal](app/androidApp/src/main/AndroidManifest.xml) declara:
+O [manifest principal](../app/androidApp/src/main/AndroidManifest.xml) declara:
 
 | Declaração | Finalidade |
 | --- | --- |
@@ -20,13 +20,13 @@ O ecrã de reporte delega a captura à câmara do sistema através de `TakePictu
 
 Cada variante tem a sua configuração de rede:
 
-- [Debug](app/androidApp/src/debug/res/xml/rede_debug.xml) permite HTTP para testar no emulador ou com um IP da rede local.
-- [Release](app/androidApp/src/release/res/xml/rede_release.xml) desativa HTTP sem cifra e inclui uma regra de bloqueio explícita para `localhost`. Usa um endereço HTTPS numa instalação de release.
+- [Debug](../app/androidApp/src/debug/res/xml/rede_debug.xml) permite HTTP para testar no emulador ou com um IP da rede local.
+- [Release](../app/androidApp/src/release/res/xml/rede_release.xml) desativa HTTP sem cifra e inclui uma regra de bloqueio explícita para `localhost`. Usa um endereço HTTPS numa instalação de release.
 
-O [build Android](app/androidApp/build.gradle.kts) gera `BuildConfig.SERVIDOR_URL` pela seguinte ordem de prioridade:
+O [build Android](../app/androidApp/build.gradle.kts) gera `BuildConfig.SERVIDOR_URL` pela seguinte ordem de prioridade:
 
 1. Propriedade Gradle `-Ppda.servidor=<url>`.
-2. Chave `pda.servidor` no `local.properties` da raiz.
+2. Chave `pda.servidor` no `../local.properties` da raiz.
 3. Variável `PDA_SERVIDOR_URL_ANDROID` no `.env`.
 4. Valor de desenvolvimento `http://127.0.0.1:8080`.
 
@@ -36,7 +36,7 @@ O endereço é fixado na compilação. O `RaizViewModel` passa-o ao cliente HTTP
 
 O ecrã de login chama `POST /contas/sessao` através de `AuthApi`. Durante o pedido, o formulário bloqueia novos envios. Em caso de erro, mostra a mensagem e mantém o ecrã. Quando o servidor aceita as credenciais, o Android guarda a sessão e a raiz seleciona o destino. A opção **Continuar como visitante** abre a área pública sem criar uma sessão.
 
-O [SharedPreferencesSessionStore](app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/api/SharedPreferencesSessionStore.kt) implementa a interface partilhada `SessionStore`. Usa o contexto da aplicação e mantém um `StateFlow` com a sessão em memória.
+O [SharedPreferencesSessionStore](../app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/api/SharedPreferencesSessionStore.kt) implementa a interface partilhada `SessionStore`. Usa o contexto da aplicação e mantém um `StateFlow` com a sessão em memória.
 
 | Chave em `pda_session.xml` | Conteúdo |
 | --- | --- |
@@ -45,7 +45,7 @@ O [SharedPreferencesSessionStore](app/androidApp/src/main/kotlin/ocorrencias/gru
 
 A app não guarda a palavra-passe, o campo `expiresIn` nem a pilha de navegação neste ficheiro. O ficheiro está nas preferências privadas da app. A gravação e a limpeza usam `commit()` para confirmar a escrita no disco. O login e o fim de sessão fazem a operação de escrita fora da thread da interface. Um ficheiro com dados em falta ou um JSON inválido é tratado como ausência de sessão.
 
-A sessão está excluída dos backups pelas [regras do Android 11 e anteriores](app/androidApp/src/main/res/xml/backup_rules.xml) e do backup na cloud e das transferências entre dispositivos pelas [regras do Android 12 ou superior](app/androidApp/src/main/res/xml/data_extraction_rules.xml).
+A sessão está excluída dos backups pelas [regras do Android 11 e anteriores](../app/androidApp/src/main/res/xml/backup_rules.xml) e do backup na cloud e das transferências entre dispositivos pelas [regras do Android 12 ou superior](../app/androidApp/src/main/res/xml/data_extraction_rules.xml).
 
 O cliente envia o token em `Authorization: Bearer …` nos pedidos dirigidos à API configurada. As respostas alteram a sessão da seguinte forma:
 
@@ -61,9 +61,9 @@ Verificar o token ainda em uso evita que uma resposta atrasada de uma sessão an
 
 ## Raiz Android, navegação e estado dos ecrãs
 
-A [MainActivity](app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/MainActivity.kt) obtém o [RaizViewModel](app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/RaizViewModel.kt) com `by viewModels()` e entrega o conteúdo a [AppAndroid](app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/AppAndroid.kt). A raiz cria o armazenamento da sessão, o cliente HTTP, o conjunto de APIs e o `AppViewModel` uma vez durante a vida da atividade. O Android conserva a raiz na rotação. Ao libertá-la, a app cancela o trabalho dos modelos e fecha o cliente HTTP.
+A [MainActivity](../app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/MainActivity.kt) obtém o [RaizViewModel](../app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/RaizViewModel.kt) com `by viewModels()` e entrega o conteúdo a [AppAndroid](../app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/AppAndroid.kt). A raiz cria o armazenamento da sessão, o cliente HTTP, o conjunto de APIs e o `AppViewModel` uma vez durante a vida da atividade. O Android conserva a raiz na rotação. Ao libertá-la, a app cancela o trabalho dos modelos e fecha o cliente HTTP.
 
-O [AppViewModel](app/shared/src/commonMain/kotlin/ocorrencias/grupo2/pda/estga/presentation/raiz/AppViewModel.kt) observa a sessão. O `AppAndroid` apresenta o destino correspondente:
+O [AppViewModel](../app/shared/src/commonMain/kotlin/ocorrencias/grupo2/pda/estga/presentation/raiz/AppViewModel.kt) observa a sessão. O `AppAndroid` apresenta o destino correspondente:
 
 | Sessão ou papel | Destino Android |
 | --- | --- |
@@ -75,7 +75,7 @@ O [AppViewModel](app/shared/src/commonMain/kotlin/ocorrencias/grupo2/pda/estga/p
 
 Cada área mantém a sua própria pilha. Uma mudança do destino da raiz descarta os ecrãs e modelos da área anterior. Uma nova execução do processo recupera a sessão do disco e abre o ecrã inicial do destino correspondente. Dentro do mesmo processo, rodar o dispositivo conserva a pilha e o estado.
 
-O `RaizViewModel` é o único modelo de apresentação Android obtido pelo mecanismo de ViewModel do Android. Os modelos dos ecrãs passam a estender `ViewModelBase` e são fornecidos pelo [registo da raiz](app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/ModelosDeEcra.kt), que os associa às entradas da pilha. Ao remover uma entrada, o modelo é libertado e o respetivo trabalho cancelado. Alguns valores locais dos formulários usam `rememberSaveable`. No reporte, o resultado da submissão simulada fica no estado do modelo, permitindo que a interface recriada o observe.
+O `RaizViewModel` é o único modelo de apresentação Android obtido pelo mecanismo de ViewModel do Android. Os modelos dos ecrãs passam a estender `ViewModelBase` e são fornecidos pelo [registo da raiz](../app/androidApp/src/main/kotlin/ocorrencias/grupo2/pda/estga/ModelosDeEcra.kt), que os associa às entradas da pilha. Ao remover uma entrada, o modelo é libertado e o respetivo trabalho cancelado. Alguns valores locais dos formulários usam `rememberSaveable`. No reporte, o resultado da submissão simulada fica no estado do modelo, permitindo que a interface recriada o observe.
 
 Foi também criada a base partilhada de `DesktopViewModel` prevista na PEDDA-38. Esta base encaminha os gestores, recusa cidadão e técnico e limpa a sessão incompatível. O arranque desktop ainda não foi ligado a essa raiz neste trabalho.
 
