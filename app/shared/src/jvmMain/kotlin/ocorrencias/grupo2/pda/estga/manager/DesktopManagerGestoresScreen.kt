@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.manager
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -211,6 +212,8 @@ private fun GestorListItem(gestor: EntityTeamMemberDto) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

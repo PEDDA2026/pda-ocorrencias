@@ -207,6 +207,8 @@ private fun AdminUserListItem(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) Color(0xFFD0F0C0) else Color.White,
+        border = if (isSelected) BorderStroke(1.dp, Color.Black) else BorderStroke(1.dp, Color(0xFFE5E7EB)),
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
     ) {
         Row(
