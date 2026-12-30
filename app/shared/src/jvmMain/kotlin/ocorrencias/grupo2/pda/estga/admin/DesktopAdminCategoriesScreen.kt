@@ -1,5 +1,6 @@
 package ocorrencias.grupo2.pda.estga.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -166,6 +167,8 @@ private fun AdminCategoryListItem(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) Color(0xFFD0F0C0) else Color.White,
+        border = if (isSelected) BorderStroke(1.dp, Color.Black) else BorderStroke(1.dp, Color(0xFFE5E7EB)),
+        shadowElevation = 2.dp,
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
     ) {
         Row(
